@@ -195,7 +195,7 @@ jobs:
                   if i<12 and not scene.player_buffs.has(str(scene.SKILLS[115+i]["support_key"])):
                       fail("Sequential support cast failed at index " + str(i))
                       return
-              if not scene.support_queue.is_empty() or scene.support_value("STR",ally) != 10.0:
+              if not scene.support_queue.is_empty() or scene.support_value("STR",ally) != 4.0:
                   fail("Buff did not reach ally or sequence did not finish")
                   return
               if scene.max_health() <= 100.0 or scene.max_mana() <= 100.0 or scene.base_damage() <= 15:
@@ -227,17 +227,81 @@ jobs:
                   fail("Support SP upgrade failed")
                   return
               var scaled = scene.support_scaled_item(115)
-              if absf(float(scaled["amount"])-11.0)>0.01 or float(scaled["duration"])!=600.0:
+              if absf(float(scaled["amount"])-8.0)>0.01 or float(scaled["duration"])!=600.0:
                   fail("Skill level scaling or fixed duration incorrect")
                   return
               scene.combat_energy = 100.0
-              if not scene.cast_support_skill(115) or absf(scene.support_value("STR",ally)-11.0)>0.01:
+              if not scene.cast_support_skill(115) or absf(scene.support_value("STR",ally)-8.0)>0.01:
                   fail("Upgraded buff not applied to ally")
                   return
-              if absf(float(scene.support_scaled_item(127,10)["amount"])-57.0)>0.01:
+              if absf(float(scene.support_scaled_item(127,10)["amount"])-20.0)>0.01:
                   fail("Revive level scaling incorrect")
                   return
-              print("PASS: Skill UI, equip, damage scaling, movement, 13 sequential support casts, ally buffs, heal, revive, 10-minute expiry and SP level scaling")
+              for id in range(115,120):
+                  if float(scene.support_scaled_item(id,10)["amount"]) != 40.0:
+                      fail("Attribute cap mismatch")
+                      return
+              for id in range(120,126):
+                  if float(scene.support_scaled_item(id,10)["amount"]) != 20.0:
+                      fail("Percent cap mismatch")
+                      return
+              var expected = [30,50,75,85,100]
+              for id in [128,129]:
+                  for tier in range(1,6):
+                      var item = scene.support_scaled_item(id,tier)
+                      if int(item["amount"])!=expected[tier-1] or int(item["required_level"])!=tier*20 or float(item["duration"])!=20.0:
+                          fail("Special buff tier mismatch")
+                          return
+              scene.support_test_level = 20
+              if scene.upgrade_support_skill(128):
+                  fail("Special tier unlocked too early")
+                  return
+              scene.support_test_level = 100
+              if not scene.upgrade_support_skill(128):
+                  fail("Special tier upgrade failed")
+                  return
+              var boss = null
+              for mob in scene.combat_mobs:
+                  if bool(mob.get_meta("is_boss",false)):
+                      boss = mob
+                      break
+              if boss == null:
+                  fail("Boss missing")
+                  return
+              boss.position = Vector3(0,0,8)
+              scene.combat_target = boss
+              scene.support_weapon_path = 0
+              scene.support_levels[128] = 5
+              scene.combat_energy = 100.0
+              if not scene.cast_special_support() or scene.effective_mob_def(boss)!=0.0:
+                  fail("Hammer armor break did not remove boss defense")
+                  return
+              scene.support_tick(5.0)
+              scene.apply_boss_break(boss,scene.support_scaled_item(128,1))
+              if scene.boss_armor_break(boss)!=100.0 or absf(float(boss.get_meta("armor_break")["remaining"])-15.0)>0.01:
+                  fail("Weaker armor break overwrote stronger effect")
+                  return
+              scene.support_weapon_path = 1
+              scene.support_levels[129] = 5
+              scene.support_recipient = ally
+              if not scene.cast_special_support() or scene.support_value("POWER SURGE",ally)!=100.0:
+                  fail("Gauntlet did not buff selected ally")
+                  return
+              scene.apply_support_buff(ally,scene.support_scaled_item(129,1))
+              if scene.support_value("POWER SURGE",ally)!=100.0:
+                  fail("Weaker surge overwrote stronger effect")
+                  return
+              scene.support_cooldowns[129] = 0.0
+              scene.support_recipient = scene.player
+              var raw_damage = scene.base_damage()
+              if not scene.cast_special_support() or scene.base_damage()!=raw_damage*2:
+                  fail("Gauntlet did not increase self damage")
+                  return
+              scene.support_tick(20.1)
+              if scene.boss_armor_break(boss)!=0.0 or scene.support_value("POWER SURGE",ally)!=0.0 or scene.support_value("POWER SURGE")!=0.0:
+                  fail("Special buff expiry failed")
+                  return
+              print("PASS: Common buff caps, five special tiers, level gates, boss defense reduction, targeted damage buff, strongest-wins, 20-second expiry")
               quit(0)
           EOF
           godot --headless --path . --script verify_skill_ui.gd
