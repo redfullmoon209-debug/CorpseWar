@@ -635,6 +635,20 @@ jobs:
               if scene.bag_content.get_node("TradeOwnName").text!=scene.character_name or scene.bag_content.get_node("TradePartnerName").text!="Test ally" or scene.bag_content.get_node("TradeBagName").text!=scene.tr3("กระเป๋าของฉัน","My bag","我的背包"):
                   fail("Trade panel headings must display character names and my bag")
                   return
+              if scene.TRADE_LIMIT!=28:
+                  fail("Trade must allow 28 items per player")
+                  return
+              for side in range(2):
+                  for i in range(28):
+                      var tile = scene.bag_content.get_node_or_null("TradeOffer"+str(side)+"_"+str(i))
+                      if tile==null or tile.size!=Vector2(64,64) or tile.position.y+tile.size.y>560.0:
+                          fail("Trade slot missing, wrong size or outside grid")
+                          return
+                  var accept = scene.bag_content.get_node("TradeAccept"+str(side))
+                  var ready = scene.bag_content.get_node("TradeReady"+str(side))
+                  if accept.position.y<590.0 or ready.position.y+ready.size.y>650.0:
+                      fail("Trade footer outside intended bounds")
+                      return
               scene.bag_content.get_node("TradeClose").pressed.emit()
               if scene.trade_active:
                   fail("Top-right X must cancel trade")
@@ -701,6 +715,16 @@ jobs:
                   fail("Trade must reject insufficient inventory capacity")
                   return
               scene.cancel_trade("Test end",false)
+              scene.open_trade()
+              for i in range(28):
+                  if not scene.trade_add(i):
+                      fail("Unable to offer all 28 items")
+                      return
+              if scene.trade_offer.size()!=28 or scene.trade_add(28):
+                  fail("Trade capacity must be exactly 28")
+                  return
+              scene.cancel_trade("Test end",false)
+              print("PASS: 28 slots per side, seven rows and compact footer")
               print("PASS: Trade 50/25/25 inventory, reserved items, edit resets, withdrawal cancellation, bilateral review and atomic gold/item exchange, capacity check")
               quit(0)
           EOF
