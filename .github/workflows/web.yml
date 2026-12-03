@@ -139,7 +139,43 @@ jobs:
               if scene.skill_slots[0] != -1 or scene.combat_buttons[0].icon != null:
                   fail("Removing skill did not clear gameplay slot")
                   return
-              print("PASS: 14 inventory-sized icon-only skill tiles; select, close, equip, basic attack, skill damage, remove")
+              scene.player.position = Vector3(0,0,23)
+              scene.combat_target = dummy
+              scene.equipped["Right weapon"] = "Starter sword"
+              if scene.base_damage() != 15 or scene.skill_damage(2.0) != 30:
+                  fail("Base damage scaling mismatch")
+                  return
+              var charge_id = 6
+              var charge = scene.SKILLS[charge_id]
+              before = int(dummy.get_meta("hp"))
+              if not scene.perform_combat_attack(float(charge["range"]),float(charge["radius"]),float(charge["power"]),charge_id):
+                  fail("Charge failed")
+                  return
+              scene.advance_combat_motion(0.5)
+              if absf(scene.player.position.z-20.6)>0.02 or int(dummy.get_meta("hp"))>=before:
+                  fail("Charge did not retain landing or deal damage")
+                  return
+              var retreat_id = 34
+              var retreat = scene.SKILLS[retreat_id]
+              var origin = scene.player.position
+              if not scene.perform_combat_attack(float(retreat["range"]),float(retreat["radius"]),float(retreat["power"]),retreat_id):
+                  fail("Retreat attack failed")
+                  return
+              scene.advance_combat_motion(0.16)
+              if scene.player.position.y<=0.1:
+                  fail("Retreat did not jump")
+                  return
+              scene.advance_combat_motion(0.5)
+              if absf(scene.player.position.distance_to(origin)-4.0)>0.02 or scene.player.position.y!=0.0:
+                  fail("Retreat did not retain landing")
+                  return
+              origin = scene.player.position
+              scene.start_dash(Vector2(-1,0))
+              scene.advance_combat_motion(0.5)
+              if absf(scene.player.position.distance_to(origin)-4.0)>0.02:
+                  fail("Dodge did not retain landing")
+                  return
+              print("PASS: Skill UI, equip, damage scaling, charge, retreat jump, persistent dodge landing")
               quit(0)
           EOF
           godot --headless --path . --script verify_skill_ui.gd
