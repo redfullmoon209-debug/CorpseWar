@@ -111,6 +111,21 @@ var revive_item: Dictionary = {}
 var revive_bar: ProgressBar
 var revive_label: Label
 var combat_health := 100.0
+const DEATH_TIMEOUT := 300.0
+const REVIVE_SCROLL := "Revive scroll"
+var player_dead := false
+var death_remaining := 0.0
+var death_source := ""
+var death_source_type := ""
+var death_damage := 0
+var auto_revive_scroll := false
+var death_overlay: ColorRect
+var death_countdown: Label
+var death_cause: Label
+var death_scroll_button: Button
+var death_auto: CheckBox
+var death_notice: Label
+var mob_tick_accumulator := 0.0
 var combat_health_label: Label
 var support_status: Label
 const SKILL_JOBS := [["เริ่มต้น","Starter","初始"],["Striker","Striker","Striker"],["Ranger","Ranger","Ranger"],["Catalyst","Catalyst","Catalyst"],["Specialist","Specialist","Specialist"]]
@@ -276,7 +291,7 @@ var bag_labels := {
 	"Mount":["สัตว์ขี่","Mount","坐骑"],
 	"Other buff":["บัฟอื่นๆ","Buff","其他增益"]
 }
-var bag_items := {0:"Starter sword",1:"Survivor shirt"}
+var bag_items := {0:"Starter sword",1:"Survivor shirt",2:REVIVE_SCROLL,3:REVIVE_SCROLL,4:REVIVE_SCROLL}
 var equipped := {}
 var equip_buttons := {}
 var stick: ColorRect
@@ -649,6 +664,10 @@ func gameplay():
 	revive_target = null
 	revive_item.clear()
 	combat_health = 100.0
+	player_dead = false
+	death_remaining = 0.0
+	mob_tick_accumulator = 0.0
+	load_death_preference()
 	world = Node3D.new()
 	add_child(world)
 	var env := WorldEnvironment.new()
@@ -679,6 +698,7 @@ func gameplay():
 	spawn_mob(Vector3(0,0,-200),10,4.5)
 	# A practice target outside the safe zone for immediate attack testing.
 	spawn_mob(Vector3(0,0,19),0,1.0,true)
+	spawn_mob(Vector3(12,0,27),0,1.0)
 	legs.clear()
 	arms.clear()
 	player = Node3D.new()
@@ -717,6 +737,9 @@ func spawn_mob(pos: Vector3, kind: int, size_factor: float, practice := false):
 	mob.set_meta("is_boss",kind==10)
 	mob.set_meta("base_def",50.0 if kind==10 else 0.0)
 	mob.set_meta("armor_break",{})
+	mob.set_meta("practice",practice)
+	mob.set_meta("attack_wait",1.2)
+	mob.set_meta("attack_damage",30 if kind==10 else (16 if size_factor>1.0 else 12))
 	var label := Label3D.new()
 	label.name = "CombatHP"
 	label.text = title+"  "+str(max_hp)+"/"+str(max_hp)
@@ -771,6 +794,7 @@ func hud():
 	bag.theme = theme
 	draw_bag()
 	bag.hide()
+	create_death_ui()
 
 func flat(color: Color) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
@@ -849,7 +873,7 @@ func draw_bag():
 const INVENTORY_SLOT := 64.0
 
 func inventory_slot(parent: Control, item: String, pos: Vector2, chosen: bool, action: Callable) -> Button:
-	var symbol := "" if item.is_empty() else (tr3("ดาบ","Sword","剑") if item.contains("sword") else tr3("เสื้อ","Shirt","上衣"))
+	var symbol := "" if item.is_empty() else (tr3("ใบชุบ","Revive","复活券") if item==REVIVE_SCROLL else (tr3("ดาบ","Sword","剑") if item.contains("sword") else tr3("เสื้อ","Shirt","上衣")))
 	var b := fixed_button(parent,symbol,pos,Vector2(INVENTORY_SLOT,INVENTORY_SLOT),action)
 	b.tooltip_text = item
 	b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if chosen else Color.WHITE))
@@ -1486,6 +1510,8 @@ func transfer_gold(amount: int, withdraw: bool):
 	draw_bag()
 
 func toggle_bag():
+	if player_dead:
+		return
 	bag.visible = not bag.visible
 	if bag.visible:
 		cancel_revive()
@@ -1499,7 +1525,7 @@ func toggle_bag():
 	pinch = 0.0
 
 func equip_selected():
-	if fashion or not bag_items.has(selected):
+	if player_dead or fashion or not bag_items.has(selected) or bag_items[selected]==REVIVE_SCROLL:
 		return
 	var item := str(bag_items[selected])
 	var key := "Right weapon" if item.contains("sword") else "Shirt"
@@ -1826,7 +1852,7 @@ func toggle_support_panel():
 	refresh_special_hud()
 
 func cast_all_support():
-	if not active or bag.visible or not support_queue.is_empty() or revive_remaining>0.0:
+	if player_dead or not active or bag.visible or not support_queue.is_empty() or revive_remaining>0.0:
 		return
 	for i in range(SUPPORT_COUNT):
 		support_queue.append(SUPPORT_FIRST+i)
@@ -1869,7 +1895,7 @@ func apply_boss_break(mob: Node3D, item: Dictionary) -> bool:
 	return true
 
 func cast_support_skill(id: int) -> bool:
-	if not active or bag.visible or revive_remaining>0.0 or id<SUPPORT_FIRST or id>=SUPPORT_FIRST+SUPPORT_TOTAL or motion_duration>0.0:
+	if player_dead or not active or bag.visible or revive_remaining>0.0 or id<SUPPORT_FIRST or id>=SUPPORT_FIRST+SUPPORT_TOTAL or motion_duration>0.0:
 		return false
 	var item := support_scaled_item(id)
 	if item.get("special",false) and (not special_level_available(id) or int(item["branch"])!=support_weapon_path):
@@ -2111,7 +2137,7 @@ func advance_combat_motion(delta: float):
 				resolve_combat_hit(target,float(pending["radius"]),float(pending["power"]),int(pending["id"]))
 
 func start_dash(direction: Vector2):
-	if not active or bag.visible or dash_cooldown>0.0 or motion_duration>0.0:
+	if player_dead or not active or bag.visible or dash_cooldown>0.0 or motion_duration>0.0:
 		return
 	cancel_revive()
 	var forward := Vector3(sin(player.rotation.y),0,cos(player.rotation.y))
@@ -2126,14 +2152,14 @@ func start_dash(direction: Vector2):
 	combat_message(tr3("หลบหลีก","Dodge","闪避"))
 
 func basic_attack():
-	if not active or bag.visible or basic_cooldown>0.0 or motion_duration>0.0 or revive_remaining>0.0:
+	if player_dead or not active or bag.visible or basic_cooldown>0.0 or motion_duration>0.0 or revive_remaining>0.0:
 		return
 	var attack_range := float(SOURCE_BASIC_ATTACK["range"])
 	if perform_combat_attack(attack_range,0.0,float(SOURCE_BASIC_ATTACK["power"]),-1):
 		basic_cooldown = float(SOURCE_BASIC_ATTACK["cooldown"])/(1.0+support_value("AGI")/100.0)
 
 func cast_skill_slot(index: int):
-	if not active or bag.visible or revive_remaining>0.0 or motion_duration>0.0 or index<0 or index>=skill_slots.size():
+	if player_dead or not active or bag.visible or revive_remaining>0.0 or motion_duration>0.0 or index<0 or index>=skill_slots.size():
 		return
 	var id: int = skill_slots[index]
 	if id<0 or float(combat_cooldowns.get(id,0.0))>0.0:
@@ -2147,7 +2173,7 @@ func cast_skill_slot(index: int):
 		combat_cooldowns[id] = float(item["cooldown"])
 
 func perform_combat_attack(reach: float, radius: float, power: float, id: int) -> bool:
-	if motion_duration>0.0:
+	if player_dead or motion_duration>0.0:
 		return false
 	if absf(player.position.x)<=15.0 and absf(player.position.z)<=15.0:
 		combat_message(tr3("ออกจาก Safe Zone ก่อนโจมตี","Leave safe zone to attack","离开安全区后攻击"))
@@ -2227,6 +2253,8 @@ func damage_mob(mob: Node3D, damage: int):
 			if is_instance_valid(mob):
 				mob.set_meta("hp",mob.get_meta("max_hp"))
 				mob.set_meta("armor_break",{})
+				mob.position = mob.get_meta("spawn_pos")
+				mob.set_meta("attack_wait",1.2)
 				if is_instance_valid(label):
 					label.text=str(mob.get_meta("title"))+"  "+str(mob.get_meta("hp"))+"/"+str(mob.get_meta("max_hp"))
 				mob.show()
@@ -2250,6 +2278,200 @@ func combat_effect(center: Vector3, radius: float, id: int):
 	var tween := fx.create_tween()
 	tween.tween_property(fx,"scale",Vector3(extent,0.1,extent),0.28)
 	tween.tween_callback(fx.queue_free)
+
+func load_death_preference():
+	auto_revive_scroll = false
+	var cfg := ConfigFile.new()
+	if cfg.load("user://corpsewar_death.cfg")==OK:
+		auto_revive_scroll = bool(cfg.get_value(support_progress_key(),"auto_scroll",false))
+
+func set_auto_revive_scroll(enabled: bool):
+	auto_revive_scroll = enabled
+	var cfg := ConfigFile.new()
+	cfg.load("user://corpsewar_death.cfg")
+	cfg.set_value(support_progress_key(),"auto_scroll",enabled)
+	cfg.save("user://corpsewar_death.cfg")
+	if enabled and player_dead and revive_scroll_count()>0:
+		use_revive_scroll()
+
+func revive_scroll_count() -> int:
+	var count := 0
+	for item in bag_items.values():
+		if item==REVIVE_SCROLL:
+			count += 1
+	return count
+
+func create_death_ui():
+	death_overlay = ColorRect.new()
+	death_overlay.color = Color(0.03,0.04,0.05,0.75)
+	death_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	at(ui,death_overlay,Vector2.ZERO,Vector2(1280,720))
+	var panel := Panel.new()
+	panel.add_theme_stylebox_override("panel",flat(Color("#263238")))
+	at(death_overlay,panel,Vector2(360,140),Vector2(560,440))
+	var heading := label_at(panel,tr3("ตัวละครเสียชีวิต","You have died","角色已死亡"),Vector2(20,18),Vector2(520,42))
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading.add_theme_font_size_override("font_size",28)
+	heading.add_theme_color_override("font_color",Color("#f4a69b"))
+	death_cause = label_at(panel,"",Vector2(28,78),Vector2(504,76))
+	death_cause.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	death_countdown = label_at(panel,"05:00",Vector2(20,160),Vector2(520,66))
+	death_countdown.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	death_countdown.add_theme_font_size_override("font_size",42)
+	var hint := label_at(panel,tr3("หมดเวลาแล้วจะกลับ Safe Zone อัตโนมัติ","Auto-return to Safe Zone when time expires","倒计时结束自动返回安全区"),Vector2(20,228),Vector2(520,32))
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.add_theme_font_size_override("font_size",17)
+	death_scroll_button = fixed_button(panel,"",Vector2(28,276),Vector2(246,58),use_revive_scroll)
+	death_scroll_button.add_theme_stylebox_override("normal",flat(Color("#367a56")))
+	var safe := fixed_button(panel,tr3("กลับ Safe Zone","Return to Safe Zone","返回安全区"),Vector2(286,276),Vector2(246,58),return_to_safe_zone)
+	safe.add_theme_stylebox_override("normal",flat(Color("#53616a")))
+	death_auto = CheckBox.new()
+	death_auto.text = tr3("ใช้ใบชุบอัตโนมัติเมื่อเสียชีวิต","Auto-use revive scroll on death","死亡时自动使用复活券")
+	death_auto.button_pressed = auto_revive_scroll
+	death_auto.toggled.connect(set_auto_revive_scroll)
+	at(panel,death_auto,Vector2(28,344),Vector2(504,38))
+	death_notice = label_at(panel,"",Vector2(28,390),Vector2(504,34))
+	death_notice.add_theme_font_size_override("font_size",15)
+	death_overlay.hide()
+
+func update_death_ui():
+	if not is_instance_valid(death_overlay):
+		return
+	death_overlay.visible = player_dead
+	if not player_dead:
+		return
+	var seconds := ceili(death_remaining)
+	death_countdown.text = "%02d:%02d" % [floori(float(seconds)/60.0),seconds%60]
+	var source_type := tr3("ผู้เล่น","Player","玩家") if death_source_type=="player" else tr3("มอนสเตอร์","Monster","怪物")
+	death_cause.text = tr3("สาเหตุการตาย: ","Killed by: ","死亡原因：")+source_type+"  "+death_source+"\n"+tr3("ความเสียหายครั้งสุดท้าย: ","Final damage: ","最后伤害：")+str(death_damage)
+	var count := revive_scroll_count()
+	death_scroll_button.text = tr3("ใช้ใบชุบ","Use revive scroll","使用复活券")+" ("+str(count)+")"
+	death_scroll_button.disabled = count<=0
+	death_notice.text = tr3("ไม่มีใบชุบในกระเป๋า","No revive scroll in bag","背包内没有复活券") if count<=0 else tr3("ใช้ใบชุบ 1 ใบเพื่อฟื้นที่เดิม","Consumes 1 scroll to revive here","消耗1张复活券原地复活")
+
+func player_defense() -> float:
+	return float(5 if equipped.get("Shirt","")=="Survivor shirt" else 0)*(1.0+support_value("DEF")/100.0)
+
+func in_safe_zone(pos: Vector3) -> bool:
+	return absf(pos.x)<=15.0 and absf(pos.z)<=15.0
+
+func receive_player_damage(raw_damage: float, attacker: String, source_type: String = "monster") -> int:
+	if not active or player_dead or in_safe_zone(player.position) or raw_damage<=0.0:
+		return 0
+	var damage := maxi(1,roundi(raw_damage*100.0/(100.0+player_defense())))
+	combat_health = maxf(0.0,combat_health-float(damage))
+	if combat_health<=0.0:
+		enter_player_death(attacker,source_type,damage)
+	else:
+		combat_message(attacker+"  -"+str(damage)+" HP")
+	return damage
+
+func enter_player_death(attacker: String, source_type: String, damage: int):
+	if player_dead:
+		return
+	player_dead = true
+	combat_health = 0.0
+	death_remaining = DEATH_TIMEOUT
+	death_source = attacker
+	death_source_type = source_type
+	death_damage = damage
+	cancel_revive()
+	support_queue.clear()
+	motion_duration = 0.0
+	motion_attack.clear()
+	player.position.y = 0.0
+	player.rotation.z = PI/2.0
+	move_axis = Vector2.ZERO
+	move_id = -1
+	touches.clear()
+	pinch = 0.0
+	combat_target = null
+	if is_instance_valid(bag):
+		bag.hide()
+	if is_instance_valid(support_panel):
+		support_panel.hide()
+	if is_instance_valid(combat_health_label):
+		combat_health_label.text = character_name+"  |  Lv.1  |  HP 0/"+str(roundi(max_health()))
+	update_death_ui()
+	if auto_revive_scroll and revive_scroll_count()>0:
+		use_revive_scroll()
+
+func death_tick(delta: float):
+	if not player_dead:
+		return
+	age_support_buffs(player_buffs,delta)
+	death_remaining = maxf(0.0,death_remaining-delta)
+	if death_remaining<=0.0:
+		return_to_safe_zone()
+	else:
+		update_death_ui()
+
+func recover_player(destination: Vector3, fraction: float = 1.0):
+	if not player_dead:
+		return
+	player_dead = false
+	death_remaining = 0.0
+	player.position = Vector3(destination.x,0.0,destination.z)
+	player.rotation.z = 0.0
+	for part in legs+arms:
+		part.rotation = Vector3.ZERO
+	combat_health = max_health()*fraction
+	combat_energy = max_mana()*fraction
+	basic_cooldown = 0.0
+	dash_cooldown = 0.0
+	move_axis = Vector2.ZERO
+	move_id = -1
+	touches.clear()
+	update_death_ui()
+	if is_instance_valid(bag):
+		draw_bag()
+	update_camera()
+
+func use_revive_scroll():
+	if not player_dead:
+		return
+	for index in bag_items.keys():
+		if bag_items[index]==REVIVE_SCROLL:
+			bag_items.erase(index)
+			recover_player(player.position)
+			combat_message(tr3("ฟื้นด้วยใบชุบ","Revived with scroll","使用复活券复活"))
+			return
+	update_death_ui()
+
+func return_to_safe_zone():
+	if not player_dead:
+		return
+	recover_player(Vector3.ZERO)
+	combat_message(tr3("กลับ Safe Zone","Returned to Safe Zone","已返回安全区"))
+
+# Prototype incoming combat: hostile mobs pursue within a leash and stop at safe zone.
+func mob_combat_tick(delta: float):
+	if player_dead:
+		return
+	for mob in combat_mobs:
+		if not is_live_mob(mob) or bool(mob.get_meta("practice",false)):
+			continue
+		var spawn: Vector3 = mob.get_meta("spawn_pos")
+		var offset := player.position-mob.position
+		offset.y = 0.0
+		var distance_to_player := offset.length()
+		var outside := not in_safe_zone(player.position)
+		var leash_ok := player.position.distance_to(spawn)<=24.0
+		if outside and leash_ok and distance_to_player<=12.0:
+			mob.rotation.y = atan2(offset.x,offset.z)
+			if distance_to_player>2.1:
+				mob.position += offset.normalized()*minf(3.0*delta,distance_to_player-2.0)
+			var wait := maxf(0.0,float(mob.get_meta("attack_wait",1.2))-delta)
+			if distance_to_player<=2.1 and wait<=0.0:
+				mob.set_meta("attack_wait",2.0)
+				receive_player_damage(float(mob.get_meta("attack_damage",12)),str(mob.get_meta("title","Monster")))
+				if player_dead:
+					return
+			else:
+				mob.set_meta("attack_wait",wait)
+		else:
+			mob.position = mob.position.move_toward(spawn,3.0*delta)
+			mob.set_meta("attack_wait",1.2)
 
 func combat_tick(delta: float):
 	basic_cooldown = maxf(0.0,basic_cooldown-delta)
@@ -2280,7 +2502,7 @@ func combat_tick(delta: float):
 		combat_status.text = ""
 
 func _input(event):
-	if not active or bag.visible:
+	if not active or player_dead or bag.visible:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
@@ -2338,6 +2560,16 @@ func _input(event):
 func _process(delta):
 	if not active:
 		return
+	if player_dead:
+		death_tick(delta)
+		return
+	mob_tick_accumulator += delta
+	if mob_tick_accumulator>=0.1:
+		var elapsed := mob_tick_accumulator
+		mob_tick_accumulator = 0.0
+		mob_combat_tick(elapsed)
+		if player_dead:
+			return
 	var axis := Vector2.ZERO if bag.visible else move_axis
 	if not bag.visible:
 		axis += Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
