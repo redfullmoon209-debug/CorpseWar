@@ -175,7 +175,45 @@ jobs:
               if absf(scene.player.position.distance_to(origin)-4.0)>0.02:
                   fail("Dodge did not retain landing")
                   return
-              print("PASS: Skill UI, equip, damage scaling, charge, retreat jump, persistent dodge landing")
+              scene.player.position = Vector3.ZERO
+              scene.combat_energy = 100.0
+              scene.combat_health = 60.0
+              scene.skill_job = 4
+              scene.support_catalog = true
+              if scene.visible_skill_ids().size() != 13 or scene.support_buttons.size() != 13:
+                  fail("Specialist support catalog or hotbar incomplete")
+                  return
+              var ally = scene.support_allies[0]
+              var fallen = scene.support_allies[1]
+              scene.toggle_support_panel()
+              if not scene.support_panel.visible:
+                  fail("Buff panel did not open")
+                  return
+              scene.cast_all_support()
+              for i in range(13):
+                  scene.support_tick(0.46)
+                  if i<12 and not scene.player_buffs.has(str(scene.SKILLS[115+i]["support_key"])):
+                      fail("Sequential support cast failed at index " + str(i))
+                      return
+              if not scene.support_queue.is_empty() or scene.support_value("STR",ally) != 10.0:
+                  fail("Buff did not reach ally or sequence did not finish")
+                  return
+              if scene.max_health() <= 100.0 or scene.max_mana() <= 100.0 or scene.base_damage() <= 15:
+                  fail("Stat buffs did not change player stats")
+                  return
+              if float(fallen.get_meta("hp")) <= 0.0:
+                  fail("Revive did not restore fallen ally")
+                  return
+              var hp_before = float(ally.get_meta("hp"))
+              scene.support_tick(0.5)
+              if float(ally.get_meta("hp")) <= hp_before:
+                  fail("Regeneration did not heal ally")
+                  return
+              scene.support_tick(70.0)
+              if not scene.player_buffs.is_empty() or scene.max_health()!=100.0:
+                  fail("Timed buffs did not expire")
+                  return
+              print("PASS: Skill UI, equip, damage scaling, movement, 13 sequential support casts, ally buffs, heal, revive and expiry")
               quit(0)
           EOF
           godot --headless --path . --script verify_skill_ui.gd
