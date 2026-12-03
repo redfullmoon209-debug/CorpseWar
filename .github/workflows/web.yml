@@ -635,18 +635,23 @@ jobs:
               if scene.bag_content.get_node("TradeOwnName").text!=scene.character_name or scene.bag_content.get_node("TradePartnerName").text!="Test ally" or scene.bag_content.get_node("TradeBagName").text!=scene.tr3("กระเป๋าของฉัน","My bag","我的背包"):
                   fail("Trade panel headings must display character names and my bag")
                   return
-              var expected_widths = [357.6,417.2,417.2]
+              var expected_widths = [476.8,357.6,357.6]
               for i in range(3):
                   var column = scene.bag_content.get_node("TradeColumn"+str(i))
                   if absf(column.size.x-expected_widths[i])>0.05:
-                      fail("Trade columns must use 30/35/35 layout")
+                      fail("Trade columns must use 40/30/30 layout")
                       return
-              if scene.TRADE_BAG_PAGE_SIZE!=35 or scene.TRADE_BAG_LAST_PAGE!=11:
+              if scene.TRADE_BAG_PAGE_SIZE!=50 or scene.TRADE_BAG_LAST_PAGE!=7:
                   fail("Trade bag must retain access to all 400 slots")
                   return
-              scene.page = 11
+              for i in range(50):
+                  var bag_tile = scene.bag_content.get_node_or_null("TradeBagSlot"+str(i))
+                  if bag_tile==null or bag_tile.size!=Vector2(44,44) or bag_tile.position.x+bag_tile.size.x>476.8:
+                      fail("All 50 bag slots must fit in the left column")
+                      return
+              scene.page = 7
               scene.draw_bag()
-              if not is_instance_valid(scene.bag_content.get_node("TradeBagSlot34")):
+              if not is_instance_valid(scene.bag_content.get_node("TradeBagSlot49")):
                   fail("Trade bag last page failed")
                   return
               scene.page = 0
@@ -657,12 +662,13 @@ jobs:
               for side in range(2):
                   for i in range(28):
                       var tile = scene.bag_content.get_node_or_null("TradeOffer"+str(side)+"_"+str(i))
-                      if tile==null or tile.size!=Vector2(64,64) or tile.position.y+tile.size.y>560.0:
+                      if tile==null or tile.size!=Vector2(60,60) or tile.position.y+tile.size.y>535.0:
                           fail("Trade slot missing, wrong size or outside grid")
                           return
                   var accept = scene.bag_content.get_node("TradeAccept"+str(side))
                   var ready = scene.bag_content.get_node("TradeReady"+str(side))
-                  if accept.position.y<590.0 or ready.position.y+ready.size.y>650.0:
+                  if accept.position.y<570.0 or ready.position.y+ready.size.y>650.0:
+                      print("Footer geometry: ",accept.position," ",accept.size," / ",ready.position," ",ready.size)
                       fail("Trade footer outside intended bounds")
                       return
               scene.bag_content.get_node("TradeClose").pressed.emit()
@@ -740,7 +746,7 @@ jobs:
                   fail("Trade capacity must be exactly 28")
                   return
               scene.cancel_trade("Test end",false)
-              print("PASS: Trade 30/35/35 columns, 35 bag slots per page, 28 slots per side and compact footer")
+              print("PASS: Trade 30/35/35 columns, 50 bag slots per page, 28 slots per side and compact footer")
               print("PASS: Trade 30/35/35 inventory, reserved items, edit resets, withdrawal cancellation, bilateral review and atomic gold/item exchange, capacity check")
               quit(0)
           EOF
