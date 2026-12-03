@@ -44,8 +44,12 @@ jobs:
       - name: Export Web
         run: |
           mkdir -p build
-          godot --headless --export-release Web build/index.html
-          test -s build/index.wasm
+          version="game-${GITHUB_SHA:0:12}"
+          godot --headless --export-release Web "build/$version.html"
+          test -s "build/$version.wasm"
+          test -s "build/$version.pck"
+          cp "build/$version.html" build/index.html
+          printf '%s\n' "$GITHUB_SHA" > build/version.txt
           touch build/.nojekyll
           cp fonts/NOTICE-*.txt build/
       - uses: actions/setup-node@v4
@@ -78,3 +82,36 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@v4
+  verify-public:
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirm current release is publicly accessible
+        run: |
+          base=https://redfullmoon209-debug.github.io/CorpseWar
+          version="game-${GITHUB_SHA:0:12}"
+          for attempt in $(seq 1 30); do
+            actual=$(curl -fsSL "$base/version.txt?v=$GITHUB_SHA" || true)
+            if [ "$actual" = "$GITHUB_SHA" ]; then
+              curl -fsSL "$base/$version.html" -o /tmp/corpse-public.html
+              grep -F "$version" /tmp/corpse-public.html
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Public Pages did not serve the current release"
+          exit 1
+      - name: Test actual published game on desktop and mobile
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          CORPSE_TEST_URL="https://redfullmoon209-debug.github.io/CorpseWar/game-${GITHUB_SHA:0:12}.html" node tests/browser.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-browser-evidence
+          path: evidence
