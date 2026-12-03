@@ -180,6 +180,67 @@ jobs:
               if absf(scene.player.position.distance_to(origin)-4.0)>0.02:
                   fail("Dodge did not retain landing")
                   return
+              if scene.dash_cooldown!=7.0:
+                  fail("Dash cooldown is not seven seconds")
+                  return
+              scene.combat_tick(0.25)
+              var dash_before = scene.dash_cooldown
+              scene.player.position = Vector3(0,0,23)
+              dummy.position = Vector3(0,0,19)
+              dummy.set_meta("hp",300)
+              scene.combat_target = dummy
+              scene.skill_slots[0] = charge_id
+              scene.combat_energy = 100.0
+              scene.cast_skill_slot(0)
+              if scene.motion_duration<=0.0 or scene.dash_cooldown!=dash_before or scene.dash_left!=0.0 or float(scene.combat_cooldowns.get(charge_id,0.0))!=float(charge["cooldown"]):
+                  fail("Mobility attack must have independent cooldown and no invulnerability")
+                  return
+              dummy.position = Vector3(10,0,19)
+              scene.advance_combat_motion(0.5)
+              if int(dummy.get_meta("hp"))!=300 or absf(scene.player.position.z-20.6)>0.02:
+                  fail("Charge tracked a moving target instead of the original area")
+                  return
+              scene.player.position = Vector3(0,0,23)
+              dummy.position = Vector3(0,0,19)
+              scene.combat_target = dummy
+              scene.skill_slots[0] = retreat_id
+              scene.cast_skill_slot(0)
+              if scene.motion_duration<=0.0 or scene.dash_cooldown!=dash_before or float(scene.combat_cooldowns.get(retreat_id,0.0))!=float(retreat["cooldown"]):
+                  fail("Retreat skill shares Dash cooldown")
+                  return
+              dummy.position = Vector3(10,0,19)
+              scene.advance_combat_motion(0.5)
+              if int(dummy.get_meta("hp"))!=300 or absf(scene.player.position.z-27.0)>0.02:
+                  fail("Retreat tracked a moving target or failed to land")
+                  return
+              dummy.position = Vector3(0,0,19)
+              scene.player.position = Vector3(0,0,23)
+              scene.combat_target = dummy
+              var single_move = scene.SKILLS[20]
+              if not scene.perform_combat_attack(float(single_move["range"]),0.0,float(single_move["power"]),20):
+                  fail("Single mobility skill did not cast")
+                  return
+              dummy.position = Vector3(10,0,19)
+              scene.advance_combat_motion(0.5)
+              if int(dummy.get_meta("hp"))!=300:
+                  fail("Single mobility attack still tracks target")
+                  return
+              dummy.position = Vector3(0,0,19)
+              scene.player.position = Vector3(0,0,20)
+              scene.combat_target = dummy
+              before = int(dummy.get_meta("hp"))
+              if not scene.perform_combat_attack(3.0,0.0,1.0,-1) or int(dummy.get_meta("hp"))>=before:
+                  fail("Normal attack must directly hit locked target")
+                  return
+              scene.player.position = Vector3(0,0,23)
+              scene.combat_target = null
+              scene.player.rotation.y = 0.0
+              if not scene.perform_combat_attack(float(retreat["range"]),float(retreat["radius"]),float(retreat["power"]),retreat_id):
+                  fail("Area mobility skill should cast without locked enemy")
+                  return
+              scene.advance_combat_motion(0.5)
+              scene.skill_slots[0] = -1
+              print("PASS: Independent seven-second Dash, fixed-area charge and retreat, single-target area miss, direct normal attack")
               scene.player.position = Vector3.ZERO
               scene.combat_energy = 100.0
               scene.combat_health = 60.0
@@ -441,10 +502,18 @@ jobs:
               print("PASS: Compact death window, camera orbit while dead, local chat, test cash purchase and continued countdown")
               print("PASS: Death UI, killer attribution, five-minute timeout, manual and automatic scroll consumption, safe-zone respawn")
               print("PASS: Separate SP/PP point balances and tabs, common buff caps, five special tiers, level gates, boss defense reduction, targeted damage buff, strongest-wins, 20-second expiry")
+              if not scene.gm_test_enabled() or not is_instance_valid(scene.gm_button) or not scene.gm_test_death() or not scene.player_dead or scene.death_source_type!="gm":
+                  fail("Debug GM self-death command failed")
+                  return
+              scene.return_to_safe_zone()
+              print("PASS: Debug GM self-death and recovery")
               quit(0)
           EOF
           godot --headless --path . --script verify_skill_ui.gd
           godot --headless --path . --export-release Web "build/$release/index.html"
+          mkdir -p gm-debug
+          godot --headless --path . --export-debug Web gm-debug/index.html
+          printf 'Local offline debug only. Run python -m http.server 8000 in this directory and open http://localhost:8000/ . Never deploy this build publicly.\n' > gm-debug/README.txt
           cp fonts/OFL-Thai.txt fonts/OFL-SC.txt "build/$release/"
           printf '%s\n' "$GITHUB_SHA" > "build/$release/version.txt"
           printf '%s\n' "$GITHUB_SHA" > build/version.txt
@@ -453,6 +522,11 @@ jobs:
           test -s "build/$release/index.html"
           test -s "build/$release/index.wasm"
           test -s "build/$release/index.pck"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: corpsewar-local-gm-debug
+          path: gm-debug
+          retention-days: 3
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build
