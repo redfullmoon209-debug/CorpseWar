@@ -43,7 +43,7 @@ var selected_equip := ""
 var bag_lang := 0
 var bag_tab := 0
 var skill_branch := 0
-var skill_selected := 0
+var skill_selected := -1
 var skill_slots: Array[int] = [-1,-1,-1]
 var skill_slot_selected := 0
 var skill_demo_tween: Tween
@@ -922,15 +922,12 @@ func visible_skill_ids() -> Array[int]:
 func set_skill_job(job: int):
 	skill_job = job
 	skill_branch = 0
-	var ids := visible_skill_ids()
-	skill_selected = ids[0] if not ids.is_empty() else -1
+	skill_selected = -1
 	draw_bag()
 
 func set_skill_branch(branch: int):
 	skill_branch = branch
-	var ids := visible_skill_ids()
-	if not ids.is_empty():
-		skill_selected = ids[0]
+	skill_selected = -1
 	draw_bag()
 
 func select_skill(id: int):
@@ -939,6 +936,12 @@ func select_skill(id: int):
 
 func choose_skill_slot(index: int):
 	skill_slot_selected = index
+	if skill_slots[index]>=0:
+		skill_selected = skill_slots[index]
+	draw_bag()
+
+func close_skill_details():
+	skill_selected = -1
 	draw_bag()
 
 func install_skill():
@@ -984,6 +987,53 @@ func weapon_catalog_text() -> String:
 			names.append(str(weapon["name"]) if bag_lang==0 else str(id).replace("_"," "))
 	return " / ".join(names)
 
+# Inventory-sized skill tiles: no caption or text, temporary vector pictograms only.
+func skill_icon_slot(id: int, pos: Vector2, chosen: bool, action: Callable) -> Button:
+	var b := fixed_button(bag_content,"",pos,Vector2(INVENTORY_SLOT,INVENTORY_SLOT),action)
+	var locked := id>=0 and not bool(SKILLS[id]["starter"])
+	var bg := Color("#aaa9a5") if chosen else (Color("#e4e0d7") if locked else Color.WHITE)
+	var style := flat(bg)
+	if chosen:
+		style.border_color = Color("#546b4b")
+		style.set_border_width_all(2)
+	b.add_theme_stylebox_override("normal",style)
+	b.add_theme_stylebox_override("hover",style)
+	b.add_theme_stylebox_override("pressed",style)
+	if id>=0:
+		var image := Image.new()
+		var svg := skill_icon_svg(id)
+		if image.load_svg_from_string(svg)==OK:
+			b.icon = ImageTexture.create_from_image(image)
+			b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			b.expand_icon = false
+		b.add_theme_constant_override("icon_max_width",44)
+	return b
+
+func skill_icon_svg(id: int) -> String:
+	var record: Dictionary = SKILLS[id]
+	var group := skill_group(str(record["role"]))
+	var color: String = ["#b48a45","#bd5148","#8155b0","#387ea8","#43875a"][int(record["job"])]
+	var shapes := [
+		'<path d="M9 35 L33 11 M19 39 L39 19 M10 22 L22 10" />',
+		'<path d="M10 37 L36 11 L39 18 L18 39 Z M12 28 L23 39" />',
+		'<path d="M24 5 L29 18 L43 24 L29 30 L24 43 L19 30 L5 24 L19 18 Z" />',
+		'<path d="M8 13 L25 24 L8 35 M24 13 L41 24 L24 35" />',
+		'<path d="M7 30 Q24 6 41 30 M12 38 Q24 20 36 38" />',
+		'<path d="M24 5 L28 18 L42 10 L35 24 L43 36 L28 30 L24 43 L19 30 L5 36 L13 24 L6 10 L19 18 Z" />',
+		'<path d="M12 8 L24 12 L36 8 V24 Q34 36 24 41 Q14 36 12 24 Z M27 11 L20 24 L28 28 L21 39" />'
+	]
+	var body: String
+	if group==0:
+		var index := id if id<3 else (id-3)%14
+		body = shapes[index%7]
+	elif group==1:
+		var index := (id-3)%14
+		body = ['<path d="M10 36 L24 10 L38 36 M24 10 V39" />','<path d="M7 32 L21 19 L16 30 L41 12" />','<path d="M24 7 L39 13 V25 Q34 36 24 41 Q14 36 9 25 V13 Z" />'][clampi(index-7,0,2)]
+	else:
+		var index := (id-3)%14
+		body = ['<path d="M10 36 L36 10 M12 12 L36 36" />','<path d="M24 7 L38 14 V28 L24 41 L10 28 V14 Z" />','<path d="M24 39 L8 23 Q3 8 16 10 Q22 10 24 16 Q26 10 32 10 Q45 8 40 23 Z" />','<path d="M28 5 L10 27 H23 L20 43 L38 20 H25 Z" />'][clampi(index-10,0,3)]
+	return '<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 48 48"><g fill="none" stroke="'+color+'" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">'+body+'</g></svg>'
+
 func draw_skills():
 	var item: Dictionary = SKILLS[skill_selected] if skill_selected>=0 else {}
 	var preview_frame := Panel.new()
@@ -992,8 +1042,14 @@ func draw_skills():
 	skill_label(bag_content,tr3("ตัวอย่างสกิล","Skill Preview","技能预览"),Vector2(34,83),Vector2(420,32),21)
 	inventory_preview(Vector2(34,118),Vector2(423,218),true)
 	if item.is_empty():
-		skill_label(bag_content,tr3("ยังไม่มีข้อมูลสกิล Specialist ในต้นฉบับ","Specialist skills not defined in source","源项目尚未定义专家技能"),Vector2(34,345),Vector2(423,38),17)
+		var hint := tr3("เลือกช่องสกิลเพื่อดูรายละเอียด","Select a skill slot for details","选择技能查看详情")
+		if skill_job==4:
+			hint = tr3("ยังไม่มีข้อมูลสกิล Specialist ในต้นฉบับ","Specialist skills not defined in source","源项目尚未定义专家技能")
+		skill_label(bag_content,hint,Vector2(34,345),Vector2(423,38),17)
 	else:
+		var detail_close := fixed_button(bag_content,"X",Vector2(426,86),Vector2(34,34),close_skill_details)
+		detail_close.add_theme_stylebox_override("normal",flat(Color("#b94141")))
+		detail_close.add_theme_color_override("font_color",Color.WHITE)
 		skill_label(bag_content,skill_name(skill_selected),Vector2(34,339),Vector2(423,30),18)
 		var role := str(item.get("role",""))
 		var group := skill_group(role)
@@ -1020,7 +1076,7 @@ func draw_skills():
 	var weapon_line := skill_label(bag_content,tr3("รายการในระบบเดิม: ","Existing items: ","现有物品：")+weapon_text if not weapon_text.is_empty() else tr3("เปลี่ยนอาชีพ Lv.10","Job change Lv.10","10级转职"),Vector2(490,195),Vector2(682,26),13)
 	weapon_line.tooltip_text = weapon_text
 	var ids := visible_skill_ids()
-	var group_positions := [224,355,421]
+	var group_positions := [219,309,399]
 	var group_titles := [tr3("สกิลโจมตี","Attack skills","攻击技能"),tr3("สกิลเสริมพลัง","Buff skills","增益技能"),tr3("สกิลติดตัว","Passive skills","被动技能")]
 	for group in range(3):
 		var entries: Array[int] = []
@@ -1033,31 +1089,23 @@ func draw_skills():
 		skill_label(bag_content,group_titles[group],Vector2(490,y),Vector2(680,24),15)
 		for i in range(entries.size()):
 			var id: int = entries[i]
-			var x := 490.0+(i%4)*171.0
-			var row := floori(float(i)/4.0)
-			var unlocked := bool(SKILLS[id]["starter"])
-			var caption := skill_short_name(id)
-			var b := fixed_button(bag_content,caption,Vector2(x,y+25+row*45),Vector2(165,40),func(): select_skill(id))
-			b.add_theme_font_size_override("font_size",15)
-			b.add_theme_stylebox_override("normal",flat(Color("#b7c9ae") if skill_selected==id else (Color.WHITE if unlocked else Color("#d6d1c8"))))
-			b.tooltip_text = skill_name(id)+" | "+tr3("ล็อกจนเปลี่ยนอาชีพ","Locked until job change","转职后解锁") if not unlocked else skill_name(id)
+			var x := 490.0+i*(INVENTORY_SLOT+4)
+			skill_icon_slot(id,Vector2(x,y+24),skill_selected==id,func(): select_skill(id))
 	if skill_job==4:
 		skill_label(bag_content,tr3("ยังไม่มีรายการสกิลใน NexTgenLeo","No Specialist skill catalog in NexTgenLeo","NexTgenLeo 暂无专家技能目录"),Vector2(490,260),Vector2(682,40),19)
 	elif skill_job!=0:
-		skill_label(bag_content,tr3("ดูข้อมูลเท่านั้น • ยังไม่เปลี่ยนอาชีพ","Preview only • job not unlocked","仅预览 • 职业未解锁"),Vector2(490,485),Vector2(682,24),14)
-	skill_label(bag_content,tr3("ช่องสกิลฟรี 3 / 7","Free attack slots 3 / 7","免费攻击槽 3 / 7"),Vector2(490,510),Vector2(682,24),15)
+		skill_label(bag_content,tr3("ดูข้อมูลเท่านั้น • ยังไม่เปลี่ยนอาชีพ","Preview only • job not unlocked","仅预览 • 职业未解锁"),Vector2(490,488),Vector2(682,20),14)
+	skill_label(bag_content,tr3("ช่องสกิลฟรี 3 / 7","Free attack slots 3 / 7","免费攻击槽 3 / 7"),Vector2(490,509),Vector2(682,20),15)
 	for i in range(3):
-		var x := 490.0+i*171.0
+		var x := 490.0+i*100.0
 		var id: int = skill_slots[i]
-		var caption := str(i+1)+" "+(skill_short_name(id) if id>=0 else tr3("ว่าง","Empty","空"))
-		var b := fixed_button(bag_content,caption,Vector2(x,537),Vector2(135,45),func(): choose_skill_slot(i))
-		b.add_theme_font_size_override("font_size",14)
-		b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if skill_slot_selected==i else Color.WHITE))
-		var remove := fixed_button(bag_content,"X",Vector2(x+138,537),Vector2(27,45),func(): remove_skill(i))
+		skill_icon_slot(id,Vector2(x,532),skill_slot_selected==i,func(): choose_skill_slot(i))
+		var remove := fixed_button(bag_content,"X",Vector2(x+INVENTORY_SLOT+2,532),Vector2(28,28),func(): remove_skill(i))
 		remove.disabled = id<0
+		remove.add_theme_font_size_override("font_size",15)
 		remove.add_theme_stylebox_override("normal",flat(Color("#b94141")))
 		remove.add_theme_color_override("font_color",Color.WHITE)
-	var install := fixed_button(bag_content,tr3("ติดตั้ง","Assign","装备"),Vector2(1003,537),Vector2(169,45),install_skill)
+	var install := fixed_button(bag_content,tr3("ติดตั้ง","Assign","装备"),Vector2(1003,532),Vector2(169,64),install_skill)
 	install.disabled = item.is_empty() or not bool(item.get("starter",false))
 
 func play_skill_demo():
