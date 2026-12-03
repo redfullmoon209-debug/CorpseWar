@@ -206,9 +206,27 @@ jobs:
               if scene.max_health() <= 100.0 or scene.max_mana() <= 100.0 or scene.base_damage() <= 15:
                   fail("Stat buffs did not change player stats")
                   return
-              if float(fallen.get_meta("hp")) <= 0.0:
-                  fail("Revive did not restore fallen ally")
+              if float(fallen.get_meta("hp")) != 0.0 or absf(scene.revive_remaining-5.0)>0.01 or not scene.revive_bar.visible:
+                  fail("Revive must start a five-second cast without healing immediately")
                   return
+              var revive_mp = scene.combat_energy
+              scene.advance_revive(2.0)
+              scene.cancel_revive()
+              if float(fallen.get_meta("hp")) != 0.0 or scene.revive_remaining!=0.0 or scene.revive_bar.visible or scene.combat_energy!=revive_mp or float(scene.support_cooldowns.get(127,0.0))!=0.0:
+                  fail("Interrupted revive consumed resources or healed")
+                  return
+              if not scene.cast_support_skill(127):
+                  fail("Revive could not be restarted")
+                  return
+              scene.advance_revive(4.9)
+              if float(fallen.get_meta("hp")) != 0.0:
+                  fail("Revive healed before cast completed")
+                  return
+              scene.advance_revive(0.11)
+              if float(fallen.get_meta("hp")) <= 0.0 or scene.revive_bar.visible or float(scene.support_cooldowns.get(127,0.0))!=30.0:
+                  fail("Completed revive did not restore fallen ally or start cooldown")
+                  return
+              print("PASS: Five-second revive, progress display, cancellation and delayed recovery")
               var hp_before = float(ally.get_meta("hp"))
               scene.support_tick(0.5)
               if float(ally.get_meta("hp")) <= hp_before:
