@@ -635,6 +635,22 @@ jobs:
               if scene.bag_content.get_node("TradeOwnName").text!=scene.character_name or scene.bag_content.get_node("TradePartnerName").text!="Test ally" or scene.bag_content.get_node("TradeBagName").text!=scene.tr3("กระเป๋าของฉัน","My bag","我的背包"):
                   fail("Trade panel headings must display character names and my bag")
                   return
+              var expected_widths = [357.6,417.2,417.2]
+              for i in range(3):
+                  var column = scene.bag_content.get_node("TradeColumn"+str(i))
+                  if absf(column.size.x-expected_widths[i])>0.05:
+                      fail("Trade columns must use 30/35/35 layout")
+                      return
+              if scene.TRADE_BAG_PAGE_SIZE!=35 or scene.TRADE_BAG_LAST_PAGE!=11:
+                  fail("Trade bag must retain access to all 400 slots")
+                  return
+              scene.page = 11
+              scene.draw_bag()
+              if not is_instance_valid(scene.bag_content.get_node("TradeBagSlot34")):
+                  fail("Trade bag last page failed")
+                  return
+              scene.page = 0
+              scene.draw_bag()
               if scene.TRADE_LIMIT!=28:
                   fail("Trade must allow 28 items per player")
                   return
@@ -724,8 +740,8 @@ jobs:
                   fail("Trade capacity must be exactly 28")
                   return
               scene.cancel_trade("Test end",false)
-              print("PASS: 28 slots per side, seven rows and compact footer")
-              print("PASS: Trade 50/25/25 inventory, reserved items, edit resets, withdrawal cancellation, bilateral review and atomic gold/item exchange, capacity check")
+              print("PASS: Trade 30/35/35 columns, 35 bag slots per page, 28 slots per side and compact footer")
+              print("PASS: Trade 30/35/35 inventory, reserved items, edit resets, withdrawal cancellation, bilateral review and atomic gold/item exchange, capacity check")
               quit(0)
           EOF
           godot --headless --path . --script verify_skill_ui.gd
