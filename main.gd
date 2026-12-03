@@ -36,6 +36,8 @@ var inventory_drag_id := -1
 var inventory_mouse_drag := false
 var bag: Panel
 const TRADE_LIMIT := 28
+const TRADE_BAG_PAGE_SIZE := 35
+const TRADE_BAG_LAST_PAGE := 11
 var trade_active := false
 var trade_partner_name := "Test ally"
 var trade_review := false
@@ -1607,7 +1609,7 @@ func update_trade_status():
 
 func draw_trade():
 	trade_ready_labels.clear()
-	trade_heading(bag_content,tr3("แลกเปลี่ยน • คู่ทดสอบออฟไลน์","Trade • Offline test partner","交易 • 离线测试伙伴"),Vector2(12,8),Vector2(850,42),22)
+	trade_heading(bag_content,tr3("แลกเปลี่ยน • คู่ทดสอบออฟไลน์","Trade • Offline test partner","交易 • 离线测试伙伴"),Vector2(12,8),Vector2(340,42),20)
 	for i in range(3):
 		fixed_button(bag_content,["TH","EN","CN"][i],Vector2(895+i*65,14),Vector2(58,40),func(): change_lang(i))
 	var close := fixed_button(bag_content,"X",Vector2(1102,14),Vector2(70,40),func(): cancel_trade(tr3("ยกเลิกการแลกเปลี่ยน","Trade cancelled","交易取消")))
@@ -1616,33 +1618,35 @@ func draw_trade():
 	close.name = "TradeClose"
 	close.tooltip_text = tr3("ยกเลิกการแลกเปลี่ยน","Cancel trade","取消交易")
 	for i in range(3):
-		var x := 0.0 if i==0 else 596.0+float(i-1)*298.0
-		var w := 596.0 if i==0 else 298.0
+		var x := 0.0 if i==0 else 357.6+float(i-1)*417.2
+		var w := 357.6 if i==0 else 417.2
 		var panel := Panel.new()
 		panel.add_theme_stylebox_override("panel",flat(Color(0.99,0.97,0.91,0.70)))
 		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		at(bag_content,panel,Vector2(x,64),Vector2(w,580))
-	var bag_heading := trade_heading(bag_content,tr3("กระเป๋าของฉัน","My bag","我的背包"),Vector2(12,69),Vector2(572,32))
+		panel.name = "TradeColumn"+str(i)
+	var bag_heading := trade_heading(bag_content,tr3("กระเป๋าของฉัน","My bag","我的背包"),Vector2(8,66),Vector2(341,30))
 	bag_heading.name = "TradeBagName"
-	var own_heading := trade_heading(bag_content,character_name,Vector2(600,66),Vector2(290,30))
+	var own_heading := trade_heading(bag_content,character_name,Vector2(365.6,66),Vector2(401.2,30))
 	own_heading.name = "TradeOwnName"
 	own_heading.tooltip_text = character_name
-	var other_heading := trade_heading(bag_content,trade_partner_name,Vector2(898,66),Vector2(290,30))
+	var other_heading := trade_heading(bag_content,trade_partner_name,Vector2(782.8,66),Vector2(401.2,30))
 	other_heading.name = "TradePartnerName"
 	other_heading.tooltip_text = trade_partner_name
-	for i in range(40):
-		var index := page*40+i
-		trade_slot(str(bag_items.get(index,"")),Vector2(26+(i%8)*68,110+floori(float(i)/8.0)*68),func(): trade_add(index),trade_offer.has(index))
-	var prev := fixed_button(bag_content,"‹",Vector2(26,462),Vector2(64,42),func(): page=maxi(0,page-1); draw_bag())
+	for i in range(TRADE_BAG_PAGE_SIZE):
+		var index := page*TRADE_BAG_PAGE_SIZE+i
+		var tile := trade_slot(str(bag_items.get(index,"")) if index<400 else "",Vector2(11+(i%5)*68,98+floori(float(i)/5.0)*66),func(): trade_add(index),trade_offer.has(index))
+		tile.name = "TradeBagSlot"+str(i)
+	var prev := fixed_button(bag_content,"‹",Vector2(11,560),Vector2(48,30),func(): page=maxi(0,page-1); draw_bag())
 	prev.disabled = page==0
-	trade_heading(bag_content,str(page+1)+"/10  ·  "+str(bag_items.size())+"/400",Vector2(100,462),Vector2(375,42))
-	var next := fixed_button(bag_content,"›",Vector2(506,462),Vector2(64,42),func(): page=mini(9,page+1); draw_bag())
-	next.disabled = page==9
-	skill_label(bag_content,tr3("เงินในกระเป๋า: ","Gold in bag: ","背包金币：")+str(gold),Vector2(26,517),Vector2(550,34),18)
+	trade_heading(bag_content,str(page+1)+"/12  ·  "+str(bag_items.size())+"/400",Vector2(64,560),Vector2(229,30),14)
+	var next := fixed_button(bag_content,"›",Vector2(298,560),Vector2(48,30),func(): page=mini(TRADE_BAG_LAST_PAGE,page+1); draw_bag())
+	next.disabled = page==TRADE_BAG_LAST_PAGE
+	skill_label(bag_content,tr3("เงินในกระเป๋า: ","Gold in bag: ","背包金币：")+str(gold),Vector2(11,592),Vector2(335,26),14)
 	for side in range(2):
 		var offer := trade_offer if side==0 else trade_other_offer
 		var keys := offer.keys()
-		var x := 606.0+float(side)*298.0
+		var x := 432.2+float(side)*417.2
 		for i in range(TRADE_LIMIT):
 			var index := int(keys[i]) if i<keys.size() else -1
 			var slot := trade_slot(str(offer.get(index,"")),Vector2(x+(i%4)*68,98+floori(float(i)/4.0)*66),func(): trade_remove(index,side==1))
@@ -1658,16 +1662,18 @@ func draw_trade():
 		amount.name = "TradeGold"+str(side)
 		amount.add_theme_font_size_override("font_size",14)
 		amount.value_changed.connect(func(value): trade_set_gold(int(value),side==1))
-		var accept := fixed_button(bag_content,tr3("ตกลงแลกเปลี่ยน","Accept trade","同意交易") if side==0 else tr3("ทดสอบ: อีกฝ่ายตกลง","Test: other accepts","测试：对方同意"),Vector2(x,593),Vector2(272,29),func(): trade_accept(side==1))
+		var accept := fixed_button(bag_content,tr3("ตกลงแลกเปลี่ยน","Accept trade","同意交易") if side==0 else tr3("ทดสอบ: อีกฝ่ายตกลง","Test: other accepts","测试：对方同意"),Vector2(x,590),Vector2(272,29),func(): trade_accept(side==1))
 		accept.name = "TradeAccept"+str(side)
 		accept.add_theme_font_size_override("font_size",14)
+		accept.size = Vector2(272,29)
 		accept.disabled = trade_review
-		var ready := trade_heading(bag_content,"",Vector2(x,623),Vector2(272,20),13)
+		var ready := trade_heading(bag_content,"",Vector2(x,620),Vector2(272,24),13)
+		ready.size = Vector2(272,24)
 		ready.name = "TradeReady"+str(side)
 		trade_ready_labels.append(ready)
-	fixed_button(bag_content,tr3("ทดสอบ: เพิ่มของอีกฝ่าย","Test: add other item","测试：对方添加"),Vector2(26,558),Vector2(266,34),trade_test_add).disabled = trade_review
-	fixed_button(bag_content,tr3("ทดสอบ: ถอนของอีกฝ่าย","Test: remove other item","测试：对方移除"),Vector2(300,558),Vector2(266,34),trade_test_remove).disabled = trade_other_offer.is_empty() or trade_review
-	trade_status_label = skill_label(bag_content,"",Vector2(26,595),Vector2(540,44),13)
+	fixed_button(bag_content,tr3("ทดสอบ: เพิ่มของ","Test: add item","测试：添加"),Vector2(11,619),Vector2(164,27),trade_test_add).disabled = trade_review
+	fixed_button(bag_content,tr3("ทดสอบ: ถอนของ","Test: remove item","测试：移除"),Vector2(182,619),Vector2(164,27),trade_test_remove).disabled = trade_other_offer.is_empty() or trade_review
+	trade_status_label = skill_label(bag_content,"",Vector2(357,8),Vector2(530,44),13)
 	trade_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	update_trade_status()
 	if trade_review:
