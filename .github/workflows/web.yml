@@ -368,11 +368,47 @@ jobs:
               if not scene.player_dead or not scene.death_scroll_button.disabled:
                   fail("No-scroll death must not auto revive")
                   return
+              scene.auto_revive_scroll = false
+              if scene.death_overlay.mouse_filter!=Control.MOUSE_FILTER_IGNORE or scene.death_panel.size!=Vector2(420,310):
+                  fail("Death dialog must not block the entire scene")
+                  return
+              var old_yaw = scene.yaw
+              var touch = InputEventScreenTouch.new()
+              touch.index = 3
+              touch.position = Vector2(100,180)
+              touch.pressed = true
+              scene.dead_camera_input(touch)
+              var drag = InputEventScreenDrag.new()
+              drag.index = 3
+              drag.position = Vector2(150,180)
+              drag.relative = Vector2(50,0)
+              scene.dead_camera_input(drag)
+              if scene.yaw==old_yaw:
+                  fail("Dead player cannot orbit camera")
+                  return
+              scene.toggle_death_chat()
+              scene.death_chat_input.text = "Please revive"
+              scene.send_death_chat()
+              if not scene.death_chat_log.get_parsed_text().contains("Please revive"):
+                  fail("Death chat input failed")
+                  return
+              scene.toggle_death_shop()
+              scene.death_shop_quantity.value = 2
+              var balance = scene.test_cash
+              scene.buy_death_scrolls()
+              if scene.test_cash!=balance-20 or scene.revive_scroll_count()!=2 or scene.death_scroll_button.disabled or not scene.player_dead:
+                  fail("Death shop purchase failed")
+                  return
+              scene.death_tick(1.0)
+              if scene.death_remaining!=299.0:
+                  fail("Death timer stopped in shop")
+                  return
               scene.return_to_safe_zone()
-              if scene.player_dead or scene.player.position!=Vector3.ZERO:
-                  fail("Manual safe-zone respawn failed")
+              if scene.player_dead or scene.player.position!=Vector3.ZERO or scene.death_shop_panel.visible or scene.death_chat_panel.visible:
+                  fail("Manual safe-zone respawn did not close death panels")
                   return
               scene.auto_revive_scroll = false
+              print("PASS: Compact death window, camera orbit while dead, local chat, test cash purchase and continued countdown")
               print("PASS: Death UI, killer attribution, five-minute timeout, manual and automatic scroll consumption, safe-zone respawn")
               print("PASS: Separate SP/PP point balances and tabs, common buff caps, five special tiers, level gates, boss defense reduction, targeted damage buff, strongest-wins, 20-second expiry")
               quit(0)
