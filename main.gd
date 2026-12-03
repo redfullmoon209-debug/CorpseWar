@@ -379,44 +379,104 @@ func draw_bag():
 		label_at(bag_content,tr3("ยังไม่มีสกิลที่ปลดล็อก","No skills unlocked","尚未解锁技能"),Vector2(35,110),Vector2(900,45))
 	label_at(bag_content,tr3("เงิน: ","Gold: ","金币: ")+str(gold)+"     Cash: 0     Bonus Cash: 0",Vector2(22,600),Vector2(850,38))
 
+const INVENTORY_SLOT := 64.0
+
+func inventory_slot(parent: Control, item: String, pos: Vector2, chosen: bool, action: Callable) -> Button:
+	var symbol := "" if item.is_empty() else ("⚔" if item.contains("sword") else "◆")
+	var b := fixed_button(parent,symbol,pos,Vector2(INVENTORY_SLOT,INVENTORY_SLOT),action)
+	b.tooltip_text = item
+	b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if chosen else Color.WHITE))
+	return b
+
+func equip_slot(key: String, pos: Vector2, items: Dictionary):
+	var caption: String = bag_labels[key][bag_lang]
+	var l := label_at(bag_content,caption,pos+Vector2(-22,-22),Vector2(108,22))
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size",14)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var item := str(items.get(key,""))
+	var b := inventory_slot(bag_content,item,pos,selected_equip==key,func():
+		selected_equip=key
+		selected=-1
+		draw_bag()
+	)
+	b.tooltip_text = caption if item.is_empty() else caption+" : "+item
+	equip_buttons[key] = b
+
+func inventory_preview():
+	var container := SubViewportContainer.new()
+	container.stretch = true
+	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	at(bag_content,container,Vector2(112,126),Vector2(250,326))
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(250,326)
+	viewport.own_world_3d = true
+	viewport.transparent_bg = true
+	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	container.add_child(viewport)
+	var stage := Node3D.new()
+	viewport.add_child(stage)
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color.WHITE
+	e.ambient_light_energy = 0.85
+	env.environment = e
+	stage.add_child(env)
+	var light := DirectionalLight3D.new()
+	stage.add_child(light)
+	light.rotation_degrees = Vector3(-40,-30,0)
+	light.light_energy = 0.9
+	if is_instance_valid(player):
+		var model := player.duplicate() as Node3D
+		stage.add_child(model)
+		model.position = Vector3.ZERO
+		model.rotation = Vector3.ZERO
+		for part in model.get_children():
+			if part is Node3D:
+				part.rotation = Vector3.ZERO
+	var cam := Camera3D.new()
+	stage.add_child(cam)
+	cam.position = Vector3(0,1.5,4.0)
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = 2.85
+	cam.look_at(Vector3(0,1.07*stature,0))
+	cam.current = true
+
 func draw_inventory():
 	var eq := equipped if not fashion else fashion_equipped
-	fixed_button(bag_content,tr3("อุปกรณ์","Equipment","装备"),Vector2(18,78),Vector2(183,42),func(): fashion=false; selected_equip=""; draw_bag())
-	fixed_button(bag_content,tr3("แฟชั่น","Fashion","时装"),Vector2(209,78),Vector2(183,42),func(): fashion=true; selected_equip=""; draw_bag())
+	var equipment_tab := fixed_button(bag_content,tr3("อุปกรณ์","Equipment","装备"),Vector2(18,74),Vector2(220,40),func(): fashion=false; selected_equip=""; draw_bag())
+	var fashion_tab := fixed_button(bag_content,tr3("แฟชั่น","Fashion","时装"),Vector2(246,74),Vector2(220,40),func(): fashion=true; selected_equip=""; draw_bag())
+	var active_tab := fashion_tab if fashion else equipment_tab
+	active_tab.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
 	equip_buttons.clear()
-	var keys := ["Right weapon","Left weapon","Mask","Cloak","Loot robot","Helmet","Shirt","Gloves","Pants","Boots"]
-	for i in range(keys.size()):
-		var key: String = keys[i]
-		var name: String = bag_labels[key][bag_lang]
-		var item := str(eq.get(key,""))
-		var b := fixed_button(bag_content,name+"\n"+item,Vector2(18+int(i/5)*191,132+(i%5)*70),Vector2(183,64),func(): selected_equip=key; selected=-1; draw_bag())
-		b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if selected_equip==key else Color("#ffffff")))
-		equip_buttons[key] = b
+	inventory_preview()
+	var left_keys := ["Right weapon","Left weapon","Mask","Cloak","Loot robot"]
+	var right_keys := ["Helmet","Shirt","Gloves","Pants","Boots"]
+	for i in range(5):
+		equip_slot(left_keys[i],Vector2(30,140+i*86),eq)
+		equip_slot(right_keys[i],Vector2(380,140+i*86),eq)
 	if not fashion:
+		var extra_keys := ["Buff pet","Mount","Other buff"]
 		for i in range(3):
-			var key: String = ["Buff pet","Mount","Other buff"][i]
-			var name: String = bag_labels[key][bag_lang]
-			fixed_button(bag_content,name,Vector2(18+i*126,490),Vector2(120,44),func(): selected_equip=key; selected=-1; draw_bag())
-	bag_grid = GridContainer.new()
-	bag_grid.columns = 10
-	bag_grid.add_theme_constant_override("h_separation",4)
-	bag_grid.add_theme_constant_override("v_separation",4)
-	at(bag_content,bag_grid,Vector2(412,90),Vector2(760,320))
+			equip_slot(extra_keys[i],Vector2(122+i*82,478),eq)
 	for i in range(40):
 		var index := page*40+i
 		var item := str(bag_items.get(index,""))
-		var b := button(bag_grid,"" if item.is_empty() else ("⚔" if item.contains("sword") else "◆"),func(): selected=index; selected_equip=""; draw_bag())
-		b.custom_minimum_size = Vector2(72,72)
-		b.tooltip_text = item
-		b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if selected==index else Color.WHITE))
-	fixed_button(bag_content,"‹",Vector2(412,408),Vector2(68,48),func(): page=maxi(0,page-1); selected=-1; draw_bag())
-	label_at(bag_content,str(page+1)+"/10   •   "+str(bag_items.size())+"/400",Vector2(500,408),Vector2(245,48))
-	fixed_button(bag_content,"›",Vector2(750,408),Vector2(68,48),func(): page=mini(9,page+1); selected=-1; draw_bag())
-	label_at(bag_content,str(bag_items.get(selected,"")),Vector2(412,465),Vector2(740,35))
-	fixed_button(bag_content,tr3("สวมใส่","Equip","穿戴"),Vector2(412,512),Vector2(180,52),equip_selected)
-	fixed_button(bag_content,tr3("ถอดชุดที่เลือก","Unequip","卸下"),Vector2(602,512),Vector2(180,52),func(): unequip(selected_equip))
-	fixed_button(bag_content,tr3("จัดเรียง","Sort","整理"),Vector2(792,512),Vector2(180,52),sort_bag)
-	fixed_button(bag_content,tr3("ปิด","Close","关闭"),Vector2(982,512),Vector2(180,52),toggle_bag)
+		var pos := Vector2(490+(i%10)*68,90+floori(float(i)/10.0)*68)
+		inventory_slot(bag_content,item,pos,selected==index,func():
+			selected=index
+			selected_equip=""
+			draw_bag()
+		)
+	fixed_button(bag_content,"‹",Vector2(490,374),Vector2(64,44),func(): page=maxi(0,page-1); selected=-1; draw_bag())
+	label_at(bag_content,str(page+1)+"/10   •   "+str(bag_items.size())+"/400",Vector2(570,374),Vector2(240,44))
+	fixed_button(bag_content,"›",Vector2(815,374),Vector2(64,44),func(): page=mini(9,page+1); selected=-1; draw_bag())
+	label_at(bag_content,str(bag_items.get(selected,eq.get(selected_equip,""))),Vector2(490,440),Vector2(672,40))
+	fixed_button(bag_content,tr3("สวมใส่","Equip","穿戴"),Vector2(490,512),Vector2(162,52),equip_selected)
+	fixed_button(bag_content,tr3("ถอดชุดที่เลือก","Unequip","卸下"),Vector2(660,512),Vector2(162,52),func(): unequip(selected_equip))
+	fixed_button(bag_content,tr3("จัดเรียง","Sort","整理"),Vector2(830,512),Vector2(162,52),sort_bag)
+	fixed_button(bag_content,tr3("ปิด","Close","关闭"),Vector2(1000,512),Vector2(162,52),toggle_bag)
 
 func draw_storage():
 	label_at(bag_content,tr3("คลังเก็บของ (ทดสอบ)","Storage (test)","仓库（测试）"),Vector2(22,72),Vector2(550,40))
@@ -433,7 +493,7 @@ func draw_storage():
 			var index := p*40+i
 			var item := str(items.get(index,""))
 			var b := button(grid,"" if item.is_empty() else "◆",func(): select_storage(side,index))
-			b.custom_minimum_size = Vector2(65,65)
+			b.custom_minimum_size = Vector2(INVENTORY_SLOT,INVENTORY_SLOT)
 			b.tooltip_text = item
 			var chosen := storage_selected==index if side==0 else selected==index
 			b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if chosen else Color.WHITE))
