@@ -183,6 +183,44 @@ jobs:
               if scene.dash_cooldown!=7.0:
                   fail("Dash cooldown is not seven seconds")
                   return
+              if scene.dash_buttons.size()!=1:
+                  fail("HUD must contain exactly one Dash button")
+                  return
+              var dash_origin = scene.player.position
+              scene.start_dash(Vector2(1,0))
+              if scene.motion_duration!=0.0 or scene.player.position!=dash_origin:
+                  fail("Dash allowed a second use during cooldown")
+                  return
+              scene.combat_tick(7.0)
+              scene.yaw = PI/3.0
+              scene.move_axis = Vector2(-1,0)
+              var expected_dash = Vector3(-1,0,0).rotated(Vector3.UP,scene.yaw)*4.0
+              scene.dash_buttons[0].pressed.emit()
+              scene.advance_combat_motion(0.5)
+              if scene.player.position.distance_to(dash_origin+expected_dash)>0.02:
+                  fail("Dash did not follow joystick direction")
+                  return
+              scene.combat_tick(7.0)
+              scene.move_axis = Vector2(0.6,-0.8)
+              dash_origin = scene.player.position
+              expected_dash = Vector3(0.6,0,-0.8).rotated(Vector3.UP,scene.yaw).normalized()*4.0
+              scene.dash_buttons[0].pressed.emit()
+              scene.advance_combat_motion(0.5)
+              if scene.player.position.distance_to(dash_origin+expected_dash)>0.02:
+                  fail("Dash did not follow diagonal joystick direction")
+                  return
+              scene.combat_tick(7.0)
+              scene.move_axis = Vector2.ZERO
+              scene.player.rotation.y = PI/2.0
+              scene.combat_target = dummy
+              dash_origin = scene.player.position
+              scene.dash_buttons[0].pressed.emit()
+              scene.advance_combat_motion(0.5)
+              if scene.player.position.distance_to(dash_origin+Vector3(4,0,0))>0.02:
+                  fail("Neutral Dash must follow character facing, not locked enemy")
+                  return
+              scene.yaw = 0.0
+              print("PASS: Single Dash button, shared 7s cooldown, joystick left/diagonal, neutral facing independent of target")
               scene.combat_tick(0.25)
               var dash_before = scene.dash_cooldown
               scene.player.position = Vector3(0,0,23)
