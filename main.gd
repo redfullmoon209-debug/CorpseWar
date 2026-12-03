@@ -70,6 +70,26 @@ var skill_slot_selected := 0
 # Temporary offline combat test: all defined attack skills can be assigned.
 var combat_mobs: Array[Node3D] = []
 var combat_target: Node3D
+var locked_player: Node3D
+var follow_player: Node3D
+var target_panel: Panel
+var target_hp_bar: ProgressBar
+var target_info: Label
+var target_actions: Array[Button] = []
+var target_revive_button: Button
+var target_scroll_label: Label
+var target_shop: ConfirmationDialog
+var target_whisper: ConfirmationDialog
+var target_friend_names: Array[String] = []
+var target_party_names: Array[String] = []
+var target_whispers: Array[String] = []
+var target_touch_start := {}
+var target_minimap: Panel
+var target_map_dots: Array[ColorRect] = []
+var target_lock_buttons: Array[Button] = []
+var target_rng := RandomNumberGenerator.new()
+const TARGET_RANGE := 30.0
+const SCROLL_REVIVE_RANGE := 15.0
 var combat_energy := 100.0
 var combat_cooldowns: Dictionary = {}
 var basic_cooldown := 0.0
@@ -570,6 +590,12 @@ func gameplay():
 		bag_tab = 0
 	combat_mobs.clear()
 	combat_target = null
+	locked_player = null
+	follow_player = null
+	target_touch_start.clear()
+	target_friend_names.clear()
+	target_party_names.clear()
+	target_whispers.clear()
 	combat_energy = 100.0
 	combat_cooldowns.clear()
 	basic_cooldown = 0.0
@@ -661,6 +687,7 @@ func spawn_mob(pos: Vector3, kind: int, size_factor: float, practice := false):
 	mob.set_meta("max_hp",max_hp)
 	mob.set_meta("hp",max_hp)
 	mob.set_meta("title",title)
+	mob.set_meta("level",1 if practice else (100 if kind==10 else (kind+1)*10))
 	mob.set_meta("spawn_pos",pos)
 	mob.set_meta("is_boss",kind==10)
 	mob.set_meta("base_def",50.0 if kind==10 else 0.0)
@@ -1519,6 +1546,7 @@ func open_trade(partner_name: String = "Test ally"):
 	if player_dead or not active or trade_active:
 		return
 	cancel_revive()
+	follow_player = null
 	trade_partner_name = partner_name
 	trade_active = true
 	trade_review = false
@@ -2095,8 +2123,7 @@ func create_combat_hud():
 	basic_button.focus_mode = Control.FOCUS_NONE
 	basic_button.add_theme_stylebox_override("normal",flat(Color("#a65042")))
 	basic_button.add_theme_font_size_override("font_size",20)
-	var target_button := fixed_button(combat_hud,tr3("เลือกเป้า","Target","目标"),Vector2(1010,464),Vector2(110,60),cycle_combat_target)
-	target_button.focus_mode = Control.FOCUS_NONE
+	create_target_controls()
 	var dodge := fixed_button(combat_hud,tr3("หลบ","Dash","闪避"),Vector2(1130,350),Vector2(100,64),func(): start_dash(movement_input()))
 	dodge.focus_mode = Control.FOCUS_NONE
 	dodge.add_theme_stylebox_override("normal",flat(Color("#42636d")))
@@ -2106,8 +2133,7 @@ func create_combat_hud():
 	dash_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	dash_speed_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	combat_energy_label = label_at(combat_hud,"",Vector2(20,45),Vector2(300,30))
-	combat_target_label = label_at(combat_hud,"",Vector2(415,14),Vector2(450,35))
-	combat_target_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	create_target_panel()
 	combat_status = label_at(combat_hud,"",Vector2(350,610),Vector2(580,44))
 	combat_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	create_support_hud()
@@ -2159,6 +2185,9 @@ func spawn_support_ally(title: String, pos: Vector3, hp: float):
 	model.name = "Model"
 	human(model,false)
 	ally.set_meta("title",title)
+	ally.set_meta("level",1)
+	ally.set_meta("trade_items",{0:"Survivor shirt",1:{"item":REVIVE_SCROLL,"count":10,"stackable":true},2:"Starter sword"})
+	ally.set_meta("trade_gold",100)
 	ally.set_meta("hp",hp)
 	ally.set_meta("mp",50.0 if hp>0.0 else 0.0)
 	ally.set_meta("buffs",{})
@@ -2443,7 +2472,7 @@ func cast_support_skill(id: int) -> bool:
 		if fallen.is_empty():
 			combat_message(tr3("ไม่มีเพื่อนที่ล้มในระยะ","No fallen ally in range","范围内无倒地队友"))
 			return false
-		var ally := fallen[0]
+		var ally := locked_player if fallen.has(locked_player) else fallen[0]
 		revive_target = ally
 		revive_item = item.duplicate(true)
 		revive_remaining = REVIVE_CAST_SECONDS
@@ -2611,47 +2640,298 @@ func nearest_combat_target(max_range: float) -> Node3D:
 			best = mob
 	return best
 
-func cycle_combat_target():
-	if not active or bag.visible:
+func target_is_player(unit: Node3D) -> bool:
+	return is_instance_valid(unit) and support_allies.has(unit)
+
+func target_is_valid(unit: Node3D) -> bool:
+	return is_instance_valid(unit) and (target_is_player(unit) or (combat_mobs.has(unit) and is_live_mob(unit)))
+
+func current_target() -> Node3D:
+	if target_is_player(locked_player):
+		return locked_player
+	return combat_target if is_live_mob(combat_target) else null
+
+func select_world_target(unit: Node3D):
+	if not target_is_valid(unit):
+		return
+	follow_player = null
+	if target_is_player(unit):
+		locked_player = unit
+		combat_target = null
+		support_recipient = unit
+	else:
+		locked_player = null
+		combat_target = unit
+	refresh_target_panel()
+
+func cycle_target_kind(players: bool):
+	if not active or player_dead or bag.visible:
 		return
 	var candidates: Array[Node3D] = []
-	for mob in combat_mobs:
-		if is_live_mob(mob) and player.position.distance_to(mob.position)<=30.0:
-			candidates.append(mob)
+	var units := support_allies if players else combat_mobs
+	for unit in units:
+		if target_is_valid(unit) and player.position.distance_to(unit.position)<=TARGET_RANGE:
+			candidates.append(unit)
 	candidates.sort_custom(func(a: Node3D,b: Node3D): return player.position.distance_squared_to(a.position)<player.position.distance_squared_to(b.position))
 	if candidates.is_empty():
-		combat_target = null
 		combat_message(tr3("ไม่มีเป้าหมายใกล้เคียง","No nearby target","附近没有目标"))
 		return
-	combat_target = candidates[(candidates.find(combat_target)+1)%candidates.size()]
+	var previous := current_target()
+	if not candidates.has(previous):
+		select_world_target(candidates[0])
+	elif candidates.size()>1:
+		candidates.erase(previous)
+		select_world_target(candidates[target_rng.randi_range(0,candidates.size()-1)])
 
-# Direction is relative to the current opponent (or character facing).
-# Dodge is deterministic movement, not a random evasion stat.
-func begin_combat_motion(destination: Vector3, duration: float, height: float, pending: Dictionary = {}):
-	motion_start = player.position
-	motion_start.y = 0.0
-	motion_end = Vector3(clampf(destination.x,-224.0,224.0),0.0,clampf(destination.z,-224.0,224.0))
-	motion_elapsed = 0.0
-	motion_duration = duration
-	motion_height = height
-	motion_attack = pending
+func cycle_combat_target():
+	cycle_target_kind(false)
 
-func advance_combat_motion(delta: float):
-	if motion_duration<=0.0:
+func cycle_player_target():
+	cycle_target_kind(true)
+
+# Screen-space hit testing works with placeholder models (no physics bodies).
+func pick_world_target(pos: Vector2) -> Node3D:
+	if not is_instance_valid(camera):
+		return null
+	var result: Node3D = null
+	var best := INF
+	var units: Array[Node3D] = []
+	units.append_array(combat_mobs)
+	units.append_array(support_allies)
+	for unit in units:
+		if not target_is_valid(unit) or camera.is_position_behind(unit.global_position):
+			continue
+		var fallen := target_is_player(unit) and float(unit.get_meta("hp",0.0))<=0.0
+		var height := 0.65 if fallen else 2.1*unit.scale.y
+		var base := camera.unproject_position(unit.global_position)
+		var top := camera.unproject_position(unit.global_position+Vector3(0,height,0))
+		var half_width := maxf(12.0,base.distance_to(top)*(0.7 if fallen else 0.32))
+		if fallen:
+			half_width = maxf(half_width,base.distance_to(camera.unproject_position(unit.global_position+Vector3(1.6,0,0))))
+		var bounds := Rect2(Vector2(base.x-half_width,minf(base.y,top.y)-8),Vector2(half_width*2,absf(base.y-top.y)+20))
+		if bounds.has_point(pos):
+			var depth := camera.global_position.distance_squared_to(unit.global_position)
+			if depth<best:
+				best = depth
+				result = unit
+	return result
+
+func target_ui_at(pos: Vector2) -> bool:
+	for control in [target_panel,target_minimap,support_panel,gm_panel,gm_button]:
+		if is_instance_valid(control) and control.visible and control.get_global_rect().has_point(pos):
+			return true
+	for button in target_lock_buttons:
+		if is_instance_valid(button) and button.get_global_rect().has_point(pos):
+			return true
+	return Rect2(876,0,404,64).has_point(pos)
+
+func create_target_controls():
+	target_map_dots.clear()
+	target_lock_buttons.clear()
+	target_minimap = Panel.new()
+	target_minimap.add_theme_stylebox_override("panel",flat(Color("#263b36")))
+	at(combat_hud,target_minimap,Vector2(1080,70),Vector2(150,142))
+	target_minimap.clip_contents = true
+	var north := label_at(target_minimap,"N",Vector2(65,0),Vector2(24,22))
+	north.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var center := ColorRect.new()
+	center.color = Color("#ffffff")
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	at(target_minimap,center,Vector2(72,68),Vector2(6,6))
+	for i in range(32):
+		var dot := ColorRect.new()
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		at(target_minimap,dot,Vector2.ZERO,Vector2(5,5))
+		dot.hide()
+		target_map_dots.append(dot)
+	for side in range(2):
+		var b := fixed_button(combat_hud,tr3("ล็อกมอน","Mob","锁怪") if side==0 else tr3("ล็อกคน","Player","锁人"),Vector2(1080+side*77,220),Vector2(73,64),cycle_combat_target if side==0 else cycle_player_target)
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_font_size_override("font_size",14)
+		b.add_theme_stylebox_override("normal",flat(Color("#42636d")))
+		target_lock_buttons.append(b)
+
+func refresh_target_map():
+	if not is_instance_valid(target_minimap):
 		return
-	motion_elapsed = minf(motion_duration,motion_elapsed+delta)
-	var t := motion_elapsed/motion_duration
-	player.position = motion_start.lerp(motion_end,t)
-	player.position.y = sin(t*PI)*motion_height
-	if t>=1.0:
-		# Commit destination to gameplay position; never restore the origin.
-		player.position = motion_end
-		motion_duration = 0.0
-		var pending := motion_attack
-		motion_attack = {}
-		if not pending.is_empty():
-			var center: Vector3 = pending["center"]
-			resolve_area_hit(center,float(pending["radius"]),float(pending["power"]),int(pending["id"]),bool(pending["single"]))
+	var i := 0
+	var units: Array[Node3D] = []
+	units.append_array(support_allies)
+	units.append_array(combat_mobs)
+	for unit in units:
+		if i>=target_map_dots.size():
+			break
+		if not target_is_valid(unit):
+			continue
+		var offset := unit.position-player.position
+		if absf(offset.x)>35.0 or absf(offset.z)>35.0:
+			continue
+		var dot := target_map_dots[i]
+		dot.position = Vector2(72,68)+Vector2(offset.x,offset.z)*1.7
+		dot.color = Color("#75df9b") if target_is_player(unit) else Color("#e56a59")
+		if unit==current_target():
+			dot.color = Color("#ffda65")
+		dot.show()
+		i += 1
+	for j in range(i,target_map_dots.size()):
+		target_map_dots[j].hide()
+
+func create_target_panel():
+	target_actions.clear()
+	target_panel = Panel.new()
+	target_panel.add_theme_stylebox_override("panel",flat(Color(0.08,0.12,0.14,0.87)))
+	at(combat_hud,target_panel,Vector2(364,8),Vector2(552,136))
+	combat_target_label = label_at(target_panel,"",Vector2(8,3),Vector2(536,25))
+	combat_target_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	combat_target_label.add_theme_font_size_override("font_size",18)
+	target_info = label_at(target_panel,"",Vector2(8,28),Vector2(536,22))
+	target_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	target_info.add_theme_font_size_override("font_size",14)
+	target_hp_bar = ProgressBar.new()
+	target_hp_bar.show_percentage = false
+	target_hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	target_hp_bar.add_theme_stylebox_override("background",flat(Color("#492d2c")))
+	target_hp_bar.add_theme_stylebox_override("fill",flat(Color("#cf5149")))
+	at(target_panel,target_hp_bar,Vector2(10,51),Vector2(532,15))
+	var names := [tr3("เพิ่มเพื่อน","Friend","好友"),tr3("ชวนตี้","Party","组队"),tr3("กระซิบ","Whisper","私聊"),tr3("แลกเปลี่ยน","Trade","交易"),tr3("วิ่งตาม","Follow","跟随")]
+	for i in range(5):
+		var b := fixed_button(target_panel,names[i],Vector2(8+i*108,71),Vector2(104,29),func(): target_social_action(i))
+		b.add_theme_font_size_override("font_size",13)
+		b.focus_mode = Control.FOCUS_NONE
+		target_actions.append(b)
+	target_revive_button = fixed_button(target_panel,"",Vector2(8,103),Vector2(264,29),revive_locked_player)
+	target_revive_button.add_theme_font_size_override("font_size",14)
+	target_revive_button.focus_mode = Control.FOCUS_NONE
+	target_scroll_label = label_at(target_panel,"",Vector2(280,103),Vector2(264,29))
+	target_scroll_label.add_theme_font_size_override("font_size",14)
+	target_panel.hide()
+
+func refresh_target_panel():
+	if not is_instance_valid(target_panel):
+		return
+	var unit := current_target()
+	if player_dead or not target_is_valid(unit):
+		target_panel.hide()
+		return
+	var is_player := target_is_player(unit)
+	var hp := float(unit.get_meta("hp",0.0))
+	var maximum := max_health(unit) if is_player else float(unit.get_meta("max_hp",100))
+	var fallen := is_player and hp<=0.0
+	target_panel.show()
+	combat_target_label.text = str(unit.get_meta("title",""))
+	target_info.text = (tr3("ผู้เล่น","Player","玩家") if is_player else tr3("มอนสเตอร์","Monster","怪物"))+" · Lv."+str(unit.get_meta("level",1))+" · HP "+str(roundi(hp))+"/"+str(roundi(maximum))
+	if not is_player and boss_armor_break(unit)>0.0:
+		target_info.text += " · DEF -"+str(roundi(boss_armor_break(unit)))+"%"
+	target_hp_bar.max_value = maximum
+	target_hp_bar.value = hp
+	for b in target_actions:
+		b.visible = is_player
+	target_actions[3].disabled = fallen
+	target_actions[4].disabled = fallen
+	target_actions[4].text = tr3("หยุดตาม","Stop","停止") if follow_player==unit else tr3("วิ่งตาม","Follow","跟随")
+	target_revive_button.visible = fallen
+	target_scroll_label.visible = fallen
+	target_scroll_label.text = tr3("ใบชุบในกระเป๋า: ","Scrolls in bag: ","背包复活券：")+str(revive_scroll_count())
+	target_revive_button.text = tr3("ชุบชีวิต","Revive","复活") if revive_scroll_count()>0 else tr3("ซื้อใบชุบ · Cash","Buy scroll · Cash","购买复活券")
+	target_panel.size.y = 136.0 if fallen else (105.0 if is_player else 70.0)
+
+func target_social_action(action: int):
+	if player_dead or not target_is_player(locked_player) or bag.visible:
+		return
+	var name := str(locked_player.get_meta("title"))
+	match action:
+		0:
+			if not target_friend_names.has(name):
+				target_friend_names.append(name)
+			combat_message(tr3("เพิ่มเพื่อน (ทดสอบ): ","Friend added (test): ","好友（测试）：")+name)
+		1:
+			if not target_party_names.has(name) and target_party_names.size()<4:
+				target_party_names.append(name)
+			combat_message(tr3("ปาร์ตี้ทดสอบ: ","Test party: ","测试队伍：")+str(target_party_names.size()+1)+"/5")
+		2:
+			open_target_whisper(name)
+		3:
+			if float(locked_player.get_meta("hp",0))>0.0:
+				open_trade(name)
+		4:
+			if float(locked_player.get_meta("hp",0))>0.0:
+				follow_player = null if follow_player==locked_player else locked_player
+	refresh_target_panel()
+
+func open_target_whisper(name: String):
+	if is_instance_valid(target_whisper):
+		return
+	target_whisper = ConfirmationDialog.new()
+	target_whisper.title = tr3("กระซิบ (ทดสอบ): ","Whisper (test): ","私聊（测试）：")+name
+	var field := LineEdit.new()
+	field.placeholder_text = tr3("พิมพ์ข้อความ","Type message","输入消息")
+	field.custom_minimum_size = Vector2(360,42)
+	target_whisper.add_child(field)
+	target_whisper.confirmed.connect(func():
+		var message := field.text.strip_edges()
+		if not message.is_empty():
+			target_whispers.append(name+": "+message)
+			combat_message(tr3("ข้อความทดสอบถึง ","Test message to ","测试消息发送至 ")+name)
+		target_whisper.queue_free()
+	)
+	target_whisper.canceled.connect(target_whisper.queue_free)
+	ui.add_child(target_whisper)
+	target_whisper.popup_centered(Vector2i(420,150))
+
+func revive_locked_player():
+	if player_dead or bag.visible or not target_is_player(locked_player) or float(locked_player.get_meta("hp",0.0))>0.0:
+		return
+	if revive_scroll_count()==0:
+		open_target_scroll_shop()
+		return
+	if player.position.distance_to(locked_player.position)>SCROLL_REVIVE_RANGE:
+		combat_message(tr3("เข้าใกล้เป้าหมายก่อน (15 ม.)","Move within 15 m","请靠近15米以内"))
+		return
+	for index in bag_items.keys():
+		if item_name(bag_items[index])==REVIVE_SCROLL:
+			if not take_item_count(bag_items,int(index),1):
+				return
+			locked_player.set_meta("hp",max_health(locked_player))
+			locked_player.set_meta("mp",max_mana(locked_player))
+			update_support_ally(locked_player)
+			support_effect(locked_player.position)
+			combat_message(tr3("ชุบชีวิตสำเร็จ","Revive successful","复活成功"))
+			refresh_target_panel()
+			return
+
+func open_target_scroll_shop():
+	if player_dead or is_instance_valid(target_shop):
+		return
+	target_shop = ConfirmationDialog.new()
+	target_shop.title = tr3("ร้าน Cash · ใบชุบ (ทดสอบ)","Cash shop · Revive scroll (test)","商城 · 复活券（测试）")
+	target_shop.ok_button_text = tr3("ซื้อเข้ากระเป๋า","Buy into bag","购买到背包")
+	var box := VBoxContainer.new()
+	box.custom_minimum_size = Vector2(360,110)
+	target_shop.add_child(box)
+	var balance := Label.new()
+	balance.text = "10 Test Cash / 1  ·  Cash: "+str(test_cash)
+	box.add_child(balance)
+	var qty := SpinBox.new()
+	qty.min_value = 1
+	qty.max_value = 10
+	qty.value = 1
+	box.add_child(qty)
+	target_shop.confirmed.connect(func():
+		buy_target_scrolls(int(qty.value))
+		target_shop.queue_free()
+	)
+	target_shop.canceled.connect(target_shop.queue_free)
+	ui.add_child(target_shop)
+	target_shop.popup_centered(Vector2i(460,190))
+
+func buy_target_scrolls(amount: int) -> bool:
+	if player_dead or amount<1 or amount>10 or test_cash<amount*TEST_SCROLL_PRICE or not add_item_count(bag_items,REVIVE_SCROLL,amount):
+		combat_message(tr3("เงินไม่พอหรือกระเป๋าเต็ม","Not enough cash or bag full","余额不足或背包已满"))
+		return false
+	test_cash -= amount*TEST_SCROLL_PRICE
+	combat_message(tr3("ซื้อใบชุบเข้ากระเป๋าแล้ว","Scrolls added to bag","复活券已放入背包"))
+	refresh_target_panel()
+	return true
 
 func dash_rank() -> int:
 	var rank := 1
@@ -2714,6 +2994,9 @@ func cast_skill_slot(index: int):
 		combat_cooldowns[id] = float(item["cooldown"])
 
 func perform_combat_attack(reach: float, radius: float, power: float, id: int) -> bool:
+	if target_is_player(locked_player):
+		combat_message(tr3("PvP ยังไม่เปิดในโหมดทดสอบ","PvP unavailable in test mode","测试模式未开放PvP"))
+		return false
 	if player_dead or motion_duration>0.0:
 		return false
 	if in_safe_zone(player.position):
@@ -3067,6 +3350,8 @@ func dead_camera_input(event: InputEvent):
 	elif event is InputEventScreenDrag:
 		if not touches.has(event.index):
 			return
+		if target_touch_start.has(event.index) and event.position.distance_to(target_touch_start[event.index])>12.0:
+			target_touch_start.erase(event.index)
 		touches[event.index] = event.position
 		if touches.size()==1:
 			yaw -= event.relative.x*0.008
@@ -3138,6 +3423,14 @@ func enter_player_death(attacker: String, source_type: String, damage: int):
 	if player_dead:
 		return
 	player_dead = true
+	locked_player = null
+	follow_player = null
+	if is_instance_valid(target_panel):
+		target_panel.hide()
+	if is_instance_valid(target_shop):
+		target_shop.queue_free()
+	if is_instance_valid(target_whisper):
+		target_whisper.queue_free()
 	if trade_active:
 		cancel_trade(tr3("ยกเลิกการแลกเปลี่ยน: ตัวละครตาย","Trade cancelled: character died","角色死亡，交易取消"),false)
 	dash_left = 0.0
@@ -3305,12 +3598,8 @@ func combat_tick(delta: float):
 	if not is_instance_valid(combat_hud):
 		return
 	combat_energy_label.text = "MP "+str(floori(combat_energy))+"/"+str(roundi(max_mana()))
-	if is_live_mob(combat_target):
-		combat_target_label.text = str(combat_target.get_meta("title"))+"  HP "+str(combat_target.get_meta("hp"))+"/"+str(combat_target.get_meta("max_hp"))
-		if boss_armor_break(combat_target)>0.0:
-			combat_target_label.text += "  DEF -"+str(roundi(boss_armor_break(combat_target)))+"%"
-	else:
-		combat_target_label.text = ""
+	refresh_target_panel()
+	refresh_target_map()
 	for i in range(combat_buttons.size()):
 		var id: int = skill_slots[i]
 		var cd := float(combat_cooldowns.get(id,0.0))
@@ -3342,23 +3631,33 @@ func _input(event):
 			KEY_2: cast_skill_slot(1)
 			KEY_3: cast_skill_slot(2)
 			KEY_TAB: cycle_combat_target()
+			KEY_T: cycle_player_target()
 			KEY_B: toggle_support_panel()
 			KEY_R: start_dash(movement_input())
 		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
+			if target_ui_at(event.position):
+				return
 			if (is_instance_valid(gm_button) and gm_button.visible and gm_button.get_global_rect().has_point(event.position)) or (is_instance_valid(gm_panel) and gm_panel.visible and gm_panel.get_global_rect().has_point(event.position)):
 				return
 			if (event.position.x>=950 and event.position.y>=350) or Rect2(876,535,76,76).has_point(event.position) or (is_instance_valid(support_panel) and support_panel.visible and support_panel.get_global_rect().has_point(event.position)):
 				return
 			touches[event.index] = event.position
+			target_touch_start[event.index] = event.position
 			if event.position.x < 280 and event.position.y > 380 and move_id == -1:
 				move_id = event.index
 				move_start = event.position
 			if touches.size() == 2:
+				target_touch_start.clear()
 				var vals := touches.values()
 				pinch = vals[0].distance_to(vals[1])
 		else:
+			if event.index!=move_id and target_touch_start.has(event.index) and event.position.distance_to(target_touch_start[event.index])<=12.0 and not target_ui_at(event.position):
+				var unit := pick_world_target(event.position)
+				if unit!=null:
+					select_world_target(unit)
+			target_touch_start.erase(event.index)
 			touches.erase(event.index)
 			pinch = 0.0
 			if event.index == move_id:
@@ -3383,7 +3682,11 @@ func _input(event):
 		yaw -= event.relative.x*0.008
 		pitch = clampf(pitch-event.relative.y*0.005,0.12,1.2)
 	elif event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+		if event.button_index==MOUSE_BUTTON_LEFT and not target_ui_at(event.position) and not (event.position.x>=950 and event.position.y>=350):
+			var unit := pick_world_target(event.position)
+			if unit!=null:
+				select_world_target(unit)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			distance = maxf(3,distance-1)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			distance = minf(24,distance+1)
@@ -3400,7 +3703,14 @@ func _process(delta):
 		return
 	var axis := Vector2.ZERO if bag.visible else movement_input()
 	if axis.length()>0.05:
+		follow_player = null
 		cancel_revive()
+	elif not bag.visible and revive_remaining<=0.0 and target_is_player(follow_player) and float(follow_player.get_meta("hp",0.0))>0.0:
+		var offset := follow_player.position-player.position
+		offset.y = 0.0
+		if offset.length()>2.0:
+			var local := offset.normalized().rotated(Vector3.UP,-yaw)
+			axis = Vector2(local.x,local.z)*minf(1.0,(offset.length()-2.0)/maxf(delta*7.0,0.01))
 	combat_tick(delta)
 	var direction := Vector3(axis.x,0,axis.y).rotated(Vector3.UP,yaw)
 	if motion_duration>0.0:
