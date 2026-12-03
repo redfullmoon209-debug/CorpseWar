@@ -209,11 +209,35 @@ jobs:
               if float(ally.get_meta("hp")) <= hp_before:
                   fail("Regeneration did not heal ally")
                   return
+              for id in range(115,127):
+                  if float(scene.SKILLS[id]["duration"]) != 600.0:
+                      fail("Buff duration is not 10 minutes")
+                      return
               scene.support_tick(70.0)
+              if scene.player_buffs.is_empty():
+                  fail("10-minute buffs expired prematurely")
+                  return
+              scene.support_tick(540.0)
               if not scene.player_buffs.is_empty() or scene.max_health()!=100.0:
                   fail("Timed buffs did not expire")
                   return
-              print("PASS: Skill UI, equip, damage scaling, movement, 13 sequential support casts, ally buffs, heal, revive and expiry")
+              scene.support_sp = 20
+              scene.support_levels.clear()
+              if not scene.upgrade_support_skill(115) or scene.support_level(115)!=2 or scene.support_sp!=19:
+                  fail("Support SP upgrade failed")
+                  return
+              var scaled = scene.support_scaled_item(115)
+              if absf(float(scaled["amount"])-11.0)>0.01 or float(scaled["duration"])!=600.0:
+                  fail("Skill level scaling or fixed duration incorrect")
+                  return
+              scene.combat_energy = 100.0
+              if not scene.cast_support_skill(115) or absf(scene.support_value("STR",ally)-11.0)>0.01:
+                  fail("Upgraded buff not applied to ally")
+                  return
+              if absf(float(scene.support_scaled_item(127,10)["amount"])-57.0)>0.01:
+                  fail("Revive level scaling incorrect")
+                  return
+              print("PASS: Skill UI, equip, damage scaling, movement, 13 sequential support casts, ally buffs, heal, revive, 10-minute expiry and SP level scaling")
               quit(0)
           EOF
           godot --headless --path . --script verify_skill_ui.gd
