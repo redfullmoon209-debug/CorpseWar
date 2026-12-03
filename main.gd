@@ -86,6 +86,13 @@ var target_party_names: Array[String] = []
 var target_whispers: Array[String] = []
 var target_touch_start := {}
 var target_minimap: Panel
+var hud_bag_button: Button
+var hud_trade_button: Button
+var map_zoom_label: Label
+var map_zoom_in: Button
+var map_zoom_out: Button
+var map_zoom_index := 2
+const MAP_ZOOM_RANGES := [17.5,25.0,35.0,50.0,70.0]
 var target_map_dots: Array[ColorRect] = []
 var target_lock_buttons: Array[Button] = []
 var target_rng := RandomNumberGenerator.new()
@@ -730,10 +737,12 @@ func hud():
 	name_label.position = Vector2(20,15)
 	ui.add_child(name_label)
 	combat_health_label = name_label
-	var b := button(ui,"Bag",toggle_bag)
-	b.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	b.position = Vector2(1160,20)
-	fixed_button(ui,tr3("แลกเปลี่ยน","Trade","交易"),Vector2(882,20),Vector2(124,42),open_trade)
+	hud_bag_button = fixed_button(ui,tr3("กระเป๋า","Bag","背包"),Vector2(1004,8),Vector2(110,42),toggle_bag)
+	hud_bag_button.focus_mode = Control.FOCUS_NONE
+	hud_bag_button.add_theme_font_size_override("font_size",16)
+	hud_trade_button = fixed_button(ui,tr3("เทรด","Trade","交易"),Vector2(920,8),Vector2(80,42),open_trade)
+	hud_trade_button.focus_mode = Control.FOCUS_NONE
+	hud_trade_button.add_theme_font_size_override("font_size",15)
 	stick = ColorRect.new()
 	stick.color = Color(1,1,1,0.18)
 	stick.size = Vector2(140,140)
@@ -810,6 +819,13 @@ func change_tab(tab: int):
 
 func change_lang(lang: int):
 	bag_lang = lang
+	if is_instance_valid(hud_bag_button):
+		hud_bag_button.text = tr3("กระเป๋า","Bag","背包")
+	if is_instance_valid(hud_trade_button):
+		hud_trade_button.text = tr3("เทรด","Trade","交易")
+	if target_lock_buttons.size()==2:
+		target_lock_buttons[0].text = tr3("ล็อกมอน","Mob","锁怪")
+		target_lock_buttons[1].text = tr3("ล็อกคน","Player","锁人")
 	refresh_combat_slots()
 	draw_bag()
 
@@ -2725,44 +2741,73 @@ func pick_world_target(pos: Vector2) -> Node3D:
 	return result
 
 func target_ui_at(pos: Vector2) -> bool:
-	for control in [target_panel,target_minimap,support_panel,gm_panel,gm_button]:
+	for control in [target_panel,target_minimap,support_panel,gm_panel,gm_button,hud_bag_button,hud_trade_button]:
 		if is_instance_valid(control) and control.visible and control.get_global_rect().has_point(pos):
 			return true
 	for button in target_lock_buttons:
 		if is_instance_valid(button) and button.get_global_rect().has_point(pos):
 			return true
-	return Rect2(876,0,404,64).has_point(pos)
+	return false
 
 func create_target_controls():
 	target_map_dots.clear()
 	target_lock_buttons.clear()
 	target_minimap = Panel.new()
 	target_minimap.add_theme_stylebox_override("panel",flat(Color("#263b36")))
-	at(combat_hud,target_minimap,Vector2(1080,70),Vector2(150,142))
+	at(combat_hud,target_minimap,Vector2(1122,8),Vector2(150,142))
 	target_minimap.clip_contents = true
-	var north := label_at(target_minimap,"N",Vector2(65,0),Vector2(24,22))
+	var field := Control.new()
+	field.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	field.clip_contents = true
+	at(target_minimap,field,Vector2(0,0),Vector2(150,108))
+	var north := label_at(field,"N",Vector2(65,0),Vector2(24,22))
 	north.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	north.add_theme_font_size_override("font_size",13)
 	var center := ColorRect.new()
 	center.color = Color("#ffffff")
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	at(target_minimap,center,Vector2(72,68),Vector2(6,6))
+	at(field,center,Vector2(72,51),Vector2(6,6))
 	for i in range(32):
 		var dot := ColorRect.new()
 		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		at(target_minimap,dot,Vector2.ZERO,Vector2(5,5))
+		at(field,dot,Vector2.ZERO,Vector2(5,5))
 		dot.hide()
 		target_map_dots.append(dot)
+	map_zoom_in = fixed_button(target_minimap,"+",Vector2(5,110),Vector2(30,27),func(): change_map_zoom(-1))
+	map_zoom_out = fixed_button(target_minimap,"−",Vector2(115,110),Vector2(30,27),func(): change_map_zoom(1))
+	for b in [map_zoom_in,map_zoom_out]:
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_font_size_override("font_size",16)
+	map_zoom_label = label_at(target_minimap,"",Vector2(36,110),Vector2(78,27))
+	map_zoom_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	map_zoom_label.add_theme_font_size_override("font_size",12)
+	map_zoom_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for side in range(2):
-		var b := fixed_button(combat_hud,tr3("ล็อกมอน","Mob","锁怪") if side==0 else tr3("ล็อกคน","Player","锁人"),Vector2(1080+side*77,220),Vector2(73,64),cycle_combat_target if side==0 else cycle_player_target)
+		var b := fixed_button(combat_hud,tr3("ล็อกมอน","Mob","锁怪") if side==0 else tr3("ล็อกคน","Player","锁人"),Vector2(1122+side*77,158),Vector2(73,64),cycle_combat_target if side==0 else cycle_player_target)
 		b.focus_mode = Control.FOCUS_NONE
 		b.add_theme_font_size_override("font_size",14)
 		b.add_theme_stylebox_override("normal",flat(Color("#42636d")))
 		target_lock_buttons.append(b)
+	update_map_zoom_controls()
+
+func change_map_zoom(step: int):
+	map_zoom_index = clampi(map_zoom_index+step,0,MAP_ZOOM_RANGES.size()-1)
+	update_map_zoom_controls()
+	refresh_target_map()
+
+func update_map_zoom_controls():
+	if not is_instance_valid(map_zoom_label):
+		return
+	map_zoom_label.text = str(roundi(float(MAP_ZOOM_RANGES[map_zoom_index])))+" m"
+	map_zoom_in.disabled = map_zoom_index==0
+	map_zoom_out.disabled = map_zoom_index==MAP_ZOOM_RANGES.size()-1
 
 func refresh_target_map():
-	if not is_instance_valid(target_minimap):
+	if not is_instance_valid(target_minimap) or not is_instance_valid(player):
 		return
 	var i := 0
+	var reach := float(MAP_ZOOM_RANGES[map_zoom_index])
+	var scale_factor := 48.0/reach
 	var units: Array[Node3D] = []
 	units.append_array(support_allies)
 	units.append_array(combat_mobs)
@@ -2772,10 +2817,10 @@ func refresh_target_map():
 		if not target_is_valid(unit):
 			continue
 		var offset := unit.position-player.position
-		if absf(offset.x)>35.0 or absf(offset.z)>35.0:
+		if absf(offset.x)>reach or absf(offset.z)>reach:
 			continue
 		var dot := target_map_dots[i]
-		dot.position = Vector2(72,68)+Vector2(offset.x,offset.z)*1.7
+		dot.position = Vector2(72.5,51.5)+Vector2(offset.x,offset.z)*scale_factor
 		dot.color = Color("#75df9b") if target_is_player(unit) else Color("#e56a59")
 		if unit==current_target():
 			dot.color = Color("#ffda65")
@@ -3205,12 +3250,13 @@ func create_gm_ui():
 	gm_panel = null
 	if not gm_test_enabled():
 		return
-	gm_button = fixed_button(ui,"GM · TEST",Vector2(1014,20),Vector2(136,42),toggle_gm_panel)
+	gm_button = fixed_button(ui,"GM · TEST",Vector2(1004,56),Vector2(110,36),toggle_gm_panel)
+	gm_button.add_theme_font_size_override("font_size",14)
 	gm_button.focus_mode = Control.FOCUS_NONE
 	gm_button.add_theme_stylebox_override("normal",flat(Color("#875e36")))
 	gm_panel = Panel.new()
 	gm_panel.add_theme_stylebox_override("panel",flat(Color(0.12,0.16,0.18,0.96)))
-	at(ui,gm_panel,Vector2(942,70),Vector2(312,178))
+	at(ui,gm_panel,Vector2(800,94),Vector2(312,178))
 	var label := label_at(gm_panel,tr3("GM สำหรับทดสอบเท่านั้น","GM development only","GM 仅开发测试"),Vector2(12,7),Vector2(288,30))
 	label.add_theme_font_size_override("font_size",16)
 	var kill := fixed_button(gm_panel,tr3("สั่งตัวเองตาย","Test death (self)","测试自身死亡"),Vector2(12,48),Vector2(288,60),gm_test_death)
