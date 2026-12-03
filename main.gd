@@ -30,6 +30,10 @@ var move_id := -1
 var move_start := Vector2.ZERO
 var move_axis := Vector2.ZERO
 var pinch := 0.0
+var inventory_model: Node3D
+var inventory_yaw := 0.0
+var inventory_drag_id := -1
+var inventory_mouse_drag := false
 var bag: Panel
 var bag_grid: GridContainer
 var page_label: Label
@@ -53,7 +57,7 @@ var bag_labels := {
 	"Left weapon":["อาวุธซ้าย","Left weapon","左手武器"],
 	"Mask":["หน้ากาก","Mask","面具"],
 	"Cloak":["ผ้าคลุม","Cloak","披风"],
-	"Loot robot":["หุ่นเก็บของ","Loot robot","拾取机器人"],
+	"Loot robot":["หุ่นเก็บของ","Robot","拾取机器人"],
 	"Helmet":["หมวก","Helmet","头盔"],
 	"Shirt":["เสื้อ","Shirt","上衣"],
 	"Gloves":["ถุงมือ","Gloves","手套"],
@@ -61,7 +65,7 @@ var bag_labels := {
 	"Boots":["รองเท้า","Boots","靴子"],
 	"Buff pet":["สัตว์บัฟ","Buff pet","增益宠物"],
 	"Mount":["สัตว์ขี่","Mount","坐骑"],
-	"Other buff":["บัฟอื่นๆ","Other buff","其他增益"]
+	"Other buff":["บัฟอื่นๆ","Buff","其他增益"]
 }
 var bag_items := {0:"Starter sword",1:"Survivor shirt"}
 var equipped := {}
@@ -79,6 +83,11 @@ func _ready():
 	layer.add_child(ui)
 	ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var root_theme := Theme.new()
+	if ResourceLoader.exists("res://fonts/ui_font.tres"):
+		root_theme.default_font = load("res://fonts/ui_font.tres") as Font
+	root_theme.default_font_size = 18
+	ui.theme = root_theme
 	loading("CORPSE WAR", login)
 
 func reset_ui():
@@ -502,6 +511,7 @@ func hud():
 	var style := flat(Color(0.94,0.90,0.81,0.80))
 	bag.add_theme_stylebox_override("panel",style)
 	var theme := Theme.new()
+	theme.default_font = ui.theme.default_font
 	theme.default_font_size = 18
 	for state in ["normal","hover","pressed","focus","disabled"]:
 		theme.set_color("font_color" if state == "normal" else "font_"+state+"_color","Button",Color("#292923"))
@@ -554,6 +564,8 @@ func change_lang(lang: int):
 	draw_bag()
 
 func draw_bag():
+	inventory_drag_id = -1
+	inventory_mouse_drag = false
 	for child in bag.get_children():
 		bag.remove_child(child)
 		child.queue_free()
@@ -586,7 +598,7 @@ func draw_bag():
 const INVENTORY_SLOT := 64.0
 
 func inventory_slot(parent: Control, item: String, pos: Vector2, chosen: bool, action: Callable) -> Button:
-	var symbol := "" if item.is_empty() else ("⚔" if item.contains("sword") else "◆")
+	var symbol := "" if item.is_empty() else (tr3("ดาบ","Sword","剑") if item.contains("sword") else tr3("เสื้อ","Shirt","上衣"))
 	var b := fixed_button(parent,symbol,pos,Vector2(INVENTORY_SLOT,INVENTORY_SLOT),action)
 	b.tooltip_text = item
 	b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if chosen else Color.WHITE))
@@ -594,9 +606,10 @@ func inventory_slot(parent: Control, item: String, pos: Vector2, chosen: bool, a
 
 func equip_slot(key: String, pos: Vector2, items: Dictionary):
 	var caption: String = bag_labels[key][bag_lang]
-	var l := label_at(bag_content,caption,pos+Vector2(-22,-22),Vector2(108,22))
+	var l := label_at(bag_content,caption,pos+Vector2(-8,-22),Vector2(80,22))
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.add_theme_font_size_override("font_size",14)
+	l.add_theme_font_size_override("font_size",13)
+	l.clip_text = true
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var item := str(items.get(key,""))
 	var b := inventory_slot(bag_content,item,pos,selected_equip==key,func():
@@ -612,11 +625,14 @@ func inventory_preview():
 	container.stretch = true
 	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	at(bag_content,container,Vector2(112,126),Vector2(250,326))
+	container.mouse_filter = Control.MOUSE_FILTER_STOP
+	container.gui_input.connect(rotate_inventory_model)
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(250,326)
 	viewport.own_world_3d = true
 	viewport.transparent_bg = true
 	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	viewport.gui_disable_input = true
 	container.add_child(viewport)
 	var stage := Node3D.new()
 	viewport.add_child(stage)
@@ -635,7 +651,8 @@ func inventory_preview():
 		var model := player.duplicate() as Node3D
 		stage.add_child(model)
 		model.position = Vector3.ZERO
-		model.rotation = Vector3.ZERO
+		inventory_model = model
+		model.rotation = Vector3(0,inventory_yaw,0)
 		for part in model.get_children():
 			if part is Node3D:
 				part.rotation = Vector3.ZERO
@@ -647,6 +664,27 @@ func inventory_preview():
 	cam.look_at(Vector3(0,1.07*stature,0))
 	cam.current = true
 
+func rotate_inventory_model(event: InputEvent):
+	if event is InputEventScreenTouch:
+		if event.pressed and inventory_drag_id == -1:
+			inventory_drag_id = event.index
+		elif not event.pressed and event.index == inventory_drag_id:
+			inventory_drag_id = -1
+	elif event is InputEventScreenDrag:
+		if event.index == inventory_drag_id:
+			spin_inventory(event.relative.x)
+	elif event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			inventory_mouse_drag = event.pressed
+	elif event is InputEventMouseMotion:
+		if inventory_mouse_drag and inventory_drag_id == -1 and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			spin_inventory(event.relative.x)
+
+func spin_inventory(dx: float):
+	inventory_yaw = fposmod(inventory_yaw+dx*0.018,TAU)
+	if is_instance_valid(inventory_model):
+		inventory_model.rotation.y = inventory_yaw
+
 func draw_inventory():
 	var eq := equipped if not fashion else fashion_equipped
 	var equipment_tab := fixed_button(bag_content,tr3("อุปกรณ์","Equipment","装备"),Vector2(18,74),Vector2(220,40),func(): fashion=false; selected_equip=""; draw_bag())
@@ -655,6 +693,9 @@ func draw_inventory():
 	active_tab.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
 	equip_buttons.clear()
 	inventory_preview()
+	var rotate_hint := label_at(bag_content,tr3("ลากเพื่อหมุน","Drag to rotate","拖动旋转"),Vector2(112,440),Vector2(250,24))
+	rotate_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rotate_hint.add_theme_font_size_override("font_size",14)
 	var left_keys := ["Right weapon","Left weapon","Mask","Cloak","Loot robot"]
 	var right_keys := ["Helmet","Shirt","Gloves","Pants","Boots"]
 	for i in range(5):
@@ -663,7 +704,7 @@ func draw_inventory():
 	if not fashion:
 		var extra_keys := ["Buff pet","Mount","Other buff"]
 		for i in range(3):
-			equip_slot(extra_keys[i],Vector2(122+i*82,478),eq)
+			equip_slot(extra_keys[i],Vector2(112+i*86,494),eq)
 	for i in range(40):
 		var index := page*40+i
 		var item := str(bag_items.get(index,""))
@@ -696,7 +737,7 @@ func draw_storage():
 		for i in range(40):
 			var index := p*40+i
 			var item := str(items.get(index,""))
-			var b := button(grid,"" if item.is_empty() else "◆",func(): select_storage(side,index))
+			var b := button(grid,"" if item.is_empty() else (tr3("ดาบ","Sword","剑") if item.contains("sword") else tr3("เสื้อ","Shirt","上衣")),func(): select_storage(side,index))
 			b.custom_minimum_size = Vector2(INVENTORY_SLOT,INVENTORY_SLOT)
 			b.tooltip_text = item
 			var chosen := storage_selected==index if side==0 else selected==index
@@ -769,6 +810,8 @@ func transfer_gold(amount: int, withdraw: bool):
 
 func toggle_bag():
 	bag.visible = not bag.visible
+	inventory_drag_id = -1
+	inventory_mouse_drag = false
 	touches.clear()
 	move_id = -1
 	move_axis = Vector2.ZERO
