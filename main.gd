@@ -74,6 +74,22 @@ var status_time := 0.0
 var skill_demo_tween: Tween
 var skill_demo_fx: Node3D
 var skill_job := 0
+const SUPPORT_FIRST := 115
+const SUPPORT_COUNT := 13
+var support_catalog := false
+var support_panel: Panel
+var support_toggle: Button
+var support_all: Button
+var support_buttons: Array[Button] = []
+var support_labels: Array[Label] = []
+var support_allies: Array[Node3D] = []
+var player_buffs: Dictionary = {}
+var support_cooldowns: Dictionary = {}
+var support_queue: Array[int] = []
+var support_cast_timer := 0.0
+var combat_health := 100.0
+var combat_health_label: Label
+var support_status: Label
 const SKILL_JOBS := [["เริ่มต้น","Starter","初始"],["Striker","Striker","Striker"],["Ranger","Ranger","Ranger"],["Catalyst","Catalyst","Catalyst"],["Specialist","Specialist","Specialist"]]
 # Imported from NexTgenLeo 5defc188aa188ce10d155034966fb36f24aadf17: data/balance.json and data/nextgen_class_design.json.
 const SOURCE_CLASS_DESIGN := {"version":1,"progression":{"beginner_until":10,"class_unlock_level":10,"launch_level_cap":100,"planned_level_cap":400,"require_unequip":true,"manual_stat_allocation":false},"classes":[{"id":"Striker","paths":{"AOE":"greatsword","Single":"dual_swords"}},{"id":"Catalyst","paths":{"AOE":"bottle_lighter","Single":"dual_chemical_bottles"},"single_weapon_provisional":true},{"id":"Ranger","paths":{"AOE":"two_handed_gun","Single":"dual_guns"}},{"id":"Specialist","paths":{"AOE":"energy_hammer","Single":"mechanical_gauntlets"},"support":true}],"branches":{"ids":["DMG","DEF"],"mixed_allocation":true},"sp":{"pve_only":true},"pp":{"pvp_multiplier":1,"pve_weakness_multiplier":0.2,"defense_pvp_only":true},"slots":{"attack_total":7,"attack_free":3,"buffs_separate":true},"ui":{"reference":[960,540],"window":[5,73.5,710,393],"languages":["th","en","zh"],"opacity":0.8,"inventory":{"total":400,"free":200},"skill_split":[40,60],"skill_vertical_split":[80,20]},"implementation_status":"design_contract_only; runtime migration and testing pending"}
@@ -195,7 +211,20 @@ const SKILLS := [
 	{"name":"วิชาพลังโจมตี","tier":"initial","role":"passive_attack","cost":0,"cooldown":0,"range":3,"power":0,"radius":0,"id":111,"job":4,"branch":1,"starter":false,"level":10,"names":["วิชาพลังโจมตี","Attack Mastery","攻击精通"],"prototype":true},
 	{"name":"วิชาป้องกัน","tier":"initial","role":"passive_defense","cost":0,"cooldown":0,"range":3,"power":0,"radius":0,"id":112,"job":4,"branch":1,"starter":false,"level":10,"names":["วิชาป้องกัน","Defense Mastery","防御精通"],"prototype":true},
 	{"name":"วิชาชีวิต","tier":"initial","role":"passive_hp","cost":0,"cooldown":0,"range":3,"power":0,"radius":0,"id":113,"job":4,"branch":1,"starter":false,"level":10,"names":["วิชาชีวิต","Life Mastery","生命精通"],"prototype":true},
-	{"name":"วิชาพลังงาน","tier":"initial","role":"passive_stamina","cost":0,"cooldown":0,"range":3,"power":0,"radius":0,"id":114,"job":4,"branch":1,"starter":false,"level":10,"names":["วิชาพลังงาน","Energy Mastery","能量精通"],"prototype":true}
+	{"name":"วิชาพลังงาน","tier":"initial","role":"passive_stamina","cost":0,"cooldown":0,"range":3,"power":0,"radius":0,"id":114,"job":4,"branch":1,"starter":false,"level":10,"names":["วิชาพลังงาน","Energy Mastery","能量精通"],"prototype":true},
+	{"id":115,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมพละกำลัง","names":["เสริมพละกำลัง","Strength Boost","力量强化"],"support_key":"STR","amount":10,"duration":60,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":116,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมความอึด","names":["เสริมความอึด","Stamina Boost","耐力强化"],"support_key":"STA","amount":10,"duration":60,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":117,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมสติปัญญา","names":["เสริมสติปัญญา","Intelligence Boost","智力强化"],"support_key":"INT","amount":10,"duration":60,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":118,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมความแม่นยำ","names":["เสริมความแม่นยำ","Dexterity Boost","敏捷精通"],"support_key":"DEX","amount":10,"duration":60,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":119,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมความคล่องตัว","names":["เสริมความคล่องตัว","Agility Boost","灵活强化"],"support_key":"AGI","amount":10,"duration":60,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":120,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เพิ่มพลังชีวิต","names":["เพิ่มพลังชีวิต","Max HP Boost","生命上限强化"],"support_key":"HP","amount":30,"duration":60,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":121,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เพิ่มมานา","names":["เพิ่มมานา","Max MP Boost","法力上限强化"],"support_key":"MP","amount":30,"duration":60,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":122,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมป้องกัน","names":["เสริมป้องกัน","Defense Boost","防御强化"],"support_key":"DEF","amount":20,"duration":60,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":123,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมดาเมจ","names":["เสริมดาเมจ","Damage Boost","伤害强化"],"support_key":"DMG","amount":20,"duration":60,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":124,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมคริติคอลดาเมจ","names":["เสริมคริติคอลดาเมจ","Critical Damage Boost","暴击伤害强化"],"support_key":"CRIT DMG","amount":30,"duration":60,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":125,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เพิ่มความเร็ววิ่ง","names":["เพิ่มความเร็ววิ่ง","Run Speed Boost","移动速度强化"],"support_key":"SPEED","amount":20,"duration":60,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":126,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"ฟื้นฟู HP และ MP","names":["ฟื้นฟู HP และ MP","Regeneration","生命法力恢复"],"support_key":"REGEN","amount":5,"duration":12,"cost":6,"cooldown":15,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":127,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"ชุบชีวิต","names":["ชุบชีวิต","Revive","复活"],"support_key":"REVIVE","amount":30,"duration":0,"cost":25,"cooldown":30,"range":15,"radius":15,"power":0,"prototype":true}
 ]
 var fashion := false
 var fashion_equipped := {}
@@ -585,6 +614,12 @@ func gameplay():
 	dash_left = 0.0
 	motion_duration = 0.0
 	motion_attack.clear()
+	player_buffs.clear()
+	support_cooldowns.clear()
+	support_queue.clear()
+	support_allies.clear()
+	support_cast_timer = 0.0
+	combat_health = 100.0
 	world = Node3D.new()
 	add_child(world)
 	var env := WorldEnvironment.new()
@@ -620,6 +655,8 @@ func gameplay():
 	player = Node3D.new()
 	world.add_child(player)
 	human(player)
+	spawn_support_ally("Test ally",Vector3(4,0,3),45.0)
+	spawn_support_ally("Fallen test ally",Vector3(-4,0,3),0.0)
 	rig = Node3D.new()
 	world.add_child(rig)
 	camera = Camera3D.new()
@@ -663,6 +700,7 @@ func hud():
 	name_label.text = character_name+"  |  Lv.1  |  HP 100/100"
 	name_label.position = Vector2(20,15)
 	ui.add_child(name_label)
+	combat_health_label = name_label
 	var b := button(ui,"Bag",toggle_bag)
 	b.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	b.position = Vector2(1160,20)
@@ -910,15 +948,17 @@ func draw_inventory():
 	fixed_button(bag_content,tr3("ปิด","Close","关闭"),Vector2(1000,512),Vector2(162,52),toggle_bag)
 
 func base_damage() -> int:
-	return 5+ (10 if equipped.get("Right weapon","")=="Starter sword" else 0)
+	var raw := 5+(10 if equipped.get("Right weapon","")=="Starter sword" else 0)+roundi(support_value("STR")*0.2)
+	return roundi(float(raw)*(1.0+support_value("DMG")/100.0))
 
-func skill_damage(power: float) -> int:
-	return maxi(1,roundi(float(base_damage())*power))
+func skill_damage(power: float, job: int = 0) -> int:
+	var damage := float(base_damage())+(support_value("INT")*0.2 if job==3 else 0.0)
+	return maxi(1,roundi(damage*power))
 
 func character_stat_values() -> Dictionary:
 	# Prototype values only; combat and stat panel share the same base damage.
-	var armor_def := 5 if equipped.get("Shirt","") == "Survivor shirt" else 0
-	return {"HP":"100 / 100","MP":"100 / 100","ATK":str(base_damage()),"DMG":str(base_damage()),"DEF":str(armor_def),"Chem DMG":"0","Chem DEF":"0","Crit Rate":"0%","Crit DMG":"150%","ATK Speed":"1.00 / s","Penetration":"0","Block":"0%","HP Regen":"0 / s","MP Regen":"0 / s","Walk Speed":"2.5 m/s","Run Speed":"7.0 m/s","Range":"—","Resistance":"0%"}
+	var armor_def := roundi(float(5 if equipped.get("Shirt","")=="Survivor shirt" else 0)*(1.0+support_value("DEF")/100.0))
+	return {"HP":str(roundi(combat_health))+" / "+str(roundi(max_health())),"MP":str(roundi(combat_energy))+" / "+str(roundi(max_mana())),"ATK":str(base_damage()),"DMG":str(base_damage()),"DEF":str(armor_def),"Chem DMG":str(roundi(support_value("INT")*0.2)),"Chem DEF":"0","Crit Rate":str(support_value("DEX")*0.5)+"%","Crit DMG":str(150+roundi(support_value("CRIT DMG")))+"%","ATK Speed":str(snappedf(1.0+support_value("AGI")/100.0,0.01))+" / s","Penetration":"0","Block":"0%","HP Regen":str(support_value("REGEN"))+" / s","MP Regen":str(6+(3 if support_value("REGEN")>0.0 else 0))+" / s","Walk Speed":str(snappedf(2.5*(1.0+support_value("SPEED")/100.0),0.1))+" m/s","Run Speed":str(snappedf(7.0*(1.0+support_value("SPEED")/100.0),0.1))+" m/s","Range":"—","Resistance":"0%"}
 
 func stat_card(title: String, rows: Array, pos: Vector2):
 	var panel := Panel.new()
@@ -989,7 +1029,7 @@ func draw_character_info():
 		[tr3("ระยะโจมตี","Attack Range","攻击距离"),stats["Range"]],
 		[tr3("เจาะเกราะ","Penetration","护甲穿透"),stats["Penetration"]]
 	],Vector2(807,330))
-	var note := label_at(bag_content,tr3("ค่าสถานะทดสอบ — ยังไม่ใช่ระบบต่อสู้จริง","Prototype stats — combat not yet implemented","测试属性 — 战斗系统尚未实现"),Vector2(438,574),Vector2(726,25))
+	var note := label_at(bag_content,tr3("ค่าสถานะทดสอบ รวมผลบัฟที่ทำงาน","Prototype stats including active buffs","测试属性，含生效增益"),Vector2(438,574),Vector2(726,25))
 	note.add_theme_font_size_override("font_size",13)
 
 func skill_name(id: int) -> String:
@@ -998,18 +1038,29 @@ func skill_name(id: int) -> String:
 func visible_skill_ids() -> Array[int]:
 	var ids: Array[int] = []
 	for record in SKILLS:
-		if int(record["job"])==skill_job and int(record["branch"])==skill_branch:
-			ids.append(int(record["id"]))
+		if support_catalog and skill_job==4:
+			if record.has("support_key"):
+				ids.append(int(record["id"]))
+		elif int(record["job"])==skill_job and int(record["branch"])==skill_branch:
+			if skill_job!=4 or skill_group(str(record["role"]))!=1:
+				ids.append(int(record["id"]))
 	return ids
 
 func set_skill_job(job: int):
 	skill_job = job
+	support_catalog = false
 	skill_branch = 0
 	skill_selected = -1
 	draw_bag()
 
 func set_skill_branch(branch: int):
 	skill_branch = branch
+	support_catalog = false
+	skill_selected = -1
+	draw_bag()
+
+func open_support_catalog():
+	support_catalog = true
 	skill_selected = -1
 	draw_bag()
 
@@ -1075,7 +1126,7 @@ func weapon_catalog_text() -> String:
 # Inventory-sized skill tiles: no caption or text, temporary vector pictograms only.
 func skill_icon_slot(id: int, pos: Vector2, chosen: bool, action: Callable) -> Button:
 	var b := fixed_button(bag_content,"",pos,Vector2(INVENTORY_SLOT,INVENTORY_SLOT),action)
-	var locked := id>=0 and skill_group(str(SKILLS[id]["role"]))!=0
+	var locked := id>=0 and skill_group(str(SKILLS[id]["role"]))!=0 and not SKILLS[id].has("support_key")
 	var bg := Color("#aaa9a5") if chosen else (Color("#e4e0d7") if locked else Color.WHITE)
 	var style := flat(bg)
 	if chosen:
@@ -1097,6 +1148,23 @@ func skill_icon_slot(id: int, pos: Vector2, chosen: bool, action: Callable) -> B
 func skill_icon_svg(id: int) -> String:
 	var record: Dictionary = SKILLS[id]
 	var group := skill_group(str(record["role"]))
+	if record.has("support_key"):
+		var paths := [
+			"M8 37 L36 9 M12 24 L24 36 M24 12 L36 24",
+			"M24 6 L40 12 V24 Q36 36 24 43 Q12 36 8 24 V12 Z",
+			"M24 5 L29 18 L43 24 L29 30 L24 43 L19 30 L5 24 L19 18 Z",
+			"M24 5 V43 M5 24 H43 M15 15 H33 V33 H15 Z",
+			"M7 36 L23 12 L21 26 L41 7",
+			"M24 40 L9 25 Q0 10 14 10 Q22 10 24 17 Q27 10 34 10 Q48 10 39 25 Z",
+			"M24 5 Q8 22 8 30 Q8 43 24 43 Q40 43 40 30 Q40 22 24 5 Z",
+			"M24 5 L41 12 V28 L24 43 L7 28 V12 Z M15 24 L22 31 L34 16",
+			"M7 37 L35 9 M18 39 L40 17 M8 20 L20 8",
+			"M24 4 L29 18 L44 10 L36 25 L44 39 L29 32 L24 44 L19 32 L4 39 L12 25 L4 10 L19 18 Z",
+			"M5 12 L20 24 L5 36 M23 12 L38 24 L23 36",
+			"M24 6 V42 M6 24 H42 M9 9 L15 15 M33 33 L39 39",
+			"M24 40 V8 M12 20 L24 8 L36 20 M8 39 H40"
+		]
+		return '<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 48 48"><path d="'+str(paths[id-SUPPORT_FIRST])+'" fill="none" stroke="#26845a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 	var color: String = ["#b48a45","#bd5148","#8155b0","#387ea8","#43875a"][int(record["job"])]
 	var shapes := [
 		'<path d="M9 35 L33 11 M19 39 L39 19 M10 22 L22 10" />',
@@ -1140,7 +1208,9 @@ func draw_skills():
 		skill_label(bag_content,stat_text,Vector2(34,373),Vector2(423,29),16)
 		skill_label(bag_content,tr3("พลัง","Power","倍率")+": ×"+str(item["power"])+"   "+tr3("ใช้พลังงาน","Cost","消耗")+": "+str(item["cost"]),Vector2(34,405),Vector2(423,29),16)
 		skill_label(bag_content,tr3("คูลดาวน์","Cooldown","冷却")+": "+str(item["cooldown"])+" s",Vector2(34,436),Vector2(423,29),16)
-		if str(item.get("mobility",""))=="charge":
+		if item.has("support_key"):
+			skill_label(bag_content,support_description(item),Vector2(34,465),Vector2(423,27),15)
+		elif str(item.get("mobility",""))=="charge":
 			skill_label(bag_content,tr3("พุ่งถึงเป้าหมายและยืนตำแหน่งใหม่","Charge and remain at destination","突进并停留在新位置"),Vector2(34,465),Vector2(423,27),15)
 		elif str(item.get("mobility",""))=="retreat":
 			skill_label(bag_content,tr3("โจมตีพร้อมกระโดดถอย 4 ม.","Attack and jump back 4 m","攻击并后跃4米"),Vector2(34,465),Vector2(423,27),15)
@@ -1157,16 +1227,23 @@ func draw_skills():
 		job_button.add_theme_font_size_override("font_size",17)
 		if skill_job==job:
 			job_button.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
-	var aoe := fixed_button(bag_content,tr3("AOE · โจมตีหมู่","AOE · Area","AOE · 群攻"),Vector2(490,124),Vector2(333,38),func(): set_skill_branch(0))
-	var single := fixed_button(bag_content,tr3("Single · เป้าหมายเดียว","Single · Target","Single · 单体"),Vector2(833,124),Vector2(339,38),func(): set_skill_branch(1))
+	var aoe := fixed_button(bag_content,tr3("AOE · โจมตีหมู่","AOE · Area","AOE · 群攻"),Vector2(490,124),Vector2(218 if skill_job==4 else 333,38),func(): set_skill_branch(0))
+	var single := fixed_button(bag_content,tr3("Single · เป้าหมายเดียว","Single · Target","Single · 单体"),Vector2(716 if skill_job==4 else 833,124),Vector2(218 if skill_job==4 else 339,38),func(): set_skill_branch(1))
 	var active_branch := aoe if skill_branch==0 else single
-	active_branch.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
+	if not support_catalog:
+		active_branch.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
+	if skill_job==4:
+		var support_tab := fixed_button(bag_content,tr3("บัฟทีม","Team support","团队增益"),Vector2(942,124),Vector2(230,38),open_support_catalog)
+		if support_catalog:
+			support_tab.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
 	skill_label(bag_content,tr3("อาวุธตามแบบล่าสุด: ","Design weapon: ","设计武器：")+str(CLASS_WEAPON_NAMES[skill_job][skill_branch][bag_lang]),Vector2(490,165),Vector2(682,28),17)
 	var weapon_text := weapon_catalog_text()
 	var weapon_line := skill_label(bag_content,tr3("รายการในระบบเดิม: ","Existing items: ","现有物品：")+weapon_text if not weapon_text.is_empty() else tr3("เปลี่ยนอาชีพ Lv.10","Job change Lv.10","10级转职"),Vector2(490,195),Vector2(682,26),13)
 	weapon_line.tooltip_text = weapon_text
 	var ids := visible_skill_ids()
 	var group_positions := [219,309,399]
+	if support_catalog:
+		group_positions[1] = 230
 	var group_titles := [tr3("สกิลโจมตี","Attack skills","攻击技能"),tr3("สกิลเสริมพลัง","Buff skills","增益技能"),tr3("สกิลติดตัว","Passive skills","被动技能")]
 	for group in range(3):
 		var entries: Array[int] = []
@@ -1179,9 +1256,12 @@ func draw_skills():
 		skill_label(bag_content,group_titles[group],Vector2(490,y),Vector2(680,24),15)
 		for i in range(entries.size()):
 			var id: int = entries[i]
-			var x := 490.0+i*(INVENTORY_SLOT+4)
-			skill_icon_slot(id,Vector2(x,y+24),skill_selected==id,func(): select_skill(id))
-	if skill_job!=0:
+			var x := 490.0+(i%9)*(INVENTORY_SLOT+4)
+			var row := floori(float(i)/9.0)
+			skill_icon_slot(id,Vector2(x,y+24+row*68),skill_selected==id,func(): select_skill(id))
+	if support_catalog:
+		skill_label(bag_content,tr3("กดใช้ผ่านแถบบัฟใน Gameplay","Cast from the gameplay buff bar","从游戏增益栏施放"),Vector2(490,488),Vector2(682,20),14)
+	elif skill_job!=0:
 		skill_label(bag_content,tr3("โหมดทดสอบ: ติดตั้งสกิลโจมตีได้ทุกอาชีพ","Test mode: all attack classes available","测试模式：可装备各职业攻击技能"),Vector2(490,488),Vector2(682,20),14)
 	skill_label(bag_content,tr3("ช่องสกิลฟรี 3 / 7","Free attack slots 3 / 7","免费攻击槽 3 / 7"),Vector2(490,509),Vector2(682,20),15)
 	for i in range(3):
@@ -1346,6 +1426,8 @@ func transfer_gold(amount: int, withdraw: bool):
 
 func toggle_bag():
 	bag.visible = not bag.visible
+	if bag.visible and is_instance_valid(support_panel):
+		support_panel.hide()
 	inventory_drag_id = -1
 	inventory_mouse_drag = false
 	touches.clear()
@@ -1421,6 +1503,7 @@ func create_combat_hud():
 	combat_target_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	combat_status = label_at(combat_hud,"",Vector2(350,610),Vector2(580,44))
 	combat_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	create_support_hud()
 	refresh_combat_slots()
 	combat_tick(0.0)
 
@@ -1440,6 +1523,238 @@ func refresh_combat_slots():
 				b.icon = ImageTexture.create_from_image(image)
 	if is_instance_valid(basic_button):
 		basic_button.text = tr3("โจมตี","Attack","攻击")
+	if is_instance_valid(support_toggle):
+		support_toggle.text = tr3("บัฟ","Buff","增益")
+		support_all.text = tr3("บัฟทั้งหมด","Cast all","全部施放")
+		for i in range(support_buttons.size()):
+			support_buttons[i].tooltip_text = skill_name(SUPPORT_FIRST+i)
+
+# Shared support skills for Specialist. Offline allies exercise the same timed
+# effects and eligibility as the player; networking/real party authority is later.
+func spawn_support_ally(title: String, pos: Vector3, hp: float):
+	var ally := Node3D.new()
+	world.add_child(ally)
+	ally.position = pos
+	var model := Node3D.new()
+	ally.add_child(model)
+	model.name = "Model"
+	human(model,false)
+	ally.set_meta("title",title)
+	ally.set_meta("hp",hp)
+	ally.set_meta("mp",50.0 if hp>0.0 else 0.0)
+	ally.set_meta("buffs",{})
+	var label := Label3D.new()
+	label.name = "SupportHP"
+	label.position.y = 2.4
+	label.font_size = 30
+	label.pixel_size = 0.009
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	ally.add_child(label)
+	support_allies.append(ally)
+	update_support_ally(ally)
+
+func support_buffs(unit: Node3D = null) -> Dictionary:
+	if unit==null or unit==player:
+		return player_buffs
+	return unit.get_meta("buffs",{})
+
+func support_value(key: String, unit: Node3D = null) -> float:
+	var buffs := support_buffs(unit)
+	var record: Dictionary = buffs.get(key,{})
+	return float(record.get("amount",0.0)) if float(record.get("remaining",0.0))>0.0 else 0.0
+
+func max_health(unit: Node3D = null) -> float:
+	return (100.0+support_value("STA",unit)*2.0)*(1.0+support_value("HP",unit)/100.0)
+
+func max_mana(unit: Node3D = null) -> float:
+	return 100.0*(1.0+support_value("MP",unit)/100.0)
+
+func support_description(item: Dictionary) -> String:
+	var key := str(item["support_key"])
+	if key=="REVIVE":
+		return tr3("ชุบเพื่อนที่ล้ม ฟื้น HP/MP 30%","Revive fallen ally with 30% HP/MP","复活倒地队友，恢复30%生命法力")
+	if key=="REGEN":
+		return tr3("ฟื้น HP 5 / MP 3 ต่อวินาที","Restore 5 HP / 3 MP per second","每秒恢复5生命、3法力")
+	var unit := "%" if key in ["HP","MP","DEF","DMG","CRIT DMG","SPEED"] else ""
+	return key+" +"+str(item["amount"])+unit+"  /  "+str(item["duration"])+" s"
+
+func create_support_hud():
+	support_buttons.clear()
+	support_labels.clear()
+	support_toggle = fixed_button(combat_hud,tr3("บัฟ","Buff","增益"),Vector2(876,535),Vector2(76,76),toggle_support_panel)
+	support_toggle.focus_mode = Control.FOCUS_NONE
+	support_toggle.add_theme_stylebox_override("normal",flat(Color("#367a56")))
+	support_status = label_at(combat_hud,"",Vector2(20,78),Vector2(430,30))
+	support_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	support_status.add_theme_font_size_override("font_size",15)
+	support_panel = Panel.new()
+	support_panel.add_theme_stylebox_override("panel",flat(Color(0.08,0.15,0.12,0.92)))
+	at(combat_hud,support_panel,Vector2(338,208),Vector2(900,132))
+	var title := label_at(support_panel,tr3("Specialist • บัฟทีม","Specialist • Team support","专家 • 团队增益"),Vector2(12,5),Vector2(350,28))
+	title.add_theme_font_size_override("font_size",17)
+	support_all = fixed_button(support_panel,tr3("บัฟทั้งหมด","Cast all","全部施放"),Vector2(674,4),Vector2(168,30),cast_all_support)
+	support_all.focus_mode = Control.FOCUS_NONE
+	var close := fixed_button(support_panel,"X",Vector2(850,4),Vector2(36,30),toggle_support_panel)
+	close.focus_mode = Control.FOCUS_NONE
+	for i in range(SUPPORT_COUNT):
+		var id := SUPPORT_FIRST+i
+		var x := 10.0+i*68.0
+		var button := fixed_button(support_panel,"",Vector2(x,36),Vector2(64,64),func(): cast_support_skill(id))
+		button.focus_mode = Control.FOCUS_NONE
+		button.add_theme_stylebox_override("normal",flat(Color("#e5f1df")))
+		button.add_theme_constant_override("icon_max_width",44)
+		var image := Image.new()
+		if image.load_svg_from_string(skill_icon_svg(id))==OK:
+			button.icon = ImageTexture.create_from_image(image)
+		button.tooltip_text = skill_name(id)+" | "+support_description(SKILLS[id])
+		support_buttons.append(button)
+		var l := label_at(support_panel,str(SKILLS[id]["support_key"]),Vector2(x,101),Vector2(64,24))
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.add_theme_font_size_override("font_size",12)
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		support_labels.append(l)
+	support_panel.hide()
+
+func toggle_support_panel():
+	if not active or bag.visible or not is_instance_valid(support_panel):
+		return
+	support_panel.visible = not support_panel.visible
+
+func cast_all_support():
+	if not active or bag.visible or not support_queue.is_empty():
+		return
+	for i in range(SUPPORT_COUNT):
+		support_queue.append(SUPPORT_FIRST+i)
+	support_cast_timer = 0.0
+
+func nearby_support_allies(reach: float, fallen: bool = false) -> Array[Node3D]:
+	var units: Array[Node3D] = []
+	for ally in support_allies:
+		if is_instance_valid(ally) and player.position.distance_to(ally.position)<=reach:
+			if (float(ally.get_meta("hp",0.0))<=0.0)==fallen:
+				units.append(ally)
+	units.sort_custom(func(a: Node3D,b: Node3D): return player.position.distance_squared_to(a.position)<player.position.distance_squared_to(b.position))
+	return units
+
+func apply_support_buff(unit: Node3D, item: Dictionary):
+	var key := str(item["support_key"])
+	var buffs := support_buffs(unit)
+	var old_hp := max_health(unit)
+	var old_mp := max_mana(unit)
+	buffs[key] = {"amount":float(item["amount"]),"remaining":float(item["duration"])}
+	if unit==player:
+		combat_health = minf(max_health(),combat_health+maxf(0.0,max_health()-old_hp))
+		combat_energy = minf(max_mana(),combat_energy+maxf(0.0,max_mana()-old_mp))
+	else:
+		unit.set_meta("buffs",buffs)
+		unit.set_meta("hp",minf(max_health(unit),float(unit.get_meta("hp"))+maxf(0.0,max_health(unit)-old_hp)))
+		unit.set_meta("mp",minf(max_mana(unit),float(unit.get_meta("mp"))+maxf(0.0,max_mana(unit)-old_mp)))
+		update_support_ally(unit)
+
+func cast_support_skill(id: int) -> bool:
+	if not active or bag.visible or id<SUPPORT_FIRST or id>=SUPPORT_FIRST+SUPPORT_COUNT or motion_duration>0.0:
+		return false
+	var item: Dictionary = SKILLS[id]
+	if float(support_cooldowns.get(id,0.0))>0.0:
+		return false
+	if combat_energy<float(item["cost"]):
+		combat_message(tr3("MP ไม่พอ","Not enough MP","法力不足"))
+		return false
+	var key := str(item["support_key"])
+	var affected := 0
+	if key=="REVIVE":
+		var fallen := nearby_support_allies(float(item["range"]),true)
+		if fallen.is_empty():
+			combat_message(tr3("ไม่มีเพื่อนที่ล้มในระยะ","No fallen ally in range","范围内无倒地队友"))
+			return false
+		var ally := fallen[0]
+		ally.set_meta("hp",max_health(ally)*0.30)
+		ally.set_meta("mp",max_mana(ally)*0.30)
+		update_support_ally(ally)
+		affected = 1
+	else:
+		apply_support_buff(player,item)
+		affected = 1
+		for ally in nearby_support_allies(float(item["range"])):
+			apply_support_buff(ally,item)
+			affected += 1
+	combat_energy -= float(item["cost"])
+	support_cooldowns[id] = float(item["cooldown"])
+	attack_pose = 0.30
+	support_effect(player.position)
+	combat_message(skill_name(id)+"  •  "+str(affected)+tr3(" คน"," allies"," 人"))
+	return true
+
+func support_effect(pos: Vector3):
+	var fx := MeshInstance3D.new()
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.90
+	ring.outer_radius = 1.0
+	fx.mesh = ring
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("#8cf4b0")
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fx.material_override = mat
+	world.add_child(fx)
+	fx.position = pos+Vector3(0,0.12,0)
+	fx.scale = Vector3(0.4,0.1,0.4)
+	var tween := fx.create_tween()
+	tween.tween_property(fx,"scale",Vector3(3,0.1,3),0.38)
+	tween.tween_callback(fx.queue_free)
+
+func update_support_ally(ally: Node3D):
+	var hp := float(ally.get_meta("hp",0.0))
+	var label := ally.get_node("SupportHP") as Label3D
+	label.text = str(ally.get_meta("title"))+"  HP "+str(roundi(hp))+"/"+str(roundi(max_health(ally)))+"  B:"+str(support_buffs(ally).size())
+	var model := ally.get_node("Model") as Node3D
+	model.rotation.z = PI/2.0 if hp<=0.0 else 0.0
+	label.modulate = Color("#f3aa95") if hp<=0.0 else Color("#b2ffcc")
+
+func age_support_buffs(buffs: Dictionary, delta: float):
+	for key in buffs.keys():
+		var record: Dictionary = buffs[key]
+		record["remaining"] = maxf(0.0,float(record["remaining"])-delta)
+		if float(record["remaining"])<=0.0:
+			buffs.erase(key)
+
+func support_tick(delta: float):
+	for id in support_cooldowns:
+		support_cooldowns[id] = maxf(0.0,float(support_cooldowns[id])-delta)
+	combat_health = minf(max_health(),combat_health+support_value("REGEN")*delta)
+	combat_energy = minf(max_mana(),combat_energy+(3.0 if support_value("REGEN")>0.0 else 0.0)*delta)
+	age_support_buffs(player_buffs,delta)
+	combat_health = minf(combat_health,max_health())
+	combat_energy = minf(combat_energy,max_mana())
+	for ally in support_allies:
+		if not is_instance_valid(ally):
+			continue
+		var hp := float(ally.get_meta("hp",0.0))
+		if hp>0.0:
+			hp += support_value("REGEN",ally)*delta
+			ally.set_meta("mp",minf(max_mana(ally),float(ally.get_meta("mp"))+(3.0 if support_value("REGEN",ally)>0.0 else 0.0)*delta))
+		age_support_buffs(support_buffs(ally),delta)
+		ally.set_meta("hp",minf(max_health(ally),hp))
+		ally.set_meta("mp",minf(max_mana(ally),float(ally.get_meta("mp"))))
+		update_support_ally(ally)
+	if not support_queue.is_empty() and is_instance_valid(bag) and not bag.visible and motion_duration<=0.0:
+		support_cast_timer -= delta
+		if support_cast_timer<=0.0:
+			var id: int = support_queue.pop_front()
+			cast_support_skill(id)
+			support_cast_timer = 0.45
+	if is_instance_valid(combat_health_label):
+		combat_health_label.text = character_name+"  |  Lv.1  |  HP "+str(roundi(combat_health))+"/"+str(roundi(max_health()))
+	if is_instance_valid(support_status):
+		support_status.text = tr3("บัฟที่ทำงาน: ","Active buffs: ","生效增益：")+str(player_buffs.size())
+	if is_instance_valid(support_all):
+		support_all.disabled = not support_queue.is_empty()
+		for i in range(support_buttons.size()):
+			var id := SUPPORT_FIRST+i
+			var cd := float(support_cooldowns.get(id,0.0))
+			var key := str(SKILLS[id]["support_key"])
+			support_buttons[i].disabled = cd>0.0 or motion_duration>0.0 or not support_queue.is_empty()
+			var remaining := float(player_buffs.get(key,{}).get("remaining",0.0))
+			support_labels[i].text = str(ceili(cd))+"s" if cd>0.0 else (key+" ✓" if remaining>0.0 else key)
 
 func combat_message(message: String):
 	if is_instance_valid(combat_status):
@@ -1523,7 +1838,7 @@ func basic_attack():
 		return
 	var attack_range := float(SOURCE_BASIC_ATTACK["range"])
 	if perform_combat_attack(attack_range,0.0,float(SOURCE_BASIC_ATTACK["power"]),-1):
-		basic_cooldown = float(SOURCE_BASIC_ATTACK["cooldown"])
+		basic_cooldown = float(SOURCE_BASIC_ATTACK["cooldown"])/(1.0+support_value("AGI")/100.0)
 
 func cast_skill_slot(index: int):
 	if not active or bag.visible or motion_duration>0.0 or index<0 or index>=skill_slots.size():
@@ -1582,7 +1897,10 @@ func resolve_combat_hit(target: Node3D, radius: float, power: float, id: int):
 	if id>=0 and radius>0.0 and SKILLS[id].get("center","target")=="self":
 		center = player.position
 	attack_pose = 0.30
-	var damage := skill_damage(power)
+	var job := int(SKILLS[id]["job"]) if id>=0 else 0
+	var damage := skill_damage(power,job)
+	if support_value("DEX")>0.0 and randf()<support_value("DEX")*0.005:
+		damage = roundi(float(damage)*(1.5+support_value("CRIT DMG")/100.0))
 	var hits := 0
 	if radius>0.0:
 		for mob in combat_mobs:
@@ -1635,12 +1953,13 @@ func combat_effect(center: Vector3, radius: float, id: int):
 func combat_tick(delta: float):
 	basic_cooldown = maxf(0.0,basic_cooldown-delta)
 	dash_cooldown = maxf(0.0,dash_cooldown-delta)
-	combat_energy = minf(100.0,combat_energy+delta*6.0)
+	combat_energy = minf(max_mana(),combat_energy+delta*6.0)
+	support_tick(delta)
 	for id in combat_cooldowns:
 		combat_cooldowns[id]=maxf(0.0,float(combat_cooldowns[id])-delta)
 	if not is_instance_valid(combat_hud):
 		return
-	combat_energy_label.text = "MP "+str(floori(combat_energy))+"/100"
+	combat_energy_label.text = "MP "+str(floori(combat_energy))+"/"+str(roundi(max_mana()))
 	if is_live_mob(combat_target):
 		combat_target_label.text = str(combat_target.get_meta("title"))+"  HP "+str(combat_target.get_meta("hp"))+"/"+str(combat_target.get_meta("max_hp"))
 	else:
@@ -1667,13 +1986,14 @@ func _input(event):
 			KEY_2: cast_skill_slot(1)
 			KEY_3: cast_skill_slot(2)
 			KEY_TAB: cycle_combat_target()
+			KEY_B: toggle_support_panel()
 			KEY_R:
 				var dodge_dir := Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
 				start_dash(dodge_dir if dodge_dir.length_squared()>0.0 else Vector2(0,1))
 		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
-			if event.position.x>=950 and event.position.y>=350:
+			if (event.position.x>=950 and event.position.y>=350) or Rect2(876,535,76,76).has_point(event.position) or (is_instance_valid(support_panel) and support_panel.visible and support_panel.get_global_rect().has_point(event.position)):
 				return
 			touches[event.index] = event.position
 			if event.position.x < 280 and event.position.y > 380 and move_id == -1:
@@ -1724,7 +2044,7 @@ func _process(delta):
 	if motion_duration>0.0:
 		advance_combat_motion(delta)
 	elif direction.length() > 0.05:
-		player.position += direction*lerpf(2.5,7.0,axis.length())*delta
+		player.position += direction*lerpf(2.5,7.0,axis.length())*(1.0+support_value("SPEED")/100.0)*delta
 		player.position.x = clampf(player.position.x,-224,224)
 		player.position.z = clampf(player.position.z,-224,224)
 		player.rotation.y = atan2(direction.x,direction.z)
