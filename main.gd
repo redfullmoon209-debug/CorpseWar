@@ -120,6 +120,17 @@ var death_source_type := ""
 var death_damage := 0
 var auto_revive_scroll := false
 var death_overlay: ColorRect
+var death_panel: Panel
+var death_chat_panel: Panel
+var death_chat_log: RichTextLabel
+var death_chat_input: LineEdit
+var death_shop_panel: Panel
+var death_shop_balance: Label
+var death_shop_notice: Label
+var death_shop_buy: Button
+var death_shop_quantity: SpinBox
+const TEST_SCROLL_PRICE := 10
+var test_cash := 100
 var death_countdown: Label
 var death_cause: Label
 var death_scroll_button: Button
@@ -668,6 +679,7 @@ func gameplay():
 	death_remaining = 0.0
 	mob_tick_accumulator = 0.0
 	load_death_preference()
+	test_cash = 100
 	world = Node3D.new()
 	add_child(world)
 	var env := WorldEnvironment.new()
@@ -868,7 +880,7 @@ func draw_bag():
 		draw_character_info()
 	else:
 		draw_skills()
-	label_at(bag_content,tr3("เงิน: ","Gold: ","金币: ")+str(gold)+"     Cash: 0     Bonus Cash: 0",Vector2(22,600),Vector2(850,38))
+	label_at(bag_content,tr3("เงิน: ","Gold: ","金币: ")+str(gold)+"     Cash (Test): "+str(test_cash)+"     Bonus Cash: 0",Vector2(22,600),Vector2(850,38))
 
 const INVENTORY_SLOT := 64.0
 
@@ -2303,42 +2315,186 @@ func revive_scroll_count() -> int:
 
 func create_death_ui():
 	death_overlay = ColorRect.new()
-	death_overlay.color = Color(0.03,0.04,0.05,0.75)
-	death_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	death_overlay.color = Color(0,0,0,0)
+	death_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	at(ui,death_overlay,Vector2.ZERO,Vector2(1280,720))
-	var panel := Panel.new()
-	panel.add_theme_stylebox_override("panel",flat(Color("#263238")))
-	at(death_overlay,panel,Vector2(360,140),Vector2(560,440))
-	var heading := label_at(panel,tr3("ตัวละครเสียชีวิต","You have died","角色已死亡"),Vector2(20,18),Vector2(520,42))
+	death_panel = Panel.new()
+	death_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	death_panel.add_theme_stylebox_override("panel",flat(Color(0.12,0.16,0.18,0.91)))
+	at(death_overlay,death_panel,Vector2(430,205),Vector2(420,310))
+	var heading := label_at(death_panel,tr3("ตัวละครเสียชีวิต","You have died","角色已死亡"),Vector2(12,8),Vector2(396,32))
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	heading.add_theme_font_size_override("font_size",28)
+	heading.add_theme_font_size_override("font_size",23)
 	heading.add_theme_color_override("font_color",Color("#f4a69b"))
-	death_cause = label_at(panel,"",Vector2(28,78),Vector2(504,76))
+	death_cause = label_at(death_panel,"",Vector2(16,45),Vector2(388,48))
 	death_cause.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	death_countdown = label_at(panel,"05:00",Vector2(20,160),Vector2(520,66))
+	death_cause.add_theme_font_size_override("font_size",14)
+	death_countdown = label_at(death_panel,"05:00",Vector2(12,94),Vector2(396,43))
 	death_countdown.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	death_countdown.add_theme_font_size_override("font_size",42)
-	var hint := label_at(panel,tr3("หมดเวลาแล้วจะกลับ Safe Zone อัตโนมัติ","Auto-return to Safe Zone when time expires","倒计时结束自动返回安全区"),Vector2(20,228),Vector2(520,32))
+	death_countdown.add_theme_font_size_override("font_size",32)
+	var hint := label_at(death_panel,tr3("หมดเวลา: กลับ Safe Zone","Timeout: return to Safe Zone","超时返回安全区"),Vector2(12,135),Vector2(396,22))
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.add_theme_font_size_override("font_size",17)
-	death_scroll_button = fixed_button(panel,"",Vector2(28,276),Vector2(246,58),use_revive_scroll)
+	hint.add_theme_font_size_override("font_size",14)
+	death_scroll_button = fixed_button(death_panel,"",Vector2(12,162),Vector2(194,42),use_revive_scroll)
 	death_scroll_button.add_theme_stylebox_override("normal",flat(Color("#367a56")))
-	var safe := fixed_button(panel,tr3("กลับ Safe Zone","Return to Safe Zone","返回安全区"),Vector2(286,276),Vector2(246,58),return_to_safe_zone)
+	var safe := fixed_button(death_panel,tr3("กลับ Safe Zone","Return to Safe Zone","返回安全区"),Vector2(214,162),Vector2(194,42),return_to_safe_zone)
 	safe.add_theme_stylebox_override("normal",flat(Color("#53616a")))
 	death_auto = CheckBox.new()
-	death_auto.text = tr3("ใช้ใบชุบอัตโนมัติเมื่อเสียชีวิต","Auto-use revive scroll on death","死亡时自动使用复活券")
+	death_auto.text = tr3("ใช้ใบชุบอัตโนมัติ","Auto-use revive scroll","自动使用复活券")
+	death_auto.add_theme_font_size_override("font_size",15)
 	death_auto.button_pressed = auto_revive_scroll
 	death_auto.toggled.connect(set_auto_revive_scroll)
-	at(panel,death_auto,Vector2(28,344),Vector2(504,38))
-	death_notice = label_at(panel,"",Vector2(28,390),Vector2(504,34))
-	death_notice.add_theme_font_size_override("font_size",15)
+	at(death_panel,death_auto,Vector2(12,205),Vector2(396,31))
+	var chat_button := fixed_button(death_panel,tr3("แชท","Chat","聊天"),Vector2(12,240),Vector2(194,34),toggle_death_chat)
+	var shop_button := fixed_button(death_panel,tr3("ร้านค้า Cash","Cash Shop","商城"),Vector2(214,240),Vector2(194,34),toggle_death_shop)
+	chat_button.focus_mode = Control.FOCUS_NONE
+	shop_button.focus_mode = Control.FOCUS_NONE
+	death_notice = label_at(death_panel,"",Vector2(12,278),Vector2(396,24))
+	death_notice.add_theme_font_size_override("font_size",12)
+	create_death_chat()
+	create_death_shop()
 	death_overlay.hide()
+
+func create_death_chat():
+	death_chat_panel = Panel.new()
+	death_chat_panel.add_theme_stylebox_override("panel",flat(Color(0.12,0.16,0.18,0.93)))
+	at(death_overlay,death_chat_panel,Vector2(18,460),Vector2(398,238))
+	var title := label_at(death_chat_panel,tr3("แชทบริเวณใกล้เคียง (ทดสอบ)","Nearby chat (test)","附近聊天（测试）"),Vector2(10,5),Vector2(340,30))
+	title.add_theme_font_size_override("font_size",16)
+	fixed_button(death_chat_panel,"X",Vector2(360,6),Vector2(30,28),toggle_death_chat)
+	death_chat_log = RichTextLabel.new()
+	death_chat_log.scroll_following = true
+	death_chat_log.add_theme_font_size_override("normal_font_size",15)
+	at(death_chat_panel,death_chat_log,Vector2(10,40),Vector2(378,146))
+	death_chat_log.add_text(tr3("โหมดออฟไลน์: ข้อความทดสอบยังไม่ส่งถึงผู้เล่นจริง\n","Offline: test messages are not sent to real players\n","离线：测试消息不会发送给真实玩家\n"))
+	death_chat_input = LineEdit.new()
+	death_chat_input.placeholder_text = tr3("พิมพ์ข้อความขอชุบ","Ask for a revive","请求复活")
+	death_chat_input.text_submitted.connect(func(_message): send_death_chat())
+	at(death_chat_panel,death_chat_input,Vector2(10,194),Vector2(280,34))
+	fixed_button(death_chat_panel,tr3("ส่ง","Send","发送"),Vector2(296,194),Vector2(92,34),send_death_chat)
+	death_chat_panel.hide()
+
+func toggle_death_chat():
+	if not player_dead:
+		return
+	death_chat_panel.visible = not death_chat_panel.visible
+	if death_chat_panel.visible:
+		death_chat_input.grab_focus()
+	else:
+		death_chat_input.release_focus()
+
+func send_death_chat():
+	if not player_dead:
+		return
+	var message := death_chat_input.text.strip_edges()
+	if message.is_empty():
+		return
+	death_chat_log.add_text(character_name+": "+message.left(240)+"\n")
+	death_chat_input.clear()
+
+func create_death_shop():
+	death_shop_panel = Panel.new()
+	death_shop_panel.add_theme_stylebox_override("panel",flat(Color(0.12,0.16,0.18,0.95)))
+	at(death_overlay,death_shop_panel,Vector2(864,205),Vector2(400,310))
+	var title := label_at(death_shop_panel,tr3("ร้านค้า Cash (ทดสอบ)","Cash Shop (test)","商城（测试）"),Vector2(14,8),Vector2(340,34))
+	title.add_theme_font_size_override("font_size",21)
+	fixed_button(death_shop_panel,"X",Vector2(360,8),Vector2(30,32),toggle_death_shop)
+	death_shop_balance = label_at(death_shop_panel,"",Vector2(14,47),Vector2(370,30))
+	var item := label_at(death_shop_panel,tr3("ใบชุบชีวิต","Revive scroll","复活券"),Vector2(14,91),Vector2(370,30))
+	item.add_theme_font_size_override("font_size",20)
+	label_at(death_shop_panel,"10 Test Cash / 1",Vector2(14,124),Vector2(370,28))
+	death_shop_quantity = SpinBox.new()
+	death_shop_quantity.min_value = 1
+	death_shop_quantity.max_value = 10
+	death_shop_quantity.step = 1
+	death_shop_quantity.value = 1
+	at(death_shop_panel,death_shop_quantity,Vector2(14,162),Vector2(180,42))
+	death_shop_buy = fixed_button(death_shop_panel,tr3("ซื้อ","Buy","购买"),Vector2(204,162),Vector2(182,42),buy_death_scrolls)
+	death_shop_buy.add_theme_stylebox_override("normal",flat(Color("#367a56")))
+	death_shop_notice = label_at(death_shop_panel,tr3("ใช้เงินทดสอบเท่านั้น ไม่มีเงินจริง","Test currency only, no real payments","仅测试币，不涉及真钱"),Vector2(14,218),Vector2(372,75))
+	death_shop_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	death_shop_notice.add_theme_font_size_override("font_size",14)
+	death_shop_panel.hide()
+
+func toggle_death_shop():
+	if not player_dead:
+		return
+	death_shop_panel.visible = not death_shop_panel.visible
+	death_shop_balance.text = "Test Cash: "+str(test_cash)
+
+func buy_death_scrolls():
+	if not player_dead or not death_shop_panel.visible:
+		return
+	var amount := clampi(int(death_shop_quantity.value),1,10)
+	var cost := amount*TEST_SCROLL_PRICE
+	if test_cash<cost or bag_items.size()+amount>400:
+		death_shop_notice.text = tr3("เงินไม่พอหรือกระเป๋าเต็ม","Not enough cash or bag is full","余额不足或背包已满")
+		return
+	var remaining := amount
+	for i in range(400):
+		if not bag_items.has(i):
+			bag_items[i] = REVIVE_SCROLL
+			remaining -= 1
+			if remaining==0:
+				break
+	test_cash -= cost
+	death_shop_balance.text = "Test Cash: "+str(test_cash)
+	death_shop_notice.text = tr3("ซื้อสำเร็จ กดใช้ใบชุบได้เลย","Purchased. Use a revive scroll now.","购买成功，可使用复活券")
+	update_death_ui()
+	if auto_revive_scroll:
+		use_revive_scroll()
+
+func death_pointer_on_ui(pos: Vector2) -> bool:
+	for panel in [death_panel,death_chat_panel,death_shop_panel]:
+		if is_instance_valid(panel) and panel.visible and panel.get_global_rect().has_point(pos):
+			return true
+	return false
+
+func dead_camera_input(event: InputEvent):
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			if death_pointer_on_ui(event.position):
+				return
+			touches[event.index] = event.position
+			if touches.size()==2:
+				var vals := touches.values()
+				pinch = vals[0].distance_to(vals[1])
+		else:
+			touches.erase(event.index)
+			pinch = 0.0
+	elif event is InputEventScreenDrag:
+		if not touches.has(event.index):
+			return
+		touches[event.index] = event.position
+		if touches.size()==1:
+			yaw -= event.relative.x*0.008
+			pitch = clampf(pitch-event.relative.y*0.005,0.12,1.2)
+		elif touches.size()==2:
+			var vals := touches.values()
+			var d: float = vals[0].distance_to(vals[1])
+			if pinch>0.0:
+				distance = clampf(distance-(d-pinch)*0.025,3,24)
+			pinch = d
+	elif event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		if not death_pointer_on_ui(event.position):
+			yaw -= event.relative.x*0.008
+			pitch = clampf(pitch-event.relative.y*0.005,0.12,1.2)
+	elif event is InputEventMouseButton and event.pressed and not death_pointer_on_ui(event.position):
+		if event.button_index==MOUSE_BUTTON_WHEEL_UP:
+			distance = maxf(3,distance-1)
+		elif event.button_index==MOUSE_BUTTON_WHEEL_DOWN:
+			distance = minf(24,distance+1)
 
 func update_death_ui():
 	if not is_instance_valid(death_overlay):
 		return
 	death_overlay.visible = player_dead
 	if not player_dead:
+		if is_instance_valid(death_chat_panel):
+			death_chat_panel.hide()
+			death_chat_input.release_focus()
+		if is_instance_valid(death_shop_panel):
+			death_shop_panel.hide()
 		return
 	var seconds := ceili(death_remaining)
 	death_countdown.text = "%02d:%02d" % [floori(float(seconds)/60.0),seconds%60]
@@ -2502,7 +2658,12 @@ func combat_tick(delta: float):
 		combat_status.text = ""
 
 func _input(event):
-	if not active or player_dead or bag.visible:
+	if not active:
+		return
+	if player_dead:
+		dead_camera_input(event)
+		return
+	if bag.visible:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
@@ -2562,6 +2723,7 @@ func _process(delta):
 		return
 	if player_dead:
 		death_tick(delta)
+		update_camera()
 		return
 	mob_tick_accumulator += delta
 	if mob_tick_accumulator>=0.1:
