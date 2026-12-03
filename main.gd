@@ -56,6 +56,12 @@ var attack_pose := 0.0
 var dash_cooldown := 0.0
 var dash_left := 0.0
 var dash_direction := Vector3.ZERO
+var motion_start := Vector3.ZERO
+var motion_end := Vector3.ZERO
+var motion_elapsed := 0.0
+var motion_duration := 0.0
+var motion_height := 0.0
+var motion_attack: Dictionary = {}
 var dash_buttons: Array[Button] = []
 var combat_hud: Control
 var combat_buttons: Array[Button] = []
@@ -109,7 +115,7 @@ const SKILLS := [
 	{"name":"สายม่วง หมู่ · จู่โจม","tier":"initial","role":"aoe","cost":18,"cooldown":4,"range":12,"power":1.8,"radius":2,"id":31,"job":2,"branch":0,"starter":false,"level":10,"names":["สายม่วง หมู่ · จู่โจม","Purple AoE · Strike","突击"],"center":"target"},
 	{"name":"สายม่วง หมู่ · โจมตีหนัก","tier":"initial","role":"aoe","cost":22,"cooldown":6,"range":12,"power":2.2,"radius":3,"id":32,"job":2,"branch":0,"starter":false,"level":10,"names":["สายม่วง หมู่ · โจมตีหนัก","Purple AoE · Heavy Attack","重击"],"center":"target"},
 	{"name":"สายม่วง หมู่ · ท่าไม้ตาย","tier":"initial","role":"aoe","cost":30,"cooldown":9,"range":12,"power":3,"radius":4.5,"id":33,"job":2,"branch":0,"starter":false,"level":10,"names":["สายม่วง หมู่ · ท่าไม้ตาย","Purple AoE · Finisher","终结技"],"center":"target"},
-	{"name":"สายม่วง หมู่ · จู่โจมเร็ว","tier":"initial","role":"aoe","cost":15,"cooldown":2.8,"range":12,"power":1.6,"radius":1.5,"id":34,"job":2,"branch":0,"starter":false,"level":10,"names":["สายม่วง หมู่ · จู่โจมเร็ว","Purple AoE · Quick Attack","快速攻击"],"center":"target"},
+	{"name":"กระโดดถอยยิง","tier":"initial","role":"aoe","cost":15,"cooldown":6,"range":12,"power":1.6,"radius":1.5,"id":34,"job":2,"branch":0,"starter":false,"level":10,"names":["กระโดดถอยยิง","Retreat Shot","后跃射击"],"center":"target","mobility":"retreat","retreat_distance":4},
 	{"name":"สายม่วง หมู่ · กวาดล้าง","tier":"initial","role":"aoe","cost":24,"cooldown":5.5,"range":12,"power":2.05,"radius":3.5,"id":35,"job":2,"branch":0,"starter":false,"level":10,"names":["สายม่วง หมู่ · กวาดล้าง","Purple AoE · Sweep","横扫"],"center":"target"},
 	{"name":"สายม่วง หมู่ · พิฆาต","tier":"initial","role":"aoe","cost":35,"cooldown":9.5,"range":12,"power":3.5,"radius":5,"id":36,"job":2,"branch":0,"starter":false,"level":10,"names":["สายม่วง หมู่ · พิฆาต","Purple AoE · Execution","歼灭"],"center":"target"},
 	{"name":"สายม่วง หมู่ · ทำลายเกราะ","tier":"initial","role":"aoe","cost":24,"cooldown":7,"range":12,"power":1.85,"radius":2.5,"id":37,"job":2,"branch":0,"starter":false,"level":10,"names":["สายม่วง หมู่ · ทำลายเกราะ","Purple AoE · Armor Break","破甲"],"center":"target"},
@@ -123,7 +129,7 @@ const SKILLS := [
 	{"name":"สายม่วง เดี่ยว · จู่โจม","tier":"initial","role":"target","cost":18,"cooldown":4,"range":12,"power":1.8,"radius":0,"id":45,"job":2,"branch":1,"starter":false,"level":10,"names":["สายม่วง เดี่ยว · จู่โจม","Purple Single · Strike","突击"],"center":"target"},
 	{"name":"สายม่วง เดี่ยว · โจมตีหนัก","tier":"initial","role":"target","cost":22,"cooldown":6,"range":12,"power":2.2,"radius":0,"id":46,"job":2,"branch":1,"starter":false,"level":10,"names":["สายม่วง เดี่ยว · โจมตีหนัก","Purple Single · Heavy Attack","重击"],"center":"target"},
 	{"name":"สายม่วง เดี่ยว · ท่าไม้ตาย","tier":"initial","role":"target","cost":30,"cooldown":9,"range":12,"power":3,"radius":0,"id":47,"job":2,"branch":1,"starter":false,"level":10,"names":["สายม่วง เดี่ยว · ท่าไม้ตาย","Purple Single · Finisher","终结技"],"center":"target"},
-	{"name":"สายม่วง เดี่ยว · จู่โจมเร็ว","tier":"initial","role":"target","cost":15,"cooldown":2.8,"range":12,"power":1.6,"radius":0,"id":48,"job":2,"branch":1,"starter":false,"level":10,"names":["สายม่วง เดี่ยว · จู่โจมเร็ว","Purple Single · Quick Attack","快速攻击"],"center":"target"},
+	{"name":"กระโดดถอยยิง","tier":"initial","role":"target","cost":15,"cooldown":6,"range":12,"power":1.6,"radius":0,"id":48,"job":2,"branch":1,"starter":false,"level":10,"names":["กระโดดถอยยิง","Retreat Shot","后跃射击"],"center":"target","mobility":"retreat","retreat_distance":4},
 	{"name":"สายม่วง เดี่ยว · กวาดล้าง","tier":"initial","role":"target","cost":24,"cooldown":5.5,"range":12,"power":2.05,"radius":0,"id":49,"job":2,"branch":1,"starter":false,"level":10,"names":["สายม่วง เดี่ยว · กวาดล้าง","Purple Single · Sweep","横扫"],"center":"target"},
 	{"name":"สายม่วง เดี่ยว · พิฆาต","tier":"initial","role":"target","cost":35,"cooldown":9.5,"range":12,"power":3.5,"radius":0,"id":50,"job":2,"branch":1,"starter":false,"level":10,"names":["สายม่วง เดี่ยว · พิฆาต","Purple Single · Execution","歼灭"],"center":"target"},
 	{"name":"สายม่วง เดี่ยว · ทำลายเกราะ","tier":"initial","role":"target","cost":24,"cooldown":7,"range":12,"power":1.85,"radius":0,"id":51,"job":2,"branch":1,"starter":false,"level":10,"names":["สายม่วง เดี่ยว · ทำลายเกราะ","Purple Single · Armor Break","破甲"],"center":"target"},
@@ -137,7 +143,7 @@ const SKILLS := [
 	{"name":"สายน้ำเงิน หมู่ · จู่โจม","tier":"initial","role":"aoe","cost":18,"cooldown":4,"range":7,"power":1.8,"radius":3,"id":59,"job":3,"branch":0,"starter":false,"level":10,"names":["สายน้ำเงิน หมู่ · จู่โจม","Blue AoE · Strike","突击"],"center":"target"},
 	{"name":"สายน้ำเงิน หมู่ · โจมตีหนัก","tier":"initial","role":"aoe","cost":22,"cooldown":6,"range":7,"power":2.2,"radius":4,"id":60,"job":3,"branch":0,"starter":false,"level":10,"names":["สายน้ำเงิน หมู่ · โจมตีหนัก","Blue AoE · Heavy Attack","重击"],"center":"target"},
 	{"name":"สายน้ำเงิน หมู่ · ท่าไม้ตาย","tier":"initial","role":"aoe","cost":30,"cooldown":9,"range":7,"power":3,"radius":5,"id":61,"job":3,"branch":0,"starter":false,"level":10,"names":["สายน้ำเงิน หมู่ · ท่าไม้ตาย","Blue AoE · Finisher","终结技"],"center":"target"},
-	{"name":"สายน้ำเงิน หมู่ · จู่โจมเร็ว","tier":"initial","role":"aoe","cost":15,"cooldown":2.8,"range":7,"power":1.6,"radius":2.5,"id":62,"job":3,"branch":0,"starter":false,"level":10,"names":["สายน้ำเงิน หมู่ · จู่โจมเร็ว","Blue AoE · Quick Attack","快速攻击"],"center":"target"},
+	{"name":"กระโดดถอยปาสาร","tier":"initial","role":"aoe","cost":15,"cooldown":6,"range":7,"power":1.6,"radius":2.5,"id":62,"job":3,"branch":0,"starter":false,"level":10,"names":["กระโดดถอยปาสาร","Retreat Throw","后跃投掷"],"center":"target","mobility":"retreat","retreat_distance":4},
 	{"name":"สายน้ำเงิน หมู่ · กวาดล้าง","tier":"initial","role":"aoe","cost":24,"cooldown":5.5,"range":7,"power":2.05,"radius":4.5,"id":63,"job":3,"branch":0,"starter":false,"level":10,"names":["สายน้ำเงิน หมู่ · กวาดล้าง","Blue AoE · Sweep","横扫"],"center":"target"},
 	{"name":"สายน้ำเงิน หมู่ · พิฆาต","tier":"initial","role":"aoe","cost":35,"cooldown":9.5,"range":7,"power":3.5,"radius":5.5,"id":64,"job":3,"branch":0,"starter":false,"level":10,"names":["สายน้ำเงิน หมู่ · พิฆาต","Blue AoE · Execution","歼灭"],"center":"target"},
 	{"name":"สายน้ำเงิน หมู่ · ทำลายเกราะ","tier":"initial","role":"aoe","cost":24,"cooldown":7,"range":7,"power":1.85,"radius":3.5,"id":65,"job":3,"branch":0,"starter":false,"level":10,"names":["สายน้ำเงิน หมู่ · ทำลายเกราะ","Blue AoE · Armor Break","破甲"],"center":"target"},
@@ -151,7 +157,7 @@ const SKILLS := [
 	{"name":"สายน้ำเงิน เดี่ยว · จู่โจม","tier":"initial","role":"target","cost":18,"cooldown":4,"range":7,"power":1.8,"radius":0,"id":73,"job":3,"branch":1,"starter":false,"level":10,"names":["สายน้ำเงิน เดี่ยว · จู่โจม","Blue Single · Strike","突击"],"center":"target"},
 	{"name":"สายน้ำเงิน เดี่ยว · โจมตีหนัก","tier":"initial","role":"target","cost":22,"cooldown":6,"range":7,"power":2.2,"radius":0,"id":74,"job":3,"branch":1,"starter":false,"level":10,"names":["สายน้ำเงิน เดี่ยว · โจมตีหนัก","Blue Single · Heavy Attack","重击"],"center":"target"},
 	{"name":"สายน้ำเงิน เดี่ยว · ท่าไม้ตาย","tier":"initial","role":"target","cost":30,"cooldown":9,"range":7,"power":3,"radius":0,"id":75,"job":3,"branch":1,"starter":false,"level":10,"names":["สายน้ำเงิน เดี่ยว · ท่าไม้ตาย","Blue Single · Finisher","终结技"],"center":"target"},
-	{"name":"สายน้ำเงิน เดี่ยว · จู่โจมเร็ว","tier":"initial","role":"target","cost":15,"cooldown":2.8,"range":7,"power":1.6,"radius":0,"id":76,"job":3,"branch":1,"starter":false,"level":10,"names":["สายน้ำเงิน เดี่ยว · จู่โจมเร็ว","Blue Single · Quick Attack","快速攻击"],"center":"target"},
+	{"name":"กระโดดถอยปาสาร","tier":"initial","role":"target","cost":15,"cooldown":6,"range":7,"power":1.6,"radius":0,"id":76,"job":3,"branch":1,"starter":false,"level":10,"names":["กระโดดถอยปาสาร","Retreat Throw","后跃投掷"],"center":"target","mobility":"retreat","retreat_distance":4},
 	{"name":"สายน้ำเงิน เดี่ยว · กวาดล้าง","tier":"initial","role":"target","cost":24,"cooldown":5.5,"range":7,"power":2.05,"radius":0,"id":77,"job":3,"branch":1,"starter":false,"level":10,"names":["สายน้ำเงิน เดี่ยว · กวาดล้าง","Blue Single · Sweep","横扫"],"center":"target"},
 	{"name":"สายน้ำเงิน เดี่ยว · พิฆาต","tier":"initial","role":"target","cost":35,"cooldown":9.5,"range":7,"power":3.5,"radius":0,"id":78,"job":3,"branch":1,"starter":false,"level":10,"names":["สายน้ำเงิน เดี่ยว · พิฆาต","Blue Single · Execution","歼灭"],"center":"target"},
 	{"name":"สายน้ำเงิน เดี่ยว · ทำลายเกราะ","tier":"initial","role":"target","cost":24,"cooldown":7,"range":7,"power":1.85,"radius":0,"id":79,"job":3,"branch":1,"starter":false,"level":10,"names":["สายน้ำเงิน เดี่ยว · ทำลายเกราะ","Blue Single · Armor Break","破甲"],"center":"target"},
@@ -577,6 +583,8 @@ func gameplay():
 	attack_pose = 0.0
 	dash_cooldown = 0.0
 	dash_left = 0.0
+	motion_duration = 0.0
+	motion_attack.clear()
 	world = Node3D.new()
 	add_child(world)
 	var env := WorldEnvironment.new()
@@ -901,11 +909,16 @@ func draw_inventory():
 	fixed_button(bag_content,tr3("จัดเรียง","Sort","整理"),Vector2(830,512),Vector2(162,52),sort_bag)
 	fixed_button(bag_content,tr3("ปิด","Close","关闭"),Vector2(1000,512),Vector2(162,52),toggle_bag)
 
+func base_damage() -> int:
+	return 5+ (10 if equipped.get("Right weapon","")=="Starter sword" else 0)
+
+func skill_damage(power: float) -> int:
+	return maxi(1,roundi(float(base_damage())*power))
+
 func character_stat_values() -> Dictionary:
-	# Prototype values only. No random dodge or combat system is implemented yet.
-	var weapon_atk := 10 if equipped.get("Right weapon","") == "Starter sword" else 0
+	# Prototype values only; combat and stat panel share the same base damage.
 	var armor_def := 5 if equipped.get("Shirt","") == "Survivor shirt" else 0
-	return {"HP":"100 / 100","MP":"100 / 100","ATK":str(5+weapon_atk),"DMG":str(5+weapon_atk),"DEF":str(armor_def),"Chem DMG":"0","Chem DEF":"0","Crit Rate":"0%","Crit DMG":"150%","ATK Speed":"1.00 / s","Penetration":"0","Block":"0%","HP Regen":"0 / s","MP Regen":"0 / s","Walk Speed":"2.5 m/s","Run Speed":"7.0 m/s","Range":"—","Resistance":"0%"}
+	return {"HP":"100 / 100","MP":"100 / 100","ATK":str(base_damage()),"DMG":str(base_damage()),"DEF":str(armor_def),"Chem DMG":"0","Chem DEF":"0","Crit Rate":"0%","Crit DMG":"150%","ATK Speed":"1.00 / s","Penetration":"0","Block":"0%","HP Regen":"0 / s","MP Regen":"0 / s","Walk Speed":"2.5 m/s","Run Speed":"7.0 m/s","Range":"—","Resistance":"0%"}
 
 func stat_card(title: String, rows: Array, pos: Vector2):
 	var panel := Panel.new()
@@ -1128,7 +1141,9 @@ func draw_skills():
 		skill_label(bag_content,tr3("พลัง","Power","倍率")+": ×"+str(item["power"])+"   "+tr3("ใช้พลังงาน","Cost","消耗")+": "+str(item["cost"]),Vector2(34,405),Vector2(423,29),16)
 		skill_label(bag_content,tr3("คูลดาวน์","Cooldown","冷却")+": "+str(item["cooldown"])+" s",Vector2(34,436),Vector2(423,29),16)
 		if str(item.get("mobility",""))=="charge":
-			skill_label(bag_content,tr3("พุ่งเข้าหาเป้าหมายก่อนโจมตี","Charge toward target before hit","突进至目标后攻击"),Vector2(34,465),Vector2(423,27),15)
+			skill_label(bag_content,tr3("พุ่งถึงเป้าหมายและยืนตำแหน่งใหม่","Charge and remain at destination","突进并停留在新位置"),Vector2(34,465),Vector2(423,27),15)
+		elif str(item.get("mobility",""))=="retreat":
+			skill_label(bag_content,tr3("โจมตีพร้อมกระโดดถอย 4 ม.","Attack and jump back 4 m","攻击并后跃4米"),Vector2(34,465),Vector2(423,27),15)
 		elif group==0 and float(item["radius"])>0.0:
 			var center_text := tr3("วงรอบตัวละคร","Area around player","自身周围") if item.get("center","target")=="self" else tr3("วงรอบเป้าหมาย","Area around target","目标周围")
 			skill_label(bag_content,center_text,Vector2(34,465),Vector2(423,27),15)
@@ -1196,6 +1211,7 @@ func play_skill_demo():
 	if skill_group(str(item["role"]))!=0:
 		return
 	inventory_model.rotation = Vector3(0,0,0)
+	inventory_model.position = Vector3.ZERO
 	skill_demo_fx = Node3D.new()
 	stage.add_child(skill_demo_fx)
 	var effect := MeshInstance3D.new()
@@ -1226,6 +1242,8 @@ func play_skill_demo():
 	skill_demo_tween = inventory_model.create_tween()
 	if str(item.get("mobility",""))=="charge":
 		skill_demo_tween.tween_property(inventory_model,"position:z",1.3,0.2)
+	elif str(item.get("mobility",""))=="retreat":
+		skill_demo_tween.tween_property(inventory_model,"position:z",-1.3,0.32)
 	if aoe:
 		skill_demo_tween.tween_property(inventory_model,"rotation:y",TAU,0.65)
 		skill_demo_tween.parallel().tween_property(effect,"scale",Vector3(float(item["radius"])*0.5,0.15,float(item["radius"])*0.5),0.65)
@@ -1239,7 +1257,6 @@ func play_skill_demo():
 			skill_demo_fx.queue_free()
 		if is_instance_valid(inventory_model):
 			inventory_model.rotation.y=inventory_yaw
-			inventory_model.position=Vector3.ZERO
 	)
 
 func draw_storage():
@@ -1460,8 +1477,35 @@ func cycle_combat_target():
 
 # Direction is relative to the current opponent (or character facing).
 # Dodge is deterministic movement, not a random evasion stat.
+func begin_combat_motion(destination: Vector3, duration: float, height: float, pending: Dictionary = {}):
+	motion_start = player.position
+	motion_start.y = 0.0
+	motion_end = Vector3(clampf(destination.x,-224.0,224.0),0.0,clampf(destination.z,-224.0,224.0))
+	motion_elapsed = 0.0
+	motion_duration = duration
+	motion_height = height
+	motion_attack = pending
+
+func advance_combat_motion(delta: float):
+	if motion_duration<=0.0:
+		return
+	motion_elapsed = minf(motion_duration,motion_elapsed+delta)
+	var t := motion_elapsed/motion_duration
+	player.position = motion_start.lerp(motion_end,t)
+	player.position.y = sin(t*PI)*motion_height
+	if t>=1.0:
+		# Commit destination to gameplay position; never restore the origin.
+		player.position = motion_end
+		motion_duration = 0.0
+		var pending := motion_attack
+		motion_attack = {}
+		if not pending.is_empty():
+			var target = pending["target"]
+			if is_instance_valid(target) and is_live_mob(target):
+				resolve_combat_hit(target,float(pending["radius"]),float(pending["power"]),int(pending["id"]))
+
 func start_dash(direction: Vector2):
-	if not active or bag.visible or dash_cooldown>0.0:
+	if not active or bag.visible or dash_cooldown>0.0 or motion_duration>0.0:
 		return
 	var forward := Vector3(sin(player.rotation.y),0,cos(player.rotation.y))
 	if is_live_mob(combat_target):
@@ -1470,19 +1514,19 @@ func start_dash(direction: Vector2):
 	dash_direction = (right*direction.x-forward*direction.y).normalized()
 	if dash_direction.length_squared()<0.1:
 		dash_direction = -forward
-	dash_left = 0.20
+	begin_combat_motion(player.position+dash_direction*4.0,0.24,0.65)
 	dash_cooldown = 2.0
 	combat_message(tr3("หลบหลีก","Dodge","闪避"))
 
 func basic_attack():
-	if not active or bag.visible or basic_cooldown>0.0:
+	if not active or bag.visible or basic_cooldown>0.0 or motion_duration>0.0:
 		return
 	var attack_range := float(SOURCE_BASIC_ATTACK["range"])
 	if perform_combat_attack(attack_range,0.0,float(SOURCE_BASIC_ATTACK["power"]),-1):
 		basic_cooldown = float(SOURCE_BASIC_ATTACK["cooldown"])
 
 func cast_skill_slot(index: int):
-	if not active or bag.visible or index<0 or index>=skill_slots.size():
+	if not active or bag.visible or motion_duration>0.0 or index<0 or index>=skill_slots.size():
 		return
 	var id: int = skill_slots[index]
 	if id<0 or float(combat_cooldowns.get(id,0.0))>0.0:
@@ -1496,6 +1540,8 @@ func cast_skill_slot(index: int):
 		combat_cooldowns[id] = float(item["cooldown"])
 
 func perform_combat_attack(reach: float, radius: float, power: float, id: int) -> bool:
+	if motion_duration>0.0:
+		return false
 	if absf(player.position.x)<=15.0 and absf(player.position.z)<=15.0:
 		combat_message(tr3("ออกจาก Safe Zone ก่อนโจมตี","Leave safe zone to attack","离开安全区后攻击"))
 		return false
@@ -1504,23 +1550,39 @@ func perform_combat_attack(reach: float, radius: float, power: float, id: int) -
 	if not is_live_mob(combat_target) or player.position.distance_to(combat_target.position)>reach:
 		combat_message(tr3("ไม่มีเป้าหมายในระยะ","No target in range","目标不在范围内"))
 		return false
-	var center := combat_target.position
-	var direction := center-player.position
-	player.rotation.y = atan2(direction.x,direction.z)
+	var direction := combat_target.position-player.position
+	direction.y = 0.0
+	var forward := direction.normalized()
+	if forward.length_squared()<0.01:
+		forward = Vector3(sin(player.rotation.y),0,cos(player.rotation.y))
+	player.rotation.y = atan2(forward.x,forward.z)
 	if id>=0:
 		var record: Dictionary = SKILLS[id]
-		if str(record.get("mobility",""))=="charge":
+		var movement := str(record.get("mobility",""))
+		if movement=="charge":
 			var travel := maxf(0.0,direction.length()-float(record.get("landing",1.6)))
-			var destination := player.position+direction.normalized()*travel
-			# Do not let a charge land inside the safe zone.
+			var destination := player.position+forward*travel
 			if absf(destination.x)<=15.0 and absf(destination.z)<=15.0:
 				return false
-			player.position = Vector3(clampf(destination.x,-224,224),player.position.y,clampf(destination.z,-224,224))
-		if radius>0.0 and record.get("center","target")=="self":
-			center = player.position
+			if travel>0.01:
+				begin_combat_motion(destination,0.25,0.35,{"target":combat_target,"radius":radius,"power":power,"id":id})
+				return true
+		elif movement=="retreat":
+			var destination := player.position-forward*float(record.get("retreat_distance",4.0))
+			resolve_combat_hit(combat_target,radius,power,id)
+			begin_combat_motion(destination,0.32,0.95)
+			return true
+	resolve_combat_hit(combat_target,radius,power,id)
+	return true
+
+func resolve_combat_hit(target: Node3D, radius: float, power: float, id: int):
+	if not is_live_mob(target):
+		return
+	var center := target.position
+	if id>=0 and radius>0.0 and SKILLS[id].get("center","target")=="self":
+		center = player.position
 	attack_pose = 0.30
-	var base_attack := 15 if equipped.get("Right weapon","")=="Starter sword" else 5
-	var damage := maxi(1,roundi(float(base_attack)*power))
+	var damage := skill_damage(power)
 	var hits := 0
 	if radius>0.0:
 		for mob in combat_mobs:
@@ -1528,11 +1590,10 @@ func perform_combat_attack(reach: float, radius: float, power: float, id: int) -
 				damage_mob(mob,damage)
 				hits += 1
 	else:
-		damage_mob(combat_target,damage)
+		damage_mob(target,damage)
 		hits = 1
 	combat_effect(center,radius,id)
 	combat_message(tr3("ความเสียหาย ","Damage ","伤害 ")+str(damage)+"  × "+str(hits)+tr3(" เป้าหมาย"," targets"," 目标"))
-	return true
 
 func damage_mob(mob: Node3D, damage: int):
 	var hp := maxi(0,int(mob.get_meta("hp",0))-damage)
@@ -1587,11 +1648,11 @@ func combat_tick(delta: float):
 	for i in range(combat_buttons.size()):
 		var id: int = skill_slots[i]
 		var cd := float(combat_cooldowns.get(id,0.0))
-		combat_buttons[i].disabled = id<0 or cd>0.0
+		combat_buttons[i].disabled = id<0 or cd>0.0 or motion_duration>0.0
 		combat_slot_labels[i].text = str(snappedf(cd,0.1))+"s" if cd>0.0 else str(i+1)
-	basic_button.disabled = basic_cooldown>0.0
+	basic_button.disabled = basic_cooldown>0.0 or motion_duration>0.0
 	for button in dash_buttons:
-		button.disabled = dash_cooldown>0.0
+		button.disabled = dash_cooldown>0.0 or motion_duration>0.0
 	status_time = maxf(0.0,status_time-delta)
 	if status_time==0.0:
 		combat_status.text = ""
@@ -1660,12 +1721,8 @@ func _process(delta):
 		axis += Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
 	axis = axis.limit_length()
 	var direction := Vector3(axis.x,0,axis.y).rotated(Vector3.UP,yaw)
-	if dash_left>0.0 and not bag.visible:
-		var step := minf(delta,dash_left)
-		dash_left -= step
-		player.position += dash_direction*20.0*step
-		player.position.x = clampf(player.position.x,-224,224)
-		player.position.z = clampf(player.position.z,-224,224)
+	if motion_duration>0.0:
+		advance_combat_motion(delta)
 	elif direction.length() > 0.05:
 		player.position += direction*lerpf(2.5,7.0,axis.length())*delta
 		player.position.x = clampf(player.position.x,-224,224)
