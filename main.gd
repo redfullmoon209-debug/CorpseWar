@@ -90,6 +90,9 @@ const SUPPORT_MAX_LEVEL := 10
 const SUPPORT_TEST_SP := 20
 var support_levels: Dictionary = {}
 var support_sp := SUPPORT_TEST_SP
+const TEST_PP := 20
+var skill_pp := TEST_PP
+var point_tab := 0 # 0 SP, 1 PP
 var support_catalog := false
 var support_panel: Panel
 var support_toggle: Button
@@ -1055,6 +1058,15 @@ func draw_character_info():
 func skill_name(id: int) -> String:
 	return str(SKILLS[id]["names"][bag_lang])
 
+func skill_point_type(id: int) -> String:
+	return "SP" if skill_group(str(SKILLS[id]["role"]))==0 else "PP"
+
+func set_point_tab(tab: int):
+	point_tab = tab
+	support_catalog = false
+	skill_selected = -1
+	draw_bag()
+
 func visible_skill_ids() -> Array[int]:
 	var ids: Array[int] = []
 	for record in SKILLS:
@@ -1063,7 +1075,9 @@ func visible_skill_ids() -> Array[int]:
 				ids.append(int(record["id"]))
 		elif int(record["job"])==skill_job and int(record["branch"])==skill_branch:
 			if skill_job!=4 or skill_group(str(record["role"]))!=1 or record.get("special",false):
-				ids.append(int(record["id"]))
+				var id := int(record["id"])
+				if (point_tab==0 and skill_point_type(id)=="SP") or (point_tab==1 and skill_point_type(id)=="PP"):
+					ids.append(id)
 	return ids
 
 func set_skill_job(job: int):
@@ -1080,6 +1094,7 @@ func set_skill_branch(branch: int):
 	draw_bag()
 
 func open_support_catalog():
+	point_tab = 1
 	support_catalog = true
 	skill_selected = -1
 	draw_bag()
@@ -1225,7 +1240,7 @@ func draw_skills():
 		var detail_close := fixed_button(bag_content,"X",Vector2(426,86),Vector2(34,34),close_skill_details)
 		detail_close.add_theme_stylebox_override("normal",flat(Color("#b94141")))
 		detail_close.add_theme_color_override("font_color",Color.WHITE)
-		skill_label(bag_content,skill_name(skill_selected)+("  Lv."+str(support_level(skill_selected))+"/"+str(support_max_level(skill_selected)) if item.has("support_key") else ""),Vector2(34,339),Vector2(423,30),18)
+		skill_label(bag_content,skill_name(skill_selected)+"  Lv."+str(support_level(skill_selected))+"/"+str(support_max_level(skill_selected)),Vector2(34,339),Vector2(423,30),18)
 		var role := str(item.get("role",""))
 		var group := skill_group(role)
 		var stat_text := tr3("ระยะ","Range","距离")+": "+str(item["range"])+" m   "+tr3("รัศมี","Radius","半径")+": "+str(item["radius"])+" m"
@@ -1235,7 +1250,7 @@ func draw_skills():
 			var next_item := support_scaled_item(skill_selected,next_level)
 			skill_label(bag_content,tr3("ขั้นถัดไป: ","Next level: ","下一级：")+support_description(next_item),Vector2(34,405),Vector2(423,29),15)
 		else:
-			skill_label(bag_content,tr3("พลัง","Power","倍率")+": ×"+str(item["power"])+"   "+tr3("ใช้พลังงาน","Cost","消耗")+": "+str(item["cost"]),Vector2(34,405),Vector2(423,29),16)
+			skill_label(bag_content,tr3("พลัง","Power","倍率")+": ×"+str(snappedf(attack_skill_power(skill_selected),0.01) if group==0 else float(item["power"]))+"   "+tr3("ใช้พลังงาน","Cost","消耗")+": "+str(item["cost"]),Vector2(34,405),Vector2(423,29),16)
 		skill_label(bag_content,tr3("คูลดาวน์","Cooldown","冷却")+": "+str(item["cooldown"])+" s",Vector2(34,436),Vector2(423,29),16)
 		if item.has("support_key"):
 			skill_label(bag_content,support_description(item),Vector2(34,465),Vector2(423,27),15)
@@ -1248,14 +1263,13 @@ func draw_skills():
 			skill_label(bag_content,center_text,Vector2(34,465),Vector2(423,27),15)
 		elif item.has("duration"):
 			skill_label(bag_content,tr3("ระยะเวลาบัฟ","Buff duration","持续时间")+": "+str(item["duration"])+" s",Vector2(34,465),Vector2(423,27),15)
-		if item.has("support_key"):
-			var id := skill_selected
-			var up := fixed_button(bag_content,tr3("อัปสกิล +1 (1 SP)","Upgrade +1 (1 SP)","升级 +1 (1 SP)"),Vector2(34,500),Vector2(423,52),func(): upgrade_support_skill(id))
-			up.disabled = support_sp<=0 or support_level(id)>=support_max_level(id) or (id>=SUPPORT_SPECIAL_FIRST and support_test_level<(support_level(id)+1)*20)
-		else:
-			var play := fixed_button(bag_content,tr3("เล่นท่าตัวอย่าง","Play preview","播放预览"),Vector2(34,500),Vector2(423,52),play_skill_demo)
-			play.disabled = group!=0
-		skill_label(bag_content,("SP: "+str(support_sp)+" | "+((tr3("20 วินาที","20 sec","20秒") if item.get("special",false) else tr3("10 นาที","10 min","10分钟")) if item.get("support_key","")!="REVIVE" else tr3("ชุบทันที","Instant revive","立即复活"))) if item.has("support_key") else tr3("ค่าทดสอบ CorpseWar","CorpseWar prototype values","CorpseWar 测试数值"),Vector2(34,554),Vector2(423,24),13)
+		var id := skill_selected
+		var currency := skill_point_type(id)
+		var up := fixed_button(bag_content,tr3("อัป +1","Upgrade +1","升级 +1")+" (1 "+currency+")",Vector2(34,500),Vector2(205 if group==0 else 423,52),func(): upgrade_support_skill(id))
+		up.disabled = not can_upgrade_skill(id)
+		if group==0:
+			var play := fixed_button(bag_content,tr3("เล่นตัวอย่าง","Play preview","播放预览"),Vector2(247,500),Vector2(210,52),play_skill_demo)
+		skill_label(bag_content,("PP: "+str(skill_pp)+" | "+((tr3("20 วินาที","20 sec","20秒") if item.get("special",false) else tr3("10 นาที","10 min","10分钟")) if item.get("support_key","")!="REVIVE" else tr3("ชุบทันที","Instant revive","立即复活"))) if item.has("support_key") else tr3("ค่าทดสอบ CorpseWar","CorpseWar prototype values","CorpseWar 测试数值"),Vector2(34,554),Vector2(423,24),13)
 	for job in range(5):
 		var job_button := fixed_button(bag_content,str(SKILL_JOBS[job][bag_lang]),Vector2(490+job*138,78),Vector2(130,40),func(): set_skill_job(job))
 		job_button.add_theme_font_size_override("font_size",17)
@@ -1270,15 +1284,19 @@ func draw_skills():
 		var support_tab := fixed_button(bag_content,tr3("บัฟทีม","Team support","团队增益"),Vector2(942,124),Vector2(230,38),open_support_catalog)
 		if support_catalog:
 			support_tab.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
-	skill_label(bag_content,tr3("อาวุธตามแบบล่าสุด: ","Design weapon: ","设计武器：")+str(CLASS_WEAPON_NAMES[skill_job][skill_branch][bag_lang]),Vector2(490,165),Vector2(682,28),17)
-	var weapon_text := weapon_catalog_text()
-	var weapon_line := skill_label(bag_content,tr3("รายการในระบบเดิม: ","Existing items: ","现有物品：")+weapon_text if not weapon_text.is_empty() else tr3("เปลี่ยนอาชีพ Lv.10","Job change Lv.10","10级转职"),Vector2(490,195),Vector2(682,26),13)
+	var sp_tab := fixed_button(bag_content,"SP  "+str(support_sp)+" · PvE",Vector2(490,165),Vector2(333,30),func(): set_point_tab(0))
+	var pp_tab := fixed_button(bag_content,"PP  "+str(skill_pp)+" · "+tr3("บัฟ/ติดตัว","Buff/passive","增益/被动"),Vector2(833,165),Vector2(339,30),func(): set_point_tab(1))
+	var points_button := sp_tab if point_tab==0 else pp_tab
+	points_button.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
+	var weapon_text := str(CLASS_WEAPON_NAMES[skill_job][skill_branch][bag_lang])
+	var weapon_line := skill_label(bag_content,tr3("อาวุธ: ","Weapon: ","武器：")+weapon_text if not weapon_text.is_empty() else tr3("เปลี่ยนอาชีพ Lv.10","Job change Lv.10","10级转职"),Vector2(490,195),Vector2(682,26),13)
 	weapon_line.tooltip_text = weapon_text
 	var ids := visible_skill_ids()
 	var group_positions := [219,309,399]
-	if support_catalog:
+	if point_tab==1:
 		group_positions[1] = 230
-	var group_titles := [tr3("สกิลโจมตี","Attack skills","攻击技能"),tr3("สกิลเสริมพลัง","Buff skills","增益技能"),tr3("สกิลติดตัว","Passive skills","被动技能")]
+		group_positions[2] = 330
+	var group_titles := [tr3("SP · สกิลโจมตี","SP · Attack skills","SP · 攻击技能"),tr3("PP · สกิลเสริมพลัง","PP · Buff skills","PP · 增益技能"),tr3("PP · สกิลติดตัว","PP · Passive skills","PP · 被动技能")]
 	for group in range(3):
 		var entries: Array[int] = []
 		for id in ids:
@@ -1294,7 +1312,7 @@ func draw_skills():
 			var row := floori(float(i)/9.0)
 			skill_icon_slot(id,Vector2(x,y+24+row*68),skill_selected==id,func(): select_skill(id))
 	if support_catalog:
-		skill_label(bag_content,tr3("บัฟทีม 10 นาที • SP ทดสอบ: ","Team buffs 10 min • Test SP: ","团队增益10分钟 • 测试SP：")+str(support_sp),Vector2(490,488),Vector2(682,20),14)
+		skill_label(bag_content,tr3("บัฟทีม 10 นาที • PP ทดสอบ: ","Team buffs 10 min • Test PP: ","团队增益10分钟 • 测试PP：")+str(skill_pp),Vector2(490,488),Vector2(682,20),14)
 	elif skill_job!=0:
 		skill_label(bag_content,tr3("โหมดทดสอบ: ติดตั้งสกิลโจมตีได้ทุกอาชีพ","Test mode: all attack classes available","测试模式：可装备各职业攻击技能"),Vector2(490,488),Vector2(682,20),14)
 	skill_label(bag_content,tr3("ช่องสกิลฟรี 3 / 7","Free attack slots 3 / 7","免费攻击槽 3 / 7"),Vector2(490,509),Vector2(682,20),15)
@@ -1623,16 +1641,21 @@ func support_progress_key() -> String:
 func load_support_progress():
 	support_levels.clear()
 	support_sp = SUPPORT_TEST_SP
+	skill_pp = TEST_PP
 	var cfg := ConfigFile.new()
 	if cfg.load("user://corpsewar_support.cfg")!=OK:
 		return
 	var key := support_progress_key()
 	var saved: Variant = cfg.get_value(key,"levels",{})
 	if saved is Dictionary:
-		for i in range(SUPPORT_TOTAL):
-			var id := SUPPORT_FIRST+i
+		for id in range(SKILLS.size()):
 			support_levels[id] = clampi(int(saved.get(id,1)),1,support_max_level(id))
-	support_sp = clampi(int(cfg.get_value(key,"sp",SUPPORT_TEST_SP)),0,SUPPORT_TEST_SP)
+	# Older builds used SP for support upgrades; migrate that balance to PP once.
+	if cfg.has_section_key(key,"pp"):
+		support_sp = clampi(int(cfg.get_value(key,"sp",SUPPORT_TEST_SP)),0,SUPPORT_TEST_SP)
+		skill_pp = clampi(int(cfg.get_value(key,"pp",TEST_PP)),0,TEST_PP)
+	else:
+		skill_pp = clampi(int(cfg.get_value(key,"sp",TEST_PP)),0,TEST_PP)
 
 func save_support_progress():
 	var cfg := ConfigFile.new()
@@ -1640,19 +1663,35 @@ func save_support_progress():
 	var key := support_progress_key()
 	cfg.set_value(key,"levels",support_levels)
 	cfg.set_value(key,"sp",support_sp)
+	cfg.set_value(key,"pp",skill_pp)
 	cfg.save("user://corpsewar_support.cfg")
 
+func points_available(id: int) -> int:
+	return support_sp if skill_point_type(id)=="SP" else skill_pp
+
+func can_upgrade_skill(id: int) -> bool:
+	if id<0 or id>=SKILLS.size():
+		return false
+	return points_available(id)>0 and support_level(id)<support_max_level(id) and (id<SUPPORT_SPECIAL_FIRST or support_test_level>=(support_level(id)+1)*20)
+
 func upgrade_support_skill(id: int) -> bool:
-	if id<SUPPORT_FIRST or id>=SUPPORT_FIRST+SUPPORT_TOTAL or support_sp<=0 or support_level(id)>=support_max_level(id) or (id>=SUPPORT_SPECIAL_FIRST and support_test_level<(support_level(id)+1)*20):
+	if not can_upgrade_skill(id):
 		return false
 	support_levels[id] = support_level(id)+1
-	support_sp -= 1
+	if skill_point_type(id)=="SP":
+		support_sp -= 1
+	else:
+		skill_pp -= 1
 	save_support_progress()
 	refresh_combat_slots()
 	refresh_special_hud()
 	if is_instance_valid(bag) and bag.visible:
 		draw_bag()
 	return true
+
+func attack_skill_power(id: int, level: int = -1) -> float:
+	var lv := support_level(id) if level<0 else clampi(level,1,SUPPORT_MAX_LEVEL)
+	return float(SKILLS[id]["power"])*(1.0+0.1*float(lv-1))
 
 func support_scaled_item(id: int, preview_level: int = -1) -> Dictionary:
 	var item: Dictionary = SKILLS[id].duplicate(true)
@@ -2030,7 +2069,7 @@ func cast_skill_slot(index: int):
 	if combat_energy<float(item["cost"]):
 		combat_message(tr3("พลังงานไม่พอ","Not enough energy","能量不足"))
 		return
-	if perform_combat_attack(float(item["range"]),float(item["radius"]),float(item["power"]),id):
+	if perform_combat_attack(float(item["range"]),float(item["radius"]),attack_skill_power(id),id):
 		combat_energy -= float(item["cost"])
 		combat_cooldowns[id] = float(item["cooldown"])
 
