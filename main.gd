@@ -1327,9 +1327,9 @@ func draw_skills():
 		if item.has("support_key"):
 			skill_label(bag_content,support_description(item),Vector2(34,465),Vector2(423,27),15)
 		elif str(item.get("mobility",""))=="charge":
-			skill_label(bag_content,tr3("พุ่งถึงเป้าหมายและยืนตำแหน่งใหม่","Charge and remain at destination","突进并停留在新位置"),Vector2(34,465),Vector2(423,27),15)
+			skill_label(bag_content,tr3("พุ่งโจมตีพื้นที่ ไม่ติดตามเป้าหมาย","Charge to fixed area, no tracking","突进固定区域，不追踪"),Vector2(34,465),Vector2(423,27),15)
 		elif str(item.get("mobility",""))=="retreat":
-			skill_label(bag_content,tr3("โจมตีพร้อมกระโดดถอย 4 ม.","Attack and jump back 4 m","攻击并后跃4米"),Vector2(34,465),Vector2(423,27),15)
+			skill_label(bag_content,tr3("ถอย 4 ม. โจมตีพื้นที่เดิม","Retreat 4 m, strike fixed area","后跃4米，攻击固定区域"),Vector2(34,465),Vector2(423,27),15)
 		elif group==0 and float(item["radius"])>0.0:
 			var center_text := tr3("วงรอบตัวละคร","Area around player","自身周围") if item.get("center","target")=="self" else tr3("วงรอบเป้าหมาย","Area around target","目标周围")
 			skill_label(bag_content,center_text,Vector2(34,465),Vector2(423,27),15)
@@ -2173,9 +2173,8 @@ func advance_combat_motion(delta: float):
 		var pending := motion_attack
 		motion_attack = {}
 		if not pending.is_empty():
-			var target = pending["target"]
-			if is_instance_valid(target) and is_live_mob(target):
-				resolve_combat_hit(target,float(pending["radius"]),float(pending["power"]),int(pending["id"]))
+			var center: Vector3 = pending["center"]
+			resolve_area_hit(center,float(pending["radius"]),float(pending["power"]),int(pending["id"]),bool(pending["single"]))
 
 func start_dash(direction: Vector2):
 	if player_dead or not active or bag.visible or dash_cooldown>0.0 or motion_duration>0.0:
@@ -2217,9 +2216,39 @@ func cast_skill_slot(index: int):
 func perform_combat_attack(reach: float, radius: float, power: float, id: int) -> bool:
 	if player_dead or motion_duration>0.0:
 		return false
-	if absf(player.position.x)<=15.0 and absf(player.position.z)<=15.0:
+	if in_safe_zone(player.position):
 		combat_message(tr3("ออกจาก Safe Zone ก่อนโจมตี","Leave safe zone to attack","离开安全区后攻击"))
 		return false
+	var record: Dictionary = SKILLS[id] if id>=0 else {}
+	var movement := str(record.get("mobility",""))
+	if not movement.is_empty():
+		# Aim at a fixed point rather than retaining a target reference.
+		var forward := Vector3(sin(player.rotation.y),0,cos(player.rotation.y))
+		var aim := player.position+forward*reach
+		if is_live_mob(combat_target) and horizontal_distance(player.position,combat_target.position)<=reach:
+			aim = combat_target.position
+		aim.y = 0.0
+		var direction := aim-player.position
+		direction.y = 0.0
+		if direction.length_squared()>0.01:
+			forward = direction.normalized()
+		player.rotation.y = atan2(forward.x,forward.z)
+		var destination := player.position
+		var center := aim
+		var hit_radius := radius if radius>0.0 else 1.0
+		if movement=="charge":
+			var travel := maxf(0.0,direction.length()-float(record.get("landing",1.6)))
+			destination = player.position+forward*travel
+			if in_safe_zone(destination):
+				return false
+			if radius>0.0 and record.get("center","target")=="self":
+				center = destination
+			begin_combat_motion(destination,0.25,0.35,{"center":center,"radius":hit_radius,"power":power,"id":id,"single":radius<=0.0})
+			return true
+		elif movement=="retreat":
+			destination = player.position-forward*float(record.get("retreat_distance",4.0))
+			begin_combat_motion(destination,0.32,0.95,{"center":center,"radius":hit_radius,"power":power,"id":id,"single":radius<=0.0})
+			return true
 	if not is_live_mob(combat_target):
 		combat_target = nearest_combat_target(reach)
 	if not is_live_mob(combat_target) or player.position.distance_to(combat_target.position)>reach:
@@ -2227,28 +2256,37 @@ func perform_combat_attack(reach: float, radius: float, power: float, id: int) -
 		return false
 	var direction := combat_target.position-player.position
 	direction.y = 0.0
-	var forward := direction.normalized()
-	if forward.length_squared()<0.01:
-		forward = Vector3(sin(player.rotation.y),0,cos(player.rotation.y))
-	player.rotation.y = atan2(forward.x,forward.z)
-	if id>=0:
-		var record: Dictionary = SKILLS[id]
-		var movement := str(record.get("mobility",""))
-		if movement=="charge":
-			var travel := maxf(0.0,direction.length()-float(record.get("landing",1.6)))
-			var destination := player.position+forward*travel
-			if absf(destination.x)<=15.0 and absf(destination.z)<=15.0:
-				return false
-			if travel>0.01:
-				begin_combat_motion(destination,0.25,0.35,{"target":combat_target,"radius":radius,"power":power,"id":id})
-				return true
-		elif movement=="retreat":
-			var destination := player.position-forward*float(record.get("retreat_distance",4.0))
-			resolve_combat_hit(combat_target,radius,power,id)
-			begin_combat_motion(destination,0.32,0.95)
-			return true
+	if direction.length_squared()>0.01:
+		player.rotation.y = atan2(direction.x,direction.z)
 	resolve_combat_hit(combat_target,radius,power,id)
 	return true
+
+func resolve_area_hit(center: Vector3, radius: float, power: float, id: int, single: bool):
+	attack_pose = 0.30
+	var damage := skill_damage(power,int(SKILLS[id]["job"]))
+	if support_value("DEX")>0.0 and randf()<support_value("DEX")*0.005:
+		damage = roundi(float(damage)*(1.5+support_value("CRIT DMG")/100.0))
+	var hits := 0
+	var closest: Node3D
+	var closest_distance := radius+0.001
+	for mob in combat_mobs:
+		if not is_live_mob(mob) or in_safe_zone(mob.position):
+			continue
+		var d := horizontal_distance(mob.position,center)
+		if d>radius:
+			continue
+		if single:
+			if d<closest_distance:
+				closest = mob
+				closest_distance = d
+		else:
+			damage_mob(mob,damage)
+			hits += 1
+	if single and is_instance_valid(closest):
+		damage_mob(closest,damage)
+		hits = 1
+	combat_effect(center,radius,id)
+	combat_message(tr3("พลาดเป้าหมาย","Miss","未命中") if hits==0 else tr3("ความเสียหาย ","Damage ","伤害 ")+str(damage)+" × "+str(hits))
 
 func resolve_combat_hit(target: Node3D, radius: float, power: float, id: int):
 	if not is_live_mob(target):
