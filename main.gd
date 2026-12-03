@@ -1446,7 +1446,7 @@ func trade_changed():
 	trade_review_revision = -1
 
 func trade_add(index: int, other := false) -> bool:
-	if not trade_active or trade_review or player_dead:
+	if not trade_active or trade_review or player_dead or index<0 or index>=400:
 		return false
 	var source := trade_other_items if other else bag_items
 	var offer := trade_other_offer if other else trade_offer
@@ -1571,6 +1571,7 @@ func finish_trade(message: String, show_notice := true):
 	trade_review_revision = -1
 	trade_notice = message
 	bag_tab = 0
+	page = 0
 	if is_instance_valid(bag):
 		draw_bag()
 		if show_notice:
