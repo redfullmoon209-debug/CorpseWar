@@ -569,7 +569,7 @@ jobs:
                   return
               scene.player.position = Vector3(12,0,27)
               for slot in scene.bag_items.keys():
-                  if scene.bag_items[slot]==scene.REVIVE_SCROLL:
+                  if scene.item_name(scene.bag_items[slot])==scene.REVIVE_SCROLL:
                       scene.bag_items.erase(slot)
               scene.auto_revive_scroll = true
               scene.receive_player_damage(9999.0,"Zombie 1")
@@ -724,7 +724,7 @@ jobs:
               if not scene.trade_confirm(true) or scene.trade_active:
                   fail("Final bilateral confirmation failed")
                   return
-              if scene.gold!=115 or scene.trade_other_balance!=185 or scene.bag_items.values().count(scene.REVIVE_SCROLL)!=2 or scene.bag_items.values().has("Starter sword") or not scene.trade_other_items.values().has("Starter sword"):
+              if scene.gold!=115 or scene.trade_other_balance!=185 or scene.item_total(scene.bag_items,scene.REVIVE_SCROLL)!=2 or scene.bag_items.values().has("Starter sword") or not scene.trade_other_items.values().has("Starter sword"):
                   fail("Trade must transfer exactly the agreed items and gold")
                   return
               scene.open_trade()
@@ -752,6 +752,61 @@ jobs:
                   fail("Trade capacity must be exactly 20")
                   return
               scene.cancel_trade("Test end",false)
+              var stacks = {}
+              if not scene.add_item_count(stacks,scene.REVIVE_SCROLL,1200) or stacks.size()!=2 or scene.item_count(stacks[0])!=999 or scene.item_count(stacks[1])!=201:
+                  fail("Stack maximum and overflow split failed")
+                  return
+              if not scene.take_item_count(stacks,0,100) or not scene.add_item_count(stacks,scene.REVIVE_SCROLL,100) or scene.item_total(stacks,scene.REVIVE_SCROLL)!=1200:
+                  fail("Stack decrement and merge failed")
+                  return
+              scene.bag_items = {0:{"item":scene.REVIVE_SCROLL,"stackable":true,"count":800},1:{"item":scene.REVIVE_SCROLL,"stackable":true,"count":400},2:{"item":"Locked material","stackable":true,"count":5,"bound":true},3:"Starter sword"}
+              scene.trade_other_items = {0:{"item":scene.REVIVE_SCROLL,"stackable":true,"count":950}}
+              scene.open_trade()
+              scene.trade_choose_item(0)
+              var quantity_dialog_found = false
+              for child in scene.bag_content.get_children():
+                  if child is ConfirmationDialog:
+                      quantity_dialog_found = true
+                      child.hide()
+                      child.queue_free()
+              if not quantity_dialog_found or not scene.trade_offer.is_empty():
+                  fail("Stackable item must prompt for quantity before reservation")
+                  return
+              scene.trade_choose_item(3)
+              if not scene.trade_offer.has(3):
+                  fail("Equipment must enter offer without quantity popup")
+                  return
+              if scene.trade_add(2,false,1) or scene.trade_add(0,false,801):
+                  fail("Bound item or excess quantity accepted")
+                  return
+              if not scene.trade_add(0,false,600) or not scene.trade_add(1,false,400):
+                  fail("Partial stacks could not be offered")
+                  return
+              var grouped = scene.trade_groups(scene.trade_offer)
+              if grouped.size()!=3 or scene.trade_available(0)!=200 or scene.item_total(scene.bag_items,scene.REVIVE_SCROLL)!=1200:
+                  fail("Trade must merge identical stacks, split overflow and reserve without deduction")
+                  return
+              scene.trade_accept()
+              scene.trade_accept(true)
+              scene.trade_confirm()
+              if scene.item_total(scene.bag_items,scene.REVIVE_SCROLL)!=1200:
+                  fail("Single confirmation deducted reserved items")
+                  return
+              if not scene.trade_confirm(true) or scene.item_total(scene.bag_items,scene.REVIVE_SCROLL)!=200 or scene.item_total(scene.trade_other_items,scene.REVIVE_SCROLL)!=1950:
+                  fail("Partial stack exchange did not preserve quantities")
+                  return
+              scene.storage_items = {}
+              scene.selected = 0
+              scene.transfer_item(false)
+              if scene.item_total(scene.storage_items,scene.REVIVE_SCROLL)!=200:
+                  fail("Storage stack deposit failed")
+                  return
+              scene.storage_selected = 0
+              scene.transfer_item(true)
+              if scene.item_total(scene.bag_items,scene.REVIVE_SCROLL)!=200:
+                  fail("Storage stack withdrawal failed")
+                  return
+              print("PASS: 999 stack cap, quantity picker, equipment direct offer, bound rejection, merged partial trade, storage and conservation")
               print("PASS: Trade 50/25/25 columns, 50 bag slots per page, 20 slots per side and compact footer")
               print("PASS: Trade 50/25/25 inventory, reserved items, edit resets, withdrawal cancellation, bilateral review and atomic gold/item exchange, capacity check")
               quit(0)
