@@ -36,6 +36,7 @@ var inventory_drag_id := -1
 var inventory_mouse_drag := false
 var bag: Panel
 const TRADE_LIMIT := 20
+const STACK_MAX := 999
 const TRADE_BAG_PAGE_SIZE := 50
 const TRADE_BAG_LAST_PAGE := 7
 var trade_active := false
@@ -207,7 +208,7 @@ var bag_labels := {
 	"Mount":["สัตว์ขี่","Mount","坐骑"],
 	"Other buff":["บัฟอื่นๆ","Buff","其他增益"]
 }
-var bag_items := {0:"Starter sword",1:"Survivor shirt",2:REVIVE_SCROLL,3:REVIVE_SCROLL,4:REVIVE_SCROLL}
+var bag_items := {0:"Starter sword",1:"Survivor shirt",2:{"item":REVIVE_SCROLL,"count":3,"stackable":true}}
 var equipped := {}
 var equip_buttons := {}
 var stick: ColorRect
@@ -563,7 +564,7 @@ func gameplay():
 	reset_ui()
 	trade_active = false
 	trade_review = false
-	trade_other_items = {0:"Survivor shirt",1:REVIVE_SCROLL,2:"Starter sword"}
+	trade_other_items = {0:"Survivor shirt",1:{"item":REVIVE_SCROLL,"count":10,"stackable":true},2:"Starter sword"}
 	trade_other_balance = 100
 	if bag_tab==4:
 		bag_tab = 0
@@ -822,9 +823,114 @@ func draw_bag():
 
 const INVENTORY_SLOT := 64.0
 
-func inventory_slot(parent: Control, item: String, pos: Vector2, chosen: bool, action: Callable) -> Button:
-	var symbol := "" if item.is_empty() else (tr3("ใบชุบ","Revive","复活券") if item==REVIVE_SCROLL else (tr3("ดาบ","Sword","剑") if item.contains("sword") else tr3("เสื้อ","Shirt","上衣")))
+# Equipment retains individual slots; consumables/materials use count-bearing records.
+# Legacy string inventory entries remain readable.
+func item_name(entry: Variant) -> String:
+	if entry is Dictionary:
+		return str(entry.get("item",""))
+	return str(entry)
+
+func item_stackable(entry: Variant) -> bool:
+	if entry is Dictionary and entry.has("stackable"):
+		return bool(entry["stackable"])
+	var name := item_name(entry).to_lower()
+	return not name.is_empty() and not (name.contains("sword") or name.contains("shirt") or name.contains("armor") or name.contains("helmet") or name.contains("gloves") or name.contains("boots") or name.contains("pants") or name.contains("weapon") or name.contains("fashion") or name.contains("cloak") or name.contains("mask") or name.contains("ring") or name.contains("bow") or name.contains("gun") or name.contains("hammer") or name.contains("gauntlet"))
+
+func item_bound(entry: Variant) -> bool:
+	return entry is Dictionary and (bool(entry.get("bound",false)) or bool(entry.get("locked",false)) or bool(entry.get("character_bound",false)))
+
+func item_count(entry: Variant) -> int:
+	if item_name(entry).is_empty():
+		return 0
+	return clampi(int(entry.get("count",1)),1,STACK_MAX if item_stackable(entry) else 1) if entry is Dictionary else 1
+
+func item_with_count(entry: Variant, amount: int) -> Variant:
+	if not item_stackable(entry):
+		return entry.duplicate(true) if entry is Dictionary else entry
+	var record: Dictionary = entry.duplicate(true) if entry is Dictionary else {"item":item_name(entry),"stackable":true}
+	record["count"] = amount
+	return record
+
+func item_stack_key(entry: Variant) -> String:
+	var record: Dictionary = item_with_count(entry,1) if item_stackable(entry) else {}
+	return JSON.stringify(record,"",true)
+
+func same_stack(a: Variant, b: Variant) -> bool:
+	return item_stackable(a) and item_stackable(b) and item_stack_key(a)==item_stack_key(b)
+
+func item_total(items: Dictionary, name: String) -> int:
+	var total := 0
+	for entry in items.values():
+		if item_name(entry)==name:
+			total += item_count(entry)
+	return total
+
+func take_item_count(items: Dictionary, index: int, amount: int) -> bool:
+	if not items.has(index) or amount<=0 or item_count(items[index])<amount:
+		return false
+	var left := item_count(items[index])-amount
+	if left==0:
+		items.erase(index)
+	else:
+		items[index] = item_with_count(items[index],left)
+	return true
+
+# Preflight capacity, then merge and split; failure never changes target.
+func add_item_count(items: Dictionary, entry: Variant, amount: int) -> bool:
+	if item_name(entry).is_empty() or amount<=0:
+		return false
+	var limit := STACK_MAX if item_stackable(entry) else 1
+	var space := (400-items.size())*limit
+	for index in items:
+		if same_stack(items[index],entry):
+			space += limit-item_count(items[index])
+	if amount>space:
+		return false
+	var remaining := amount
+	for index in items.keys():
+		if same_stack(items[index],entry):
+			var add := mini(remaining,limit-item_count(items[index]))
+			if add>0:
+				items[index] = item_with_count(items[index],item_count(items[index])+add)
+				remaining -= add
+			if remaining==0:
+				return true
+	for index in range(400):
+		if not items.has(index):
+			var add := mini(remaining,limit)
+			items[index] = item_with_count(entry,add)
+			remaining -= add
+			if remaining==0:
+				return true
+	return false
+
+func item_symbol(item: String) -> String:
+	if item.is_empty():
+		return ""
+	if item==REVIVE_SCROLL:
+		return tr3("ใบชุบ","Revive","复活券")
+	if item.contains("sword"):
+		return tr3("ดาบ","Sword","剑")
+	if item.contains("shirt"):
+		return tr3("เสื้อ","Shirt","上衣")
+	return item
+
+func stack_badge(parent: Control, count: int, extent: Vector2):
+	if count<=0:
+		return
+	var number := Label.new()
+	number.text = str(count)
+	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	number.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	number.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	number.add_theme_font_size_override("font_size",12)
+	number.add_theme_color_override("font_color",Color("#292923"))
+	at(parent,number,Vector2(2,extent.y-20),Vector2(extent.x-5,18))
+
+func inventory_slot(parent: Control, item: String, pos: Vector2, chosen: bool, action: Callable, count := 0) -> Button:
+	var symbol := item_symbol(item)
 	var b := fixed_button(parent,symbol,pos,Vector2(INVENTORY_SLOT,INVENTORY_SLOT),action)
+	stack_badge(b,count,Vector2(INVENTORY_SLOT,INVENTORY_SLOT))
 	b.tooltip_text = item
 	b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if chosen else Color.WHITE))
 	return b
@@ -937,17 +1043,18 @@ func draw_inventory():
 			equip_slot(extra_keys[i],Vector2(112+i*86,494),eq)
 	for i in range(40):
 		var index := page*40+i
-		var item := str(bag_items.get(index,""))
+		var entry: Variant = bag_items.get(index,"")
+		var item := item_name(entry)
 		var pos := Vector2(490+(i%10)*68,90+floori(float(i)/10.0)*68)
 		inventory_slot(bag_content,item,pos,selected==index,func():
 			selected=index
 			selected_equip=""
 			draw_bag()
-		)
+		,item_count(entry) if item_stackable(entry) else 0)
 	fixed_button(bag_content,"‹",Vector2(490,374),Vector2(64,44),func(): page=maxi(0,page-1); selected=-1; draw_bag())
 	label_at(bag_content,str(page+1)+"/10   •   "+str(bag_items.size())+"/400",Vector2(570,374),Vector2(240,44))
 	fixed_button(bag_content,"›",Vector2(815,374),Vector2(64,44),func(): page=mini(9,page+1); selected=-1; draw_bag())
-	label_at(bag_content,str(bag_items.get(selected,eq.get(selected_equip,""))),Vector2(490,440),Vector2(672,40))
+	label_at(bag_content,item_name(bag_items.get(selected,eq.get(selected_equip,""))),Vector2(490,440),Vector2(672,40))
 	fixed_button(bag_content,tr3("สวมใส่","Equip","穿戴"),Vector2(490,512),Vector2(162,52),equip_selected)
 	fixed_button(bag_content,tr3("ถอดชุดที่เลือก","Unequip","卸下"),Vector2(660,512),Vector2(162,52),func(): unequip(selected_equip))
 	fixed_button(bag_content,tr3("จัดเรียง","Sort","整理"),Vector2(830,512),Vector2(162,52),sort_bag)
@@ -1745,8 +1852,10 @@ func draw_storage():
 		var p := storage_page if side==0 else page
 		for i in range(40):
 			var index := p*40+i
-			var item := str(items.get(index,""))
-			var b := button(grid,"" if item.is_empty() else (tr3("ดาบ","Sword","剑") if item.contains("sword") else tr3("เสื้อ","Shirt","上衣")),func(): select_storage(side,index))
+			var entry: Variant = items.get(index,"")
+			var item := item_name(entry)
+			var b := button(grid,item_symbol(item),func(): select_storage(side,index))
+			stack_badge(b,item_count(entry) if item_stackable(entry) else 0,Vector2(INVENTORY_SLOT,INVENTORY_SLOT))
 			b.custom_minimum_size = Vector2(INVENTORY_SLOT,INVENTORY_SLOT)
 			b.tooltip_text = item
 			var chosen := storage_selected==index if side==0 else selected==index
@@ -1783,11 +1892,9 @@ func transfer_item(withdraw: bool):
 	var index := storage_selected if withdraw else selected
 	if not source.has(index):
 		return
-	for i in range(400):
-		if not target.has(i):
-			target[i] = source[index]
-			source.erase(index)
-			break
+	var entry: Variant = source[index]
+	if add_item_count(target,entry,item_count(entry)):
+		source.erase(index)
 	selected = -1
 	storage_selected = -1
 	draw_bag()
@@ -1838,9 +1945,9 @@ func toggle_bag():
 	pinch = 0.0
 
 func equip_selected():
-	if player_dead or fashion or not bag_items.has(selected) or bag_items[selected]==REVIVE_SCROLL:
+	if player_dead or fashion or not bag_items.has(selected) or item_stackable(bag_items[selected]) or item_bound(bag_items[selected]):
 		return
-	var item := str(bag_items[selected])
+	var item := item_name(bag_items[selected])
 	var key := "Right weapon" if item.contains("sword") else "Shirt"
 	if equipped.has(key):
 		return
@@ -1863,8 +1970,8 @@ func unequip(key: String):
 func sort_bag():
 	var items := bag_items.values()
 	bag_items.clear()
-	for i in range(items.size()):
-		bag_items[i] = items[i]
+	for entry in items:
+		add_item_count(bag_items,entry,item_count(entry))
 	selected = -1
 	draw_bag()
 
@@ -2672,11 +2779,7 @@ func set_auto_revive_scroll(enabled: bool):
 		use_revive_scroll()
 
 func revive_scroll_count() -> int:
-	var count := 0
-	for item in bag_items.values():
-		if item==REVIVE_SCROLL:
-			count += 1
-	return count
+	return item_total(bag_items,REVIVE_SCROLL)
 
 # Development only: public release exports never enable GM commands.
 func gm_test_enabled() -> bool:
@@ -2836,16 +2939,9 @@ func buy_death_scrolls():
 		return
 	var amount := clampi(int(death_shop_quantity.value),1,10)
 	var cost := amount*TEST_SCROLL_PRICE
-	if test_cash<cost or bag_items.size()+amount>400:
+	if test_cash<cost or not add_item_count(bag_items,REVIVE_SCROLL,amount):
 		death_shop_notice.text = tr3("เงินไม่พอหรือกระเป๋าเต็ม","Not enough cash or bag is full","余额不足或背包已满")
 		return
-	var remaining := amount
-	for i in range(400):
-		if not bag_items.has(i):
-			bag_items[i] = REVIVE_SCROLL
-			remaining -= 1
-			if remaining==0:
-				break
 	test_cash -= cost
 	death_shop_balance.text = "Test Cash: "+str(test_cash)
 	death_shop_notice.text = tr3("ซื้อสำเร็จ กดใช้ใบชุบได้เลย","Purchased. Use a revive scroll now.","购买成功，可使用复活券")
@@ -3022,8 +3118,8 @@ func use_revive_scroll():
 	if not player_dead:
 		return
 	for index in bag_items.keys():
-		if bag_items[index]==REVIVE_SCROLL:
-			bag_items.erase(index)
+		if item_name(bag_items[index])==REVIVE_SCROLL:
+			take_item_count(bag_items,int(index),1)
 			recover_player(player.position)
 			combat_message(tr3("ฟื้นด้วยใบชุบ","Revived with scroll","使用复活券复活"))
 			return
