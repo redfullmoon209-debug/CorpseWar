@@ -37,6 +37,7 @@ var inventory_mouse_drag := false
 var bag: Panel
 const TRADE_LIMIT := 12
 var trade_active := false
+var trade_partner_name := "Test ally"
 var trade_review := false
 var trade_offer: Dictionary = {}
 var trade_other_offer: Dictionary = {}
@@ -1404,10 +1405,11 @@ func play_skill_demo():
 	)
 
 # Offline test counterpart. Offers reserve bag slots; no assets move until both confirm.
-func open_trade():
+func open_trade(partner_name: String = "Test ally"):
 	if player_dead or not active or trade_active:
 		return
 	cancel_revive()
+	trade_partner_name = partner_name
 	trade_active = true
 	trade_review = false
 	trade_offer.clear()
@@ -1596,7 +1598,7 @@ func update_trade_status():
 		return
 	var own := tr3("พร้อม","Ready","已准备") if trade_ready[0] else tr3("ยังไม่พร้อม","Not ready","未准备")
 	var other := tr3("พร้อม","Ready","已准备") if trade_ready[1] else tr3("ยังไม่พร้อม","Not ready","未准备")
-	trade_status_label.text = tr3("เรา: ","You: ","自己：")+own+"  |  "+tr3("อีกฝ่าย: ","Other: ","对方：")+other+"  "+trade_notice
+	trade_status_label.text = character_name+": "+own+"  |  "+trade_partner_name+": "+other+"  "+trade_notice
 
 func draw_trade():
 	trade_heading(bag_content,tr3("แลกเปลี่ยน • คู่ทดสอบออฟไลน์","Trade • Offline test partner","交易 • 离线测试伙伴"),Vector2(12,8),Vector2(850,42),22)
@@ -1604,6 +1606,9 @@ func draw_trade():
 		fixed_button(bag_content,["TH","EN","CN"][i],Vector2(895+i*65,14),Vector2(58,40),func(): change_lang(i))
 	var close := fixed_button(bag_content,"X",Vector2(1102,14),Vector2(70,40),func(): cancel_trade(tr3("ยกเลิกการแลกเปลี่ยน","Trade cancelled","交易取消")))
 	close.add_theme_stylebox_override("normal",flat(Color("#b94141")))
+	close.add_theme_color_override("font_color",Color.WHITE)
+	close.name = "TradeClose"
+	close.tooltip_text = tr3("ยกเลิกการแลกเปลี่ยน","Cancel trade","取消交易")
 	for i in range(3):
 		var x := 0.0 if i==0 else 596.0+float(i-1)*298.0
 		var w := 596.0 if i==0 else 298.0
@@ -1611,9 +1616,14 @@ func draw_trade():
 		panel.add_theme_stylebox_override("panel",flat(Color(0.99,0.97,0.91,0.70)))
 		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		at(bag_content,panel,Vector2(x,64),Vector2(w,520))
-	trade_heading(bag_content,tr3("กระเป๋าของฉัน","My bag","我的背包"),Vector2(12,69),Vector2(572,32))
-	trade_heading(bag_content,tr3("ของที่ฉันให้","My offer","我的报价"),Vector2(600,69),Vector2(290,32))
-	trade_heading(bag_content,tr3("ของอีกฝ่าย","Other offer","对方报价"),Vector2(898,69),Vector2(290,32))
+	var bag_heading := trade_heading(bag_content,tr3("กระเป๋าของฉัน","My bag","我的背包"),Vector2(12,69),Vector2(572,32))
+	bag_heading.name = "TradeBagName"
+	var own_heading := trade_heading(bag_content,character_name,Vector2(600,69),Vector2(290,32))
+	own_heading.name = "TradeOwnName"
+	own_heading.tooltip_text = character_name
+	var other_heading := trade_heading(bag_content,trade_partner_name,Vector2(898,69),Vector2(290,32))
+	other_heading.name = "TradePartnerName"
+	other_heading.tooltip_text = trade_partner_name
 	for i in range(40):
 		var index := page*40+i
 		trade_slot(str(bag_items.get(index,"")),Vector2(26+(i%8)*68,110+floori(float(i)/8.0)*68),func(): trade_add(index),trade_offer.has(index))
@@ -1643,7 +1653,6 @@ func draw_trade():
 		accept.disabled = trade_review
 	fixed_button(bag_content,tr3("ทดสอบ: เพิ่มของอีกฝ่าย","Test: add other item","测试：对方添加"),Vector2(904,465),Vector2(272,42),trade_test_add).disabled = trade_review
 	fixed_button(bag_content,tr3("ทดสอบ: ถอนของอีกฝ่าย","Test: remove other item","测试：对方移除"),Vector2(904,512),Vector2(272,42),trade_test_remove).disabled = trade_other_offer.is_empty() or trade_review
-	fixed_button(bag_content,tr3("ยกเลิก","Cancel","取消"),Vector2(606,512),Vector2(272,42),func(): cancel_trade(tr3("ยกเลิกการแลกเปลี่ยน","Trade cancelled","交易取消")))
 	trade_status_label = skill_label(bag_content,"",Vector2(18,596),Vector2(1156,44),16)
 	update_trade_status()
 	if trade_review:
@@ -1657,7 +1666,7 @@ func draw_trade_review():
 	for side in range(2):
 		var offer := trade_offer if side==0 else trade_other_offer
 		var x := 16.0+float(side)*344.0
-		trade_heading(trade_review_panel,tr3("สิ่งที่ส่ง","You send","你发送") if side==0 else tr3("สิ่งที่จะได้รับ","You receive","你接收"),Vector2(x,55),Vector2(328,32))
+		trade_heading(trade_review_panel,(character_name+" · "+tr3("ส่ง","Send","发送")) if side==0 else (trade_partner_name+" · "+tr3("ได้รับ","Receive","接收")),Vector2(x,55),Vector2(328,32))
 		var scroll := ScrollContainer.new()
 		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 		at(trade_review_panel,scroll,Vector2(x,92),Vector2(328,220))
