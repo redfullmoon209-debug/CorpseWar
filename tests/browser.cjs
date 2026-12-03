@@ -18,8 +18,9 @@ const fs=require('node:fs');
    throw e;
   }
  }
- await desktop.goto('http://127.0.0.1:8080/');
+ await desktop.goto(process.env.CORPSE_TEST_URL || 'http://127.0.0.1:8080/');
  await desktop.locator('canvas').waitFor({timeout:60000});
+ console.log('TEST URL',desktop.url());
  await desktop.waitForTimeout(8000);
  await desktop.waitForFunction(()=>window.corpseWar?.screen==='selection',null,{timeout:60000});
  assert.equal(await desktop.evaluate(()=>window.corpseWar.hud),false);
@@ -53,7 +54,7 @@ const fs=require('node:fs');
  }
  await desktop.close();
  const mobile=await browser.newPage({viewport:{width:1280,height:720},hasTouch:true,isMobile:true,deviceScaleFactor:1});
- await mobile.goto('http://127.0.0.1:8080/');
+ await mobile.goto(process.env.CORPSE_TEST_URL || 'http://127.0.0.1:8080/');
  await mobile.locator('canvas').waitFor({timeout:60000});
  await mobile.waitForTimeout(8000);
  await mobile.waitForFunction(()=>window.corpseWar?.screen==='selection',null,{timeout:60000});
