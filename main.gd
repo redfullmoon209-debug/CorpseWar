@@ -104,6 +104,12 @@ var player_buffs: Dictionary = {}
 var support_cooldowns: Dictionary = {}
 var support_queue: Array[int] = []
 var support_cast_timer := 0.0
+const REVIVE_CAST_SECONDS := 5.0
+var revive_remaining := 0.0
+var revive_target: Node3D
+var revive_item: Dictionary = {}
+var revive_bar: ProgressBar
+var revive_label: Label
 var combat_health := 100.0
 var combat_health_label: Label
 var support_status: Label
@@ -639,6 +645,9 @@ func gameplay():
 	support_queue.clear()
 	support_allies.clear()
 	support_cast_timer = 0.0
+	revive_remaining = 0.0
+	revive_target = null
+	revive_item.clear()
 	combat_health = 100.0
 	world = Node3D.new()
 	add_child(world)
@@ -1269,7 +1278,7 @@ func draw_skills():
 		up.disabled = not can_upgrade_skill(id)
 		if group==0:
 			var play := fixed_button(bag_content,tr3("เล่นตัวอย่าง","Play preview","播放预览"),Vector2(247,500),Vector2(210,52),play_skill_demo)
-		skill_label(bag_content,("PP: "+str(skill_pp)+" | "+((tr3("20 วินาที","20 sec","20秒") if item.get("special",false) else tr3("10 นาที","10 min","10分钟")) if item.get("support_key","")!="REVIVE" else tr3("ชุบทันที","Instant revive","立即复活"))) if item.has("support_key") else tr3("ค่าทดสอบ CorpseWar","CorpseWar prototype values","CorpseWar 测试数值"),Vector2(34,554),Vector2(423,24),13)
+		skill_label(bag_content,("PP: "+str(skill_pp)+" | "+((tr3("20 วินาที","20 sec","20秒") if item.get("special",false) else tr3("10 นาที","10 min","10分钟")) if item.get("support_key","")!="REVIVE" else tr3("ร่ายชุบ 5 วินาที","Revive cast 5 sec","复活施法5秒"))) if item.has("support_key") else tr3("ค่าทดสอบ CorpseWar","CorpseWar prototype values","CorpseWar 测试数值"),Vector2(34,554),Vector2(423,24),13)
 	for job in range(5):
 		var job_button := fixed_button(bag_content,str(SKILL_JOBS[job][bag_lang]),Vector2(490+job*138,78),Vector2(130,40),func(): set_skill_job(job))
 		job_button.add_theme_font_size_override("font_size",17)
@@ -1478,6 +1487,8 @@ func transfer_gold(amount: int, withdraw: bool):
 
 func toggle_bag():
 	bag.visible = not bag.visible
+	if bag.visible:
+		cancel_revive()
 	if bag.visible and is_instance_valid(support_panel):
 		support_panel.hide()
 	inventory_drag_id = -1
@@ -1556,6 +1567,18 @@ func create_combat_hud():
 	combat_status = label_at(combat_hud,"",Vector2(350,610),Vector2(580,44))
 	combat_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	create_support_hud()
+	revive_label = label_at(combat_hud,"",Vector2(440,458),Vector2(400,30))
+	revive_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	revive_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	revive_bar = ProgressBar.new()
+	revive_bar.max_value = REVIVE_CAST_SECONDS
+	revive_bar.show_percentage = false
+	revive_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	revive_bar.add_theme_stylebox_override("background",flat(Color(0.08,0.15,0.12,0.95)))
+	revive_bar.add_theme_stylebox_override("fill",flat(Color("#57bc80")))
+	at(combat_hud,revive_bar,Vector2(440,490),Vector2(400,18))
+	revive_label.hide()
+	revive_bar.hide()
 	refresh_combat_slots()
 	combat_tick(0.0)
 
@@ -1714,7 +1737,7 @@ func support_description(item: Dictionary) -> String:
 	if item.get("special",false):
 		return ("DEF -" if key=="BOSS BREAK" else "DMG +")+str(amount)+"% / 20s | Lv."+str(item["required_level"])
 	if key=="REVIVE":
-		return tr3("ชุบเพื่อน ฟื้น HP/MP ","Revive ally, restore HP/MP ","复活队友，恢复生命法力 ")+str(amount)+"%"
+		return tr3("ร่าย 5 วิ • ฟื้น HP/MP ","Cast 5s • Restore HP/MP ","施法5秒 • 恢复生命法力 ")+str(amount)+"%"
 	if key=="REGEN":
 		return tr3("ฟื้นฟูต่อวินาที ","Restore per second ","每秒恢复 ")+str(amount)+" HP / "+str(item.get("mp_regen",3.0))+" MP"
 	var unit := "%" if key in ["HP","MP","DEF","DMG","CRIT DMG","SPEED"] else ""
@@ -1803,7 +1826,7 @@ func toggle_support_panel():
 	refresh_special_hud()
 
 func cast_all_support():
-	if not active or bag.visible or not support_queue.is_empty():
+	if not active or bag.visible or not support_queue.is_empty() or revive_remaining>0.0:
 		return
 	for i in range(SUPPORT_COUNT):
 		support_queue.append(SUPPORT_FIRST+i)
@@ -1846,7 +1869,7 @@ func apply_boss_break(mob: Node3D, item: Dictionary) -> bool:
 	return true
 
 func cast_support_skill(id: int) -> bool:
-	if not active or bag.visible or id<SUPPORT_FIRST or id>=SUPPORT_FIRST+SUPPORT_TOTAL or motion_duration>0.0:
+	if not active or bag.visible or revive_remaining>0.0 or id<SUPPORT_FIRST or id>=SUPPORT_FIRST+SUPPORT_TOTAL or motion_duration>0.0:
 		return false
 	var item := support_scaled_item(id)
 	if item.get("special",false) and (not special_level_available(id) or int(item["branch"])!=support_weapon_path):
@@ -1877,10 +1900,13 @@ func cast_support_skill(id: int) -> bool:
 			combat_message(tr3("ไม่มีเพื่อนที่ล้มในระยะ","No fallen ally in range","范围内无倒地队友"))
 			return false
 		var ally := fallen[0]
-		ally.set_meta("hp",max_health(ally)*float(item["amount"])/100.0)
-		ally.set_meta("mp",max_mana(ally)*float(item["amount"])/100.0)
-		update_support_ally(ally)
-		affected = 1
+		revive_target = ally
+		revive_item = item.duplicate(true)
+		revive_remaining = REVIVE_CAST_SECONDS
+		var direction := ally.position-player.position
+		player.rotation.y = atan2(direction.x,direction.z)
+		update_revive_bar()
+		return true
 	else:
 		apply_support_buff(player,item)
 		affected = 1
@@ -1893,6 +1919,51 @@ func cast_support_skill(id: int) -> bool:
 	support_effect(player.position)
 	combat_message(skill_name(id)+"  •  "+str(affected)+tr3(" คน"," allies"," 人"))
 	return true
+
+func update_revive_bar():
+	if not is_instance_valid(revive_bar) or not is_instance_valid(revive_label):
+		return
+	revive_bar.visible = revive_remaining>0.0
+	revive_label.visible = revive_remaining>0.0
+	revive_bar.value = REVIVE_CAST_SECONDS-revive_remaining
+	if revive_remaining>0.0:
+		revive_label.text = tr3("กำลังร่ายชุบชีวิต","Casting revive","正在施放复活")+"  "+str(snappedf(revive_remaining,0.1))+"s"
+
+func cancel_revive():
+	if revive_remaining<=0.0:
+		return
+	revive_remaining = 0.0
+	revive_target = null
+	revive_item.clear()
+	support_queue.clear()
+	update_revive_bar()
+	combat_message(tr3("ยกเลิกการร่ายชุบ","Revive cast interrupted","复活施法中断"))
+
+func advance_revive(delta: float):
+	if revive_remaining<=0.0:
+		return
+	if not active or bag.visible or motion_duration>0.0 or not is_instance_valid(revive_target) or float(revive_target.get_meta("hp",0.0))>0.0 or player.position.distance_to(revive_target.position)>float(revive_item["range"]) or combat_health<=0.0:
+		cancel_revive()
+		return
+	revive_remaining = maxf(0.0,revive_remaining-delta)
+	if revive_remaining>0.0:
+		update_revive_bar()
+		return
+	var ally := revive_target
+	var item := revive_item.duplicate(true)
+	revive_target = null
+	revive_item.clear()
+	update_revive_bar()
+	if combat_energy<float(item["cost"]):
+		combat_message(tr3("MP ไม่พอ","Not enough MP","法力不足"))
+		return
+	combat_energy -= float(item["cost"])
+	support_cooldowns[int(item["id"])] = float(item["cooldown"])
+	ally.set_meta("hp",max_health(ally)*float(item["amount"])/100.0)
+	ally.set_meta("mp",max_mana(ally)*float(item["amount"])/100.0)
+	update_support_ally(ally)
+	support_effect(ally.position)
+	combat_message(tr3("ชุบชีวิตสำเร็จ","Revive successful","复活成功"))
 
 func support_effect(pos: Vector3):
 	var fx := MeshInstance3D.new()
@@ -1927,6 +1998,7 @@ func age_support_buffs(buffs: Dictionary, delta: float):
 			buffs.erase(key)
 
 func support_tick(delta: float):
+	advance_revive(delta)
 	for mob in combat_mobs:
 		if is_instance_valid(mob):
 			var effect: Dictionary = mob.get_meta("armor_break",{})
@@ -1952,7 +2024,7 @@ func support_tick(delta: float):
 		ally.set_meta("hp",minf(max_health(ally),hp))
 		ally.set_meta("mp",minf(max_mana(ally),float(ally.get_meta("mp"))))
 		update_support_ally(ally)
-	if not support_queue.is_empty() and is_instance_valid(bag) and not bag.visible and motion_duration<=0.0:
+	if not support_queue.is_empty() and is_instance_valid(bag) and not bag.visible and motion_duration<=0.0 and revive_remaining<=0.0:
 		support_cast_timer -= delta
 		if support_cast_timer<=0.0:
 			var id: int = support_queue.pop_front()
@@ -1963,15 +2035,15 @@ func support_tick(delta: float):
 	if is_instance_valid(support_status):
 		support_status.text = tr3("บัฟที่ทำงาน: ","Active buffs: ","生效增益：")+str(player_buffs.size())
 	if is_instance_valid(support_all):
-		support_all.disabled = not support_queue.is_empty()
+		support_all.disabled = not support_queue.is_empty() or revive_remaining>0.0
 		if is_instance_valid(support_special_button):
 			var special_id := SUPPORT_SPECIAL_FIRST+support_weapon_path
-			support_special_button.disabled = not special_level_available(special_id) or float(support_cooldowns.get(special_id,0.0))>0.0 or motion_duration>0.0 or not support_queue.is_empty()
+			support_special_button.disabled = not special_level_available(special_id) or float(support_cooldowns.get(special_id,0.0))>0.0 or motion_duration>0.0 or not support_queue.is_empty() or revive_remaining>0.0
 		for i in range(support_buttons.size()):
 			var id := SUPPORT_FIRST+i
 			var cd := float(support_cooldowns.get(id,0.0))
 			var key := str(SKILLS[id]["support_key"])
-			support_buttons[i].disabled = cd>0.0 or motion_duration>0.0 or not support_queue.is_empty()
+			support_buttons[i].disabled = cd>0.0 or motion_duration>0.0 or not support_queue.is_empty() or revive_remaining>0.0
 			var remaining := float(player_buffs.get(key,{}).get("remaining",0.0))
 			support_labels[i].text = ("%02d:%02d" % [ceili(remaining)/60,ceili(remaining)%60]) if remaining>0.0 else (str(ceili(cd))+"s" if cd>0.0 else key)
 
@@ -2041,6 +2113,7 @@ func advance_combat_motion(delta: float):
 func start_dash(direction: Vector2):
 	if not active or bag.visible or dash_cooldown>0.0 or motion_duration>0.0:
 		return
+	cancel_revive()
 	var forward := Vector3(sin(player.rotation.y),0,cos(player.rotation.y))
 	if is_live_mob(combat_target):
 		forward = (combat_target.position-player.position).normalized()
@@ -2053,14 +2126,14 @@ func start_dash(direction: Vector2):
 	combat_message(tr3("หลบหลีก","Dodge","闪避"))
 
 func basic_attack():
-	if not active or bag.visible or basic_cooldown>0.0 or motion_duration>0.0:
+	if not active or bag.visible or basic_cooldown>0.0 or motion_duration>0.0 or revive_remaining>0.0:
 		return
 	var attack_range := float(SOURCE_BASIC_ATTACK["range"])
 	if perform_combat_attack(attack_range,0.0,float(SOURCE_BASIC_ATTACK["power"]),-1):
 		basic_cooldown = float(SOURCE_BASIC_ATTACK["cooldown"])/(1.0+support_value("AGI")/100.0)
 
 func cast_skill_slot(index: int):
-	if not active or bag.visible or motion_duration>0.0 or index<0 or index>=skill_slots.size():
+	if not active or bag.visible or revive_remaining>0.0 or motion_duration>0.0 or index<0 or index>=skill_slots.size():
 		return
 	var id: int = skill_slots[index]
 	if id<0 or float(combat_cooldowns.get(id,0.0))>0.0:
@@ -2197,9 +2270,9 @@ func combat_tick(delta: float):
 	for i in range(combat_buttons.size()):
 		var id: int = skill_slots[i]
 		var cd := float(combat_cooldowns.get(id,0.0))
-		combat_buttons[i].disabled = id<0 or cd>0.0 or motion_duration>0.0
+		combat_buttons[i].disabled = id<0 or cd>0.0 or motion_duration>0.0 or revive_remaining>0.0
 		combat_slot_labels[i].text = str(snappedf(cd,0.1))+"s" if cd>0.0 else str(i+1)
-	basic_button.disabled = basic_cooldown>0.0 or motion_duration>0.0
+	basic_button.disabled = basic_cooldown>0.0 or motion_duration>0.0 or revive_remaining>0.0
 	for button in dash_buttons:
 		button.disabled = dash_cooldown>0.0 or motion_duration>0.0
 	status_time = maxf(0.0,status_time-delta)
@@ -2265,11 +2338,13 @@ func _input(event):
 func _process(delta):
 	if not active:
 		return
-	combat_tick(delta)
 	var axis := Vector2.ZERO if bag.visible else move_axis
 	if not bag.visible:
 		axis += Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
 	axis = axis.limit_length()
+	if axis.length()>0.05:
+		cancel_revive()
+	combat_tick(delta)
 	var direction := Vector3(axis.x,0,axis.y).rotated(Vector3.UP,yaw)
 	if motion_duration>0.0:
 		advance_combat_motion(delta)
@@ -2285,7 +2360,10 @@ func _process(delta):
 	else:
 		for part in legs+arms:
 			part.rotation.x = lerpf(part.rotation.x,0,0.2)
-	if attack_pose>0.0:
+	if revive_remaining>0.0:
+		for arm in arms:
+			arm.rotation.x = -1.15+sin(revive_remaining*7.0)*0.12
+	elif attack_pose>0.0:
 		attack_pose=maxf(0.0,attack_pose-delta)
 		if arms.size()>0:
 			arms[0].rotation.x = -sin(attack_pose/0.30*PI)*1.65
