@@ -588,9 +588,7 @@ func draw_bag():
 	elif bag_tab == 1:
 		draw_storage()
 	elif bag_tab == 2:
-		label_at(bag_content,character_name+"  |  Lv.1",Vector2(35,100),Vector2(900,45))
-		label_at(bag_content,"HP 100/100     MP 100/100",Vector2(35,160),Vector2(900,45))
-		label_at(bag_content,tr3("ข้อมูลพื้นฐานตัวละคร","Basic character information","角色基本资料"),Vector2(35,220),Vector2(900,45))
+		draw_character_info()
 	else:
 		label_at(bag_content,tr3("ยังไม่มีสกิลที่ปลดล็อก","No skills unlocked","尚未解锁技能"),Vector2(35,110),Vector2(900,45))
 	label_at(bag_content,tr3("เงิน: ","Gold: ","金币: ")+str(gold)+"     Cash: 0     Bonus Cash: 0",Vector2(22,600),Vector2(850,38))
@@ -620,15 +618,13 @@ func equip_slot(key: String, pos: Vector2, items: Dictionary):
 	b.tooltip_text = caption if item.is_empty() else caption+" : "+item
 	equip_buttons[key] = b
 
-func inventory_preview():
+func inventory_preview(pos := Vector2(112,126), extent := Vector2(250,326)):
 	var container := SubViewportContainer.new()
 	container.stretch = true
 	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	at(bag_content,container,Vector2(112,126),Vector2(250,326))
-	container.mouse_filter = Control.MOUSE_FILTER_STOP
-	container.gui_input.connect(rotate_inventory_model)
+	at(bag_content,container,pos,extent)
 	var viewport := SubViewport.new()
-	viewport.size = Vector2i(250,326)
+	viewport.size = Vector2i(extent)
 	viewport.own_world_3d = true
 	viewport.transparent_bg = true
 	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
@@ -663,6 +659,11 @@ func inventory_preview():
 	cam.size = 2.85
 	cam.look_at(Vector3(0,1.07*stature,0))
 	cam.current = true
+	var drag_surface := Control.new()
+	drag_surface.mouse_filter = Control.MOUSE_FILTER_STOP
+	drag_surface.mouse_default_cursor_shape = Control.CURSOR_DRAG
+	at(bag_content,drag_surface,pos,extent)
+	drag_surface.gui_input.connect(rotate_inventory_model)
 
 func rotate_inventory_model(event: InputEvent):
 	if event is InputEventScreenTouch:
@@ -722,6 +723,84 @@ func draw_inventory():
 	fixed_button(bag_content,tr3("ถอดชุดที่เลือก","Unequip","卸下"),Vector2(660,512),Vector2(162,52),func(): unequip(selected_equip))
 	fixed_button(bag_content,tr3("จัดเรียง","Sort","整理"),Vector2(830,512),Vector2(162,52),sort_bag)
 	fixed_button(bag_content,tr3("ปิด","Close","关闭"),Vector2(1000,512),Vector2(162,52),toggle_bag)
+
+func character_stat_values() -> Dictionary:
+	# Prototype values only. No random dodge or combat system is implemented yet.
+	var weapon_atk := 10 if equipped.get("Right weapon","") == "Starter sword" else 0
+	var armor_def := 5 if equipped.get("Shirt","") == "Survivor shirt" else 0
+	return {"HP":"100 / 100","MP":"100 / 100","ATK":str(5+weapon_atk),"DMG":str(5+weapon_atk),"DEF":str(armor_def),"Chem DMG":"0","Chem DEF":"0","Crit Rate":"0%","Crit DMG":"150%","ATK Speed":"1.00 / s","Penetration":"0","Block":"0%","HP Regen":"0 / s","MP Regen":"0 / s","Walk Speed":"2.5 m/s","Run Speed":"7.0 m/s","Range":"—","Resistance":"0%"}
+
+func stat_card(title: String, rows: Array, pos: Vector2):
+	var panel := Panel.new()
+	panel.add_theme_stylebox_override("panel",flat(Color(1,1,1,0.88)))
+	at(bag_content,panel,pos,Vector2(357,238))
+	var header := ColorRect.new()
+	header.color = Color("#d8d0be")
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	at(panel,header,Vector2.ZERO,Vector2(357,38))
+	var heading := label_at(panel,title,Vector2(12,0),Vector2(333,38))
+	heading.add_theme_font_size_override("font_size",20)
+	for i in range(rows.size()):
+		var record: Array = rows[i]
+		var y := 40.0+i*31.0
+		if i%2==1:
+			var stripe := ColorRect.new()
+			stripe.color = Color(0.85,0.82,0.75,0.27)
+			stripe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			at(panel,stripe,Vector2(1,y),Vector2(355,31))
+		var name_label := label_at(panel,str(record[0]),Vector2(12,y),Vector2(221,31))
+		name_label.add_theme_font_size_override("font_size",15)
+		name_label.clip_text = true
+		name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		var value_label := label_at(panel,str(record[1]),Vector2(235,y),Vector2(110,31))
+		value_label.add_theme_font_size_override("font_size",17)
+		value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		value_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+
+func draw_character_info():
+	var stats := character_stat_values()
+	var frame := Panel.new()
+	frame.add_theme_stylebox_override("panel",flat(Color(1,1,1,0.32)))
+	at(bag_content,frame,Vector2(18,78),Vector2(408,490))
+	var heading := label_at(bag_content,character_name,Vector2(30,88),Vector2(384,44))
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading.add_theme_font_size_override("font_size",25)
+	heading.clip_text = true
+	var meta := label_at(bag_content,"Lv.1   |   "+(tr3("ชาย","Male","男性") if gender==0 else tr3("หญิง","Female","女性"))+"   |   "+tr3("ผู้เล่นทั่วไป","Survivor","幸存者"),Vector2(30,132),Vector2(384,32))
+	meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	meta.add_theme_font_size_override("font_size",17)
+	inventory_preview(Vector2(34,171),Vector2(376,340))
+	var hint := label_at(bag_content,tr3("ลากซ้าย-ขวาเพื่อหมุน 360°","Drag to rotate 360°","左右拖动旋转360°"),Vector2(30,520),Vector2(384,36))
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.add_theme_font_size_override("font_size",15)
+	stat_card(tr3("พลังชีวิตและมานา","Health & Mana","生命与法力"),[
+		["HP · "+tr3("พลังชีวิต","Health","生命"),stats["HP"]],
+		["MP · "+tr3("มานา","Mana","法力"),stats["MP"]],
+		[tr3("ฟื้นฟู HP","HP Regen","生命恢复"),stats["HP Regen"]],
+		[tr3("ฟื้นฟู MP","MP Regen","法力恢复"),stats["MP Regen"]]
+	],Vector2(438,78))
+	stat_card(tr3("พลังโจมตี","Offense","攻击属性"),[
+		["ATK · "+tr3("พลังโจมตี","Attack","攻击力"),stats["ATK"]],
+		["DMG · "+tr3("ความเสียหาย","Damage","伤害"),stats["DMG"]],
+		[tr3("ความเสียหายเคมี","Chem Damage","化学伤害"),stats["Chem DMG"]],
+		[tr3("โอกาสคริติคอล","Critical Rate","暴击率"),stats["Crit Rate"]],
+		[tr3("ความเสียหายคริติคอล","Critical Damage","暴击伤害"),stats["Crit DMG"]],
+		[tr3("ความเร็วโจมตี","Attack Speed","攻击速度"),stats["ATK Speed"]]
+	],Vector2(807,78))
+	stat_card(tr3("พลังป้องกัน","Defense","防御属性"),[
+		["DEF · "+tr3("ป้องกันกายภาพ","Physical Defense","物理防御"),stats["DEF"]],
+		[tr3("ป้องกันเคมี","Chem Defense","化学防御"),stats["Chem DEF"]],
+		[tr3("อัตราป้องกันการโจมตี","Block Rate","格挡率"),stats["Block"]],
+		[tr3("ความต้านทานสถานะ","Resistance","状态抗性"),stats["Resistance"]]
+	],Vector2(438,330))
+	stat_card(tr3("ความสามารถเพิ่มเติม","Utility","辅助属性"),[
+		[tr3("ความเร็วเดิน","Walk Speed","步行速度"),stats["Walk Speed"]],
+		[tr3("ความเร็ววิ่ง","Run Speed","奔跑速度"),stats["Run Speed"]],
+		[tr3("ระยะโจมตี","Attack Range","攻击距离"),stats["Range"]],
+		[tr3("เจาะเกราะ","Penetration","护甲穿透"),stats["Penetration"]]
+	],Vector2(807,330))
+	var note := label_at(bag_content,tr3("ค่าสถานะทดสอบ — ยังไม่ใช่ระบบต่อสู้จริง","Prototype stats — combat not yet implemented","测试属性 — 战斗系统尚未实现"),Vector2(438,574),Vector2(726,25))
+	note.add_theme_font_size_override("font_size",13)
 
 func draw_storage():
 	label_at(bag_content,tr3("คลังเก็บของ (ทดสอบ)","Storage (test)","仓库（测试）"),Vector2(22,72),Vector2(550,40))
