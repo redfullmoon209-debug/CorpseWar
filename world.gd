@@ -401,6 +401,7 @@ func front_scene(mode: String) -> void:
 	preview_model=null
 	preview_stage=null
 	scene_page=mode
+	camera.cull_mask=0
 	started=false
 	game_hud.hide()
 	var scene: PackedScene=preload("res://scenes/character_selection.tscn") if mode=="selection" else preload("res://scenes/character_creation.tscn")
@@ -428,7 +429,7 @@ func preview_box(p: Vector2,sz: Vector2) -> void:
 	var vp := SubViewport.new()
 	vp.size=Vector2i(sz)
 	vp.own_world_3d=true
-	vp.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+	vp.render_target_update_mode=SubViewport.UPDATE_ONCE
 	c.add_child(vp)
 	preview_stage=Node3D.new()
 	vp.add_child(preview_stage)
@@ -496,6 +497,14 @@ func refresh_preview(data: Dictionary) -> void:
 		preview_model.queue_free()
 	preview_model=character_model(preview_stage,data)
 	preview_model.rotation.y=preview_rotation
+	var vp := preview_stage.get_parent() as SubViewport
+	vp.render_target_update_mode=SubViewport.UPDATE_ONCE
+func rotate_preview(delta: float) -> void:
+	preview_rotation+=delta
+	if is_instance_valid(preview_model):
+		preview_model.rotation.y=preview_rotation
+		var vp := preview_stage.get_parent() as SubViewport
+		vp.render_target_update_mode=SubViewport.UPDATE_ONCE
 func show_selection() -> void:
 	front_scene("selection")
 	label_at(front_screen,tr3("เลือกตัวละคร","Character Selection","选择角色"),Vector2(36,111),Vector2(590,45),Color.WHITE).add_theme_font_size_override("font_size",26)
@@ -539,8 +548,8 @@ func render_creation() -> void:
 	front_scene("creation")
 	label_at(front_screen,tr3("สร้างตัวละคร","Character Creation","创建角色"),Vector2(36,111),Vector2(600,45),Color.WHITE).add_theme_font_size_override("font_size",26)
 	preview_box(Vector2(36,165),Vector2(650,444))
-	btn(front_screen,"<",Vector2(36,620),Vector2(60,48),func(): preview_rotation-=.45)
-	btn(front_screen,">",Vector2(626,620),Vector2(60,48),func(): preview_rotation+=.45)
+	btn(front_screen,"<",Vector2(36,620),Vector2(60,48),func(): rotate_preview(-.45))
+	btn(front_screen,">",Vector2(626,620),Vector2(60,48),func(): rotate_preview(.45))
 	var p := panel(front_screen,Vector2(710,120),Vector2(534,560),Color("#e8dec6"))
 	label_at(p,tr3("ชื่อตัวละคร","Character name","角色名称"),Vector2(20,10),Vector2(490,28))
 	name_input=LineEdit.new()
@@ -611,6 +620,7 @@ func enter_character(data: Dictionary) -> void:
 	attack_button.text=tr3("โจมตี","Attack","攻击")
 	bag_button.text=tr3("กระเป๋า","Bag","背包")
 	scene_page="gameplay"
+	camera.cull_mask=1048575
 	game_hud.show()
 	started=true
 	update_camera()
