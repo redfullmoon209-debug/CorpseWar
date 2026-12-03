@@ -834,20 +834,20 @@ jobs:
               if scene.locked_player==first_player:
                   fail("Repeated player lock must change player")
                   return
-              var living = scene.support_allies[0]
-              var fallen = scene.support_allies[1]
-              living.set_meta("hp",45.0)
-              fallen.set_meta("hp",0.0)
-              scene.update_support_ally(living)
-              scene.update_support_ally(fallen)
-              scene.select_world_target(living)
+              var target_living = scene.support_allies[0]
+              var target_fallen = scene.support_allies[1]
+              target_living.set_meta("hp",45.0)
+              target_fallen.set_meta("hp",0.0)
+              scene.update_support_ally(target_living)
+              scene.update_support_ally(target_fallen)
+              scene.select_world_target(target_living)
               scene.target_social_action(0)
               scene.target_social_action(1)
-              if not scene.target_friend_names.has(str(living.get_meta("title"))) or scene.target_party_names.size()!=1:
+              if not scene.target_friend_names.has(str(target_living.get_meta("title"))) or scene.target_party_names.size()!=1:
                   fail("Friend/party local actions did not work")
                   return
               scene.target_social_action(4)
-              if scene.follow_player!=living:
+              if scene.follow_player!=target_living:
                   fail("Follow target not set")
                   return
               scene.target_social_action(4)
@@ -855,12 +855,12 @@ jobs:
                   fail("Follow toggle not cancelled")
                   return
               scene.target_social_action(3)
-              if not scene.trade_active or scene.trade_partner_name!=str(living.get_meta("title")) or scene.trade_partner_unit!=living:
+              if not scene.trade_active or scene.trade_partner_name!=str(target_living.get_meta("title")) or scene.trade_partner_unit!=target_living:
                   fail("Target trade must use selected player's name and inventory")
                   return
               scene.cancel_trade("Test end",false)
               scene.bag.hide()
-              scene.select_world_target(fallen)
+              scene.select_world_target(target_fallen)
               scene.bag_items = {}
               scene.test_cash = 100
               scene.refresh_target_panel()
@@ -873,16 +873,16 @@ jobs:
                   return
               scene.target_shop.hide()
               scene.target_shop.queue_free()
-              if not scene.buy_target_scrolls(2) or scene.test_cash!=80 or scene.revive_scroll_count()!=2 or float(fallen.get_meta("hp"))!=0.0:
+              if not scene.buy_target_scrolls(2) or scene.test_cash!=80 or scene.revive_scroll_count()!=2 or float(target_fallen.get_meta("hp"))!=0.0:
                   fail("Purchase must add scrolls to bag without auto-revive")
                   return
               scene.revive_locked_player()
-              if scene.revive_scroll_count()!=1 or float(fallen.get_meta("hp"))<=0.0 or scene.target_revive_button.visible:
+              if scene.revive_scroll_count()!=1 or float(target_fallen.get_meta("hp"))<=0.0 or scene.target_revive_button.visible:
                   fail("Reviving selected player must consume one scroll and refresh target panel")
                   return
               scene.update_camera()
-              var screen_pos = scene.camera.unproject_position(living.global_position+Vector3(0,1.0,0))
-              if scene.pick_world_target(screen_pos)!=living:
+              var screen_pos = scene.camera.unproject_position(target_living.global_position+Vector3(0,1.0,0))
+              if scene.pick_world_target(screen_pos)!=target_living:
                   fail("Direct projected player selection failed")
                   return
               print("PASS: Separate nearest/random target locks, target HP and type, social actions, named trade, follow, direct picking, revive scroll purchase and consumption")
