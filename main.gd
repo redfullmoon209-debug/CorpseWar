@@ -121,6 +121,8 @@ var death_damage := 0
 var auto_revive_scroll := false
 var death_overlay: ColorRect
 var death_panel: Panel
+var gm_button: Button
+var gm_panel: Panel
 var death_chat_panel: Panel
 var death_chat_log: RichTextLabel
 var death_chat_input: LineEdit
@@ -806,6 +808,7 @@ func hud():
 	bag.theme = theme
 	draw_bag()
 	bag.hide()
+	create_gm_ui()
 	create_death_ui()
 
 func flat(color: Color) -> StyleBoxFlat:
@@ -1527,6 +1530,8 @@ func toggle_bag():
 	bag.visible = not bag.visible
 	if bag.visible:
 		cancel_revive()
+		if is_instance_valid(gm_panel):
+			gm_panel.hide()
 	if bag.visible and is_instance_valid(support_panel):
 		support_panel.hide()
 	inventory_drag_id = -1
@@ -2313,6 +2318,41 @@ func revive_scroll_count() -> int:
 			count += 1
 	return count
 
+# Development only: public release exports never enable GM commands.
+func gm_test_enabled() -> bool:
+	return OS.is_debug_build()
+
+func create_gm_ui():
+	gm_button = null
+	gm_panel = null
+	if not gm_test_enabled():
+		return
+	gm_button = fixed_button(ui,"GM · TEST",Vector2(1014,20),Vector2(136,42),toggle_gm_panel)
+	gm_button.focus_mode = Control.FOCUS_NONE
+	gm_button.add_theme_stylebox_override("normal",flat(Color("#875e36")))
+	gm_panel = Panel.new()
+	gm_panel.add_theme_stylebox_override("panel",flat(Color(0.12,0.16,0.18,0.96)))
+	at(ui,gm_panel,Vector2(942,70),Vector2(312,124))
+	var label := label_at(gm_panel,tr3("GM สำหรับทดสอบเท่านั้น","GM development only","GM 仅开发测试"),Vector2(12,7),Vector2(288,30))
+	label.add_theme_font_size_override("font_size",16)
+	var kill := fixed_button(gm_panel,tr3("สั่งตัวเองตาย","Test death (self)","测试自身死亡"),Vector2(12,48),Vector2(288,60),gm_test_death)
+	kill.add_theme_stylebox_override("normal",flat(Color("#a65042")))
+	kill.focus_mode = Control.FOCUS_NONE
+	gm_panel.hide()
+
+func toggle_gm_panel():
+	if not gm_test_enabled() or not active or player_dead or bag.visible or not is_instance_valid(gm_panel):
+		return
+	gm_panel.visible = not gm_panel.visible
+
+func gm_test_death() -> bool:
+	if not gm_test_enabled() or not active or player_dead:
+		return false
+	if is_instance_valid(gm_panel):
+		gm_panel.hide()
+	enter_player_death("GM TEST","gm",ceili(combat_health))
+	return true
+
 func create_death_ui():
 	death_overlay = ColorRect.new()
 	death_overlay.color = Color(0,0,0,0)
@@ -2499,6 +2539,8 @@ func update_death_ui():
 	var seconds := ceili(death_remaining)
 	death_countdown.text = "%02d:%02d" % [floori(float(seconds)/60.0),seconds%60]
 	var source_type := tr3("ผู้เล่น","Player","玩家") if death_source_type=="player" else tr3("มอนสเตอร์","Monster","怪物")
+	if death_source_type=="gm":
+		source_type = tr3("คำสั่งทดสอบ","Test command","测试指令")
 	death_cause.text = tr3("สาเหตุการตาย: ","Killed by: ","死亡原因：")+source_type+"  "+death_source+"\n"+tr3("ความเสียหายครั้งสุดท้าย: ","Final damage: ","最后伤害：")+str(death_damage)
 	var count := revive_scroll_count()
 	death_scroll_button.text = tr3("ใช้ใบชุบ","Use revive scroll","使用复活券")+" ("+str(count)+")"
@@ -2546,6 +2588,10 @@ func enter_player_death(attacker: String, source_type: String, damage: int):
 		bag.hide()
 	if is_instance_valid(support_panel):
 		support_panel.hide()
+	if is_instance_valid(gm_panel):
+		gm_panel.hide()
+	if is_instance_valid(gm_button):
+		gm_button.hide()
 	if is_instance_valid(combat_health_label):
 		combat_health_label.text = character_name+"  |  Lv.1  |  HP 0/"+str(roundi(max_health()))
 	update_death_ui()
@@ -2567,6 +2613,8 @@ func recover_player(destination: Vector3, fraction: float = 1.0):
 		return
 	player_dead = false
 	death_remaining = 0.0
+	if is_instance_valid(gm_button):
+		gm_button.show()
 	player.position = Vector3(destination.x,0.0,destination.z)
 	player.rotation.z = 0.0
 	for part in legs+arms:
@@ -2679,6 +2727,8 @@ func _input(event):
 		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
+			if (is_instance_valid(gm_button) and gm_button.visible and gm_button.get_global_rect().has_point(event.position)) or (is_instance_valid(gm_panel) and gm_panel.visible and gm_panel.get_global_rect().has_point(event.position)):
+				return
 			if (event.position.x>=950 and event.position.y>=350) or Rect2(876,535,76,76).has_point(event.position) or (is_instance_valid(support_panel) and support_panel.visible and support_panel.get_global_rect().has_point(event.position)):
 				return
 			touches[event.index] = event.position
