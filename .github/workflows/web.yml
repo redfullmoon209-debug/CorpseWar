@@ -886,6 +886,35 @@ jobs:
                   fail("Direct projected player selection failed")
                   return
               print("PASS: Separate nearest/random target locks, target HP and type, social actions, named trade, follow, direct picking, revive scroll purchase and consumption")
+              var map_rect = scene.target_minimap.get_global_rect()
+              var bag_rect = scene.hud_bag_button.get_global_rect()
+              if map_rect.position.distance_to(Vector2(1122,8))>0.05 or absf(map_rect.end.x-1272.0)>0.05 or bag_rect.end.x>map_rect.position.x or absf(bag_rect.position.y-map_rect.position.y)>0.05:
+                  fail("Minimap must be top right with bag aligned to its left")
+                  return
+              for lock_button in scene.target_lock_buttons:
+                  var lock_rect = lock_button.get_global_rect()
+                  if lock_rect.position.y<map_rect.end.y or lock_rect.position.x<map_rect.position.x or lock_rect.end.x>map_rect.end.x:
+                      fail("Target locks must remain directly below minimap")
+                      return
+              scene.map_zoom_index = 2
+              scene.update_map_zoom_controls()
+              scene.map_zoom_in.pressed.emit()
+              if scene.map_zoom_index!=1:
+                  fail("Minimap zoom in button failed")
+                  return
+              scene.map_zoom_out.pressed.emit()
+              if scene.map_zoom_index!=2:
+                  fail("Minimap zoom out button failed")
+                  return
+              scene.change_map_zoom(-100)
+              if scene.map_zoom_index!=0 or not scene.map_zoom_in.disabled:
+                  fail("Minimap zoom minimum not enforced")
+                  return
+              scene.change_map_zoom(100)
+              if scene.map_zoom_index!=4 or not scene.map_zoom_out.disabled:
+                  fail("Minimap zoom maximum not enforced")
+                  return
+              print("PASS: Top-right minimap, aligned bag, target locks and five bounded zoom levels")
               quit(0)
           EOF
           godot --headless --path . --script verify_skill_ui.gd
