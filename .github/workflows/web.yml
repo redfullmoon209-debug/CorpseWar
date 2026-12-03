@@ -18,11 +18,47 @@ jobs:
         run: |
           mkdir -p ~/.local/share/godot/export_templates
           cp -r /root/.local/share/godot/export_templates/* ~/.local/share/godot/export_templates/ 2>/dev/null || true
+      - name: Prepare multilingual game fonts
+        run: |
+          set -eu
+          mkdir -p fonts
+          curl --fail --location --retry 3 --output fonts/NotoSansThaiLooped.ttf 'https://raw.githubusercontent.com/google/fonts/main/ofl/notosansthailooped/NotoSansThaiLooped%5Bwdth%2Cwght%5D.ttf'
+          curl --fail --location --retry 3 --output fonts/NotoSansSC.ttf 'https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf'
+          curl --fail --location --retry 3 --output fonts/OFL-Thai.txt 'https://raw.githubusercontent.com/google/fonts/main/ofl/notosansthailooped/OFL.txt'
+          curl --fail --location --retry 3 --output fonts/OFL-SC.txt 'https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/OFL.txt'
+          cat > fonts/ui_font.tres <<'EOF'
+          [gd_resource type="FontVariation" load_steps=3 format=3]
+          [ext_resource type="FontFile" path="res://fonts/NotoSansThaiLooped.ttf" id="1"]
+          [ext_resource type="FontFile" path="res://fonts/NotoSansSC.ttf" id="2"]
+          [resource]
+          base_font = ExtResource("1")
+          fallbacks = Array[Font]([ExtResource("2")])
+          EOF
+          printf '\n[gui]\ntheme/custom_font="res://fonts/ui_font.tres"\n' >> project.godot
+          cat > verify_fonts.gd <<'EOF'
+          extends SceneTree
+          func _initialize():
+              var font := load("res://fonts/ui_font.tres") as Font
+              if font == null:
+                  push_error("Multilingual font missing")
+                  quit(1)
+                  return
+              for cp in [65, 0x0E01, 0x0E49, 0x0E32, 0x4E2D, 0x89D2, 0x8272]:
+                  if not font.has_char(cp):
+                      push_error("Missing glyph: " + str(cp))
+                      quit(1)
+                      return
+              print("PASS: Latin, Thai, and Chinese font glyphs")
+              quit(0)
+          EOF
       - name: Import and export
         run: |
           mkdir -p build
           godot --headless --editor --import --path .
+          godot --headless --path . --script verify_fonts.gd
           godot --headless --path . --export-release Web build/index.html
+          cp fonts/OFL-Thai.txt fonts/OFL-SC.txt build/
+          printf '%s\n' "$GITHUB_SHA" > build/version.txt
           test -s build/index.html
           test -s build/index.wasm
       - uses: actions/upload-pages-artifact@v3
