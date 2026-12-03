@@ -50,7 +50,29 @@ var unlocked := {}
 var hud_stats: Label
 var popup: Panel
 var frame: Panel
-var start_screen: Panel
+var game_hud: Control
+var front_screen: Control
+var scene_page := "selection"
+var preview_stage: Node3D
+var preview_model: Node3D
+var preview_rotation := 0.0
+var name_input: LineEdit
+var creator_note: Label
+var face_value: Label
+var hair_value: Label
+var skin_value: Label
+var height_value: Label
+var gender_value: Label
+var draft_name := ""
+var draft_gender := "Male"
+var draft_face := 0
+var draft_hair := 0
+var draft_skin := 1
+var draft_height := 1.0
+var characters: Array = []
+var selected_character := 0
+var character_name := ""
+const SKINS := [Color("#f4d5bc"),Color("#d7aa85"),Color("#b68157"),Color("#875b42"),Color("#523727")]
 var gear_keys := ["weapon","weapon_left","mask","cloak","loot_pet","hat","shirt","gloves","pants","shoes"]
 var gear_th := ["อาวุธขวา","อาวุธซ้าย","หน้ากาก","ผ้าคลุม","หุ่นยนต์เก็บของ","หมวก","เสื้อ","ถุงมือ","กางเกง","รองเท้าหุ้มข้อ"]
 var gear_cn := ["右手武器","左手武器","面罩","披风","拾取机器人","头盔","上衣","手套","裤子","靴子"]
@@ -130,7 +152,15 @@ func _ready() -> void:
 	if "--self-test" in OS.get_cmdline_user_args():
 		assert(mobs.size()==111)
 		assert(gear_keys.size()==10)
-		started=true
+		assert(scene_page=="selection" and not game_hud.visible)
+		show_creation()
+		assert(scene_page=="creation" and not game_hud.visible)
+		draft_name="Test Survivor"
+		draft_hair=2
+		draft_height=1.1
+		enter_character(draft_data())
+		assert(scene_page=="gameplay" and game_hud.visible)
+		assert(avatar.scale.y>1.05)
 		open_ui()
 		assert(ui_font != null and ui_font.has_char(0x0E01) and ui_font.has_char(0x80CC))
 		assert(workspace.find_child("InventorySlot0",true,false)!=null)
@@ -158,7 +188,11 @@ func update_camera() -> void:
 	camera.position=target+Vector3(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch))*distance
 	camera.look_at(target)
 func _process(dt: float) -> void:
-	if not started: return
+	if not started:
+		if is_instance_valid(preview_model):
+			preview_model.rotation.y=preview_rotation
+		publish_diagnostics()
+		return
 	attack_cd=maxf(0,attack_cd-dt)
 	var v := stick
 	if Input.is_physical_key_pressed(KEY_W): v.y-=1
@@ -185,11 +219,13 @@ func _process(dt: float) -> void:
 		player.position=HOME
 		hp=100
 	update_camera()
-	hud_stats.text="HP %d/100   Lv.%d   EXP %d   Gold %d   %s"%[hp,1+xp/100,xp,gold,tr3("เขตปลอดภัย","Safe zone","安全区") if safe(player.position) else tr3("เขตซากผีดิบ","Corpse field","尸群区域")]
+	hud_stats.text="%s   HP %d/100   Lv.%d   EXP %d   Gold %d   %s"%[character_name,hp,1+xp/100,xp,gold,tr3("เขตปลอดภัย","Safe zone","安全区") if safe(player.position) else tr3("เขตซากผีดิบ","Corpse field","尸群区域")]
+	publish_diagnostics()
+func publish_diagnostics() -> void:
 	if OS.has_feature("web"):
-		JavaScriptBridge.eval("window.corpseWar="+JSON.stringify({"started":started,"gender":gender,"mobs":mobs.size(),"position":[player.position.x,player.position.z],"page":page+1,"slots":400,"visible_slots":visible_slots,"ui":ui_open,"tab":tab,"distance":distance}))
+		JavaScriptBridge.eval("window.corpseWar="+JSON.stringify({"started":started,"screen":scene_page,"hud":game_hud.visible,"characters":characters.size(),"draft_gender":draft_gender,"draft_face":draft_face,"draft_hair":draft_hair,"draft_skin":draft_skin,"draft_height":draft_height,"character_name":character_name,"gender":gender,"mobs":mobs.size(),"position":[player.position.x,player.position.z],"page":page+1,"slots":400,"visible_slots":visible_slots,"ui":ui_open,"tab":tab,"distance":distance}))
 func attack() -> void:
-	if ui_open or attack_cd>0 or safe(player.position): return
+	if not started or ui_open or attack_cd>0 or safe(player.position): return
 	attack_cd=.5
 	var nearest: Dictionary={}
 	var dist := 4.5
@@ -330,8 +366,10 @@ func build_hud() -> void:
 		font_theme.default_font=ui_font
 	font_theme.default_font_size=18
 	ui.theme=font_theme
-	hud_stats=label_at(ui,"",Vector2(15,12),Vector2(800,36),Color.WHITE)
-	joy=panel(ui,Vector2(26,520),Vector2(140,140),Color(0.8,0.8,0.8,.3))
+	game_hud=preload("res://scenes/gameplay_hud.tscn").instantiate()
+	ui.add_child(game_hud)
+	hud_stats=label_at(game_hud,"",Vector2(15,12),Vector2(800,36),Color.WHITE)
+	joy=panel(game_hud,Vector2(26,520),Vector2(140,140),Color(0.8,0.8,0.8,.3))
 	joy.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	knob=ColorRect.new()
 	knob.color=Color(1,1,1,.7)
@@ -339,21 +377,243 @@ func build_hud() -> void:
 	knob.size=Vector2(36,36)
 	knob.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	joy.add_child(knob)
-	attack_button=btn(ui,tr3("โจมตี","Attack","攻击"),Vector2(1120,580),Vector2(130,100),attack)
-	bag_button=btn(ui,tr3("กระเป๋า","Bag","背包"),Vector2(1140,20),Vector2(110,50),open_ui)
-	btn(ui,"1",Vector2(1020,580),Vector2(80,65),attack)
-	btn(ui,"2",Vector2(1020,500),Vector2(80,65),attack)
-	btn(ui,"3",Vector2(1120,500),Vector2(80,65),attack)
-	start_screen=panel(ui,Vector2(390,190),Vector2(500,340),Color("#e5dac1"))
-	label_at(start_screen,"CORPSE WAR | สงครามซากผีดิบ",Vector2(25,25),Vector2(450,50))
-	btn(start_screen,"ชาย / Male",Vector2(35,100),Vector2(200,130),func(): enter("Male"))
-	btn(start_screen,"หญิง / Female",Vector2(265,100),Vector2(200,130),func(): enter("Female"))
-func enter(g: String) -> void:
-	gender=g
-	avatar.queue_free()
-	avatar=person(player,Color("#476e9c") if g=="Male" else Color("#a86b91"),1.0 if g=="Male" else .92)
-	start_screen.hide()
+	attack_button=btn(game_hud,tr3("โจมตี","Attack","攻击"),Vector2(1120,580),Vector2(130,100),attack)
+	bag_button=btn(game_hud,tr3("กระเป๋า","Bag","背包"),Vector2(1140,20),Vector2(110,50),open_ui)
+	btn(game_hud,"1",Vector2(1020,580),Vector2(80,65),attack)
+	btn(game_hud,"2",Vector2(1020,500),Vector2(80,65),attack)
+	btn(game_hud,"3",Vector2(1120,500),Vector2(80,65),attack)
+	game_hud.hide()
+	load_characters()
+	show_selection()
+func load_characters() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load("user://characters.cfg")==OK:
+		var saved: Variant=cfg.get_value("local","characters",[])
+		if saved is Array: characters=saved
+func save_characters() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("local","characters",characters)
+	cfg.save("user://characters.cfg")
+func front_scene(mode: String) -> void:
+	if is_instance_valid(front_screen):
+		front_screen.hide()
+		front_screen.queue_free()
+	preview_model=null
+	preview_stage=null
+	scene_page=mode
+	started=false
+	game_hud.hide()
+	var scene: PackedScene=preload("res://scenes/character_selection.tscn") if mode=="selection" else preload("res://scenes/character_creation.tscn")
+	front_screen=scene.instantiate()
+	ui.add_child(front_screen)
+	var bg := panel(front_screen,Vector2.ZERO,Vector2(1280,720),Color("#182126"))
+	var header := label_at(bg,"CORPSE WAR",Vector2(36,18),Vector2(600,48),Color("#f1e7d1"))
+	header.add_theme_font_size_override("font_size",30)
+	var subtitle := label_at(bg,tr3("สงครามซากผีดิบ","Corpse War","尸骸战争"),Vector2(38,65),Vector2(600,30),Color("#b9c7c8"))
+	subtitle.add_theme_font_size_override("font_size",19)
+	btn(bg,["TH","EN","CN"][language],Vector2(1140,30),Vector2(105,48),func():
+		language=(language+1)%3
+		if scene_page=="creation":
+			draft_name=name_input.text
+			render_creation()
+		else: show_selection()
+	)
+func preview_box(p: Vector2,sz: Vector2) -> void:
+	var c := SubViewportContainer.new()
+	c.position=p
+	c.size=sz
+	c.stretch=true
+	c.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	front_screen.add_child(c)
+	var vp := SubViewport.new()
+	vp.size=Vector2i(sz)
+	vp.own_world_3d=true
+	vp.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+	c.add_child(vp)
+	preview_stage=Node3D.new()
+	vp.add_child(preview_stage)
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode=Environment.BG_COLOR
+	e.background_color=Color("#34434a")
+	e.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color=Color.WHITE
+	e.ambient_light_energy=.9
+	env.environment=e
+	preview_stage.add_child(env)
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees=Vector3(-35,135,0)
+	preview_stage.add_child(light)
+	var cam := Camera3D.new()
+	preview_stage.add_child(cam)
+	cam.position=Vector3(0,1.2,-5.5)
+	cam.look_at(Vector3(0,1.1,0))
+	cam.fov=35
+	cam.current=true
+	var base := CylinderMesh.new()
+	base.top_radius=0.85
+	base.bottom_radius=0.9
+	base.height=.15
+	mesh(preview_stage,base,Vector3(0,-.075,0),Color("#697b7f"))
+func character_model(parent: Node3D,data: Dictionary) -> Node3D:
+	var g: String=str(data.get("gender","Male"))
+	var face: int=int(data.get("face",0))
+	var hair: int=int(data.get("hair",0))
+	var skin: Color=SKINS[clampi(int(data.get("skin",1)),0,4)]
+	var n := Node3D.new()
+	parent.add_child(n)
+	n.scale=Vector3(1,clampf(float(data.get("height",1.0)),.85,1.15),1)
+	var cloth := Color("#476e9c") if g=="Male" else Color("#a86b91")
+	var wide := 1.0 if g=="Male" else .86
+	var torso := CapsuleMesh.new()
+	torso.radius=.32*wide
+	torso.height=1.05
+	mesh(n,torso,Vector3(0,1.1,0),cloth)
+	var head := SphereMesh.new()
+	head.radius=.24
+	head.height=.48
+	var h := mesh(n,head,Vector3(0,1.94,0),skin)
+	h.scale=Vector3([1.0,.87,1.13][clampi(face,0,2)],1.0 if face!=1 else 1.12,1)
+	for side in [-1,1]:
+		box3(n,Vector3(.20,.74,.23),Vector3(side*.16,.38,0),cloth.darkened(.35))
+		box3(n,Vector3(.19,.62,.19),Vector3(side*.39*wide,1.15,0),cloth)
+		box3(n,Vector3(.17,.19,.18),Vector3(side*.39*wide,.76,0),skin)
+		box3(n,Vector3(.055,.036,.024),Vector3(side*.085,1.98,-.225),Color("#202124"))
+	box3(n,Vector3(.09,.018,.023),Vector3(0,1.86,-.23),skin.darkened(.35))
+	if hair>0:
+		var top := SphereMesh.new()
+		top.radius=.25
+		top.height=.24
+		mesh(n,top,Vector3(0,2.10,.015),Color("#332923") if hair!=3 else Color("#765139"))
+		if hair==2:
+			box3(n,Vector3(.45,.43,.12),Vector3(0,1.88,.18),Color("#332923"))
+		if hair==3:
+			box3(n,Vector3(.12,.19,.17),Vector3(.09,2.16,-.04),Color("#765139"))
+	return n
+func refresh_preview(data: Dictionary) -> void:
+	if is_instance_valid(preview_model):
+		preview_model.hide()
+		preview_model.queue_free()
+	preview_model=character_model(preview_stage,data)
+	preview_model.rotation.y=preview_rotation
+func show_selection() -> void:
+	front_scene("selection")
+	label_at(front_screen,tr3("เลือกตัวละคร","Character Selection","选择角色"),Vector2(36,111),Vector2(590,45),Color.WHITE).add_theme_font_size_override("font_size",26)
+	preview_box(Vector2(36,165),Vector2(650,510))
+	var side := panel(front_screen,Vector2(710,165),Vector2(534,510),Color("#e8dec6"))
+	if characters.is_empty():
+		refresh_preview({"gender":"Male"})
+		label_at(side,tr3("ยังไม่มีตัวละคร","No characters yet","尚无角色"),Vector2(25,36),Vector2(480,50)).add_theme_font_size_override("font_size",25)
+	else:
+		selected_character=clampi(selected_character,0,characters.size()-1)
+		refresh_preview(characters[selected_character])
+		for i in range(mini(characters.size(),5)):
+			var data: Dictionary=characters[i]
+			btn(side,str(data.get("name","Survivor"))+"  |  "+str(data.get("gender","Male")),Vector2(20,20+i*60),Vector2(494,52),func(): selected_character=i; show_selection(),Color("#999999") if selected_character==i else Color("#f2e7cf"))
+		btn(side,tr3("เข้าเกม","Enter game","进入游戏"),Vector2(20,340),Vector2(494,55),func(): enter_character(characters[selected_character]))
+		btn(side,tr3("ลบตัวละคร","Delete character","删除角色"),Vector2(20,405),Vector2(494,45),confirm_delete)
+	var create_button:=btn(side,tr3("สร้างตัวละครใหม่","Create character","创建角色"),Vector2(20,460),Vector2(494,44),show_creation,Color("#c9b38b"))
+	create_button.disabled=characters.size()>=5
+func confirm_delete() -> void:
+	var p := panel(front_screen,Vector2(350,250),Vector2(580,200),Color("#e8dec6"))
+	label_at(p,tr3("ยืนยันการลบตัวละครหรือไม่","Delete this character?","确认删除角色？"),Vector2(20,20),Vector2(540,60))
+	btn(p,tr3("ลบ","Delete","删除"),Vector2(20,110),Vector2(260,60),func():
+		characters.remove_at(selected_character)
+		selected_character=maxi(0,selected_character-1)
+		save_characters()
+		show_selection()
+	,Color("#d85b55"))
+	btn(p,tr3("ยกเลิก","Cancel","取消"),Vector2(300,110),Vector2(260,60),func(): p.queue_free())
+func draft_data() -> Dictionary:
+	return {"name":draft_name.strip_edges(),"gender":draft_gender,"face":draft_face,"hair":draft_hair,"skin":draft_skin,"height":draft_height}
+func show_creation() -> void:
+	draft_name=""
+	draft_gender="Male"
+	draft_face=0
+	draft_hair=0
+	draft_skin=1
+	draft_height=1.0
+	preview_rotation=0
+	render_creation()
+func render_creation() -> void:
+	front_scene("creation")
+	label_at(front_screen,tr3("สร้างตัวละคร","Character Creation","创建角色"),Vector2(36,111),Vector2(600,45),Color.WHITE).add_theme_font_size_override("font_size",26)
+	preview_box(Vector2(36,165),Vector2(650,444))
+	btn(front_screen,"<",Vector2(36,620),Vector2(60,48),func(): preview_rotation-=.45)
+	btn(front_screen,">",Vector2(626,620),Vector2(60,48),func(): preview_rotation+=.45)
+	var p := panel(front_screen,Vector2(710,120),Vector2(534,560),Color("#e8dec6"))
+	label_at(p,tr3("ชื่อตัวละคร","Character name","角色名称"),Vector2(20,10),Vector2(490,28))
+	name_input=LineEdit.new()
+	name_input.position=Vector2(20,42)
+	name_input.size=Vector2(494,44)
+	name_input.max_length=20
+	name_input.text=draft_name
+	name_input.placeholder_text=tr3("ตั้งชื่อ 2–20 ตัวอักษร","Name: 2–20 characters","名称：2–20 个字符")
+	p.add_child(name_input)
+	name_input.text_changed.connect(func(t: String): draft_name=t)
+	btn(p,tr3("ชาย","Male","男"),Vector2(20,100),Vector2(240,43),func(): draft_gender="Male"; update_creator())
+	btn(p,tr3("หญิง","Female","女"),Vector2(274,100),Vector2(240,43),func(): draft_gender="Female"; update_creator())
+	gender_value=label_at(p,"",Vector2(20,145),Vector2(494,28))
+	face_value=choice_row(p,180,tr3("ใบหน้า","Face","脸型"),func(): draft_face=posmod(draft_face-1,3); update_creator(),func(): draft_face=posmod(draft_face+1,3); update_creator())
+	hair_value=choice_row(p,235,tr3("ทรงผม","Hair","发型"),func(): draft_hair=posmod(draft_hair-1,4); update_creator(),func(): draft_hair=posmod(draft_hair+1,4); update_creator())
+	skin_value=choice_row(p,290,tr3("สีผิว","Skin","肤色"),func(): draft_skin=posmod(draft_skin-1,5); update_creator(),func(): draft_skin=posmod(draft_skin+1,5); update_creator())
+	height_value=choice_row(p,345,tr3("ความสูง","Height","身高"),func(): draft_height=maxf(.85,draft_height-.05); update_creator(),func(): draft_height=minf(1.15,draft_height+.05); update_creator())
+	creator_note=label_at(p,"",Vector2(20,400),Vector2(494,35),Color("#963a31"))
+	btn(p,tr3("ย้อนกลับ","Back","返回"),Vector2(20,445),Vector2(160,44),show_selection)
+	btn(p,tr3("สุ่ม","Random","随机"),Vector2(190,445),Vector2(155,44),func():
+		draft_face=rng.randi_range(0,2); draft_hair=rng.randi_range(0,3); draft_skin=rng.randi_range(0,4); draft_height=.85+rng.randi_range(0,6)*.05; update_creator()
+	)
+	btn(p,tr3("ยืนยันสร้างและเข้าเกม","Create and enter","创建并进入"),Vector2(20,505),Vector2(494,44),create_character,Color("#c9b38b"))
+	update_creator()
+func choice_row(p: Control,y: float,caption: String,prev: Callable,next: Callable) -> Label:
+	label_at(p,caption,Vector2(20,y),Vector2(170,40))
+	btn(p,"<",Vector2(190,y),Vector2(52,42),prev)
+	btn(p,">",Vector2(462,y),Vector2(52,42),next)
+	var l := label_at(p,"",Vector2(247,y),Vector2(210,42))
+	l.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	return l
+func update_creator() -> void:
+	gender_value.text=tr3("เพศ: ","Gender: ","性别: ")+(tr3("ชาย","Male","男") if draft_gender=="Male" else tr3("หญิง","Female","女"))
+	face_value.text=str(draft_face+1)+" / 3"
+	hair_value.text=str(draft_hair+1)+" / 4"
+	skin_value.text=str(draft_skin+1)+" / 5"
+	height_value.text=str(roundi(draft_height*100))+"%"
+	refresh_preview(draft_data())
+func create_character() -> void:
+	var data := draft_data()
+	var n: String=data.name
+	if n.length()<2:
+		creator_note.text=tr3("กรุณาตั้งชื่ออย่างน้อย 2 ตัวอักษร","Enter at least two characters","请输入至少两个字符")
+		return
+	for existing in characters:
+		if str(existing.get("name","")).to_lower()==n.to_lower():
+			creator_note.text=tr3("ชื่อนี้ถูกใช้แล้ว","Name already exists","名称已存在")
+			return
+	if characters.size()>=5: return
+	characters.append(data)
+	selected_character=characters.size()-1
+	save_characters()
+	enter_character(data)
+func enter_character(data: Dictionary) -> void:
+	gender=str(data.get("gender","Male"))
+	character_name=str(data.get("name","Survivor"))
+	if is_instance_valid(avatar):
+		avatar.hide()
+		avatar.queue_free()
+	avatar=character_model(player,data)
+	player.position=HOME
+	if is_instance_valid(front_screen):
+		front_screen.hide()
+		front_screen.queue_free()
+	preview_model=null
+	preview_stage=null
+	attack_button.text=tr3("โจมตี","Attack","攻击")
+	bag_button.text=tr3("กระเป๋า","Bag","背包")
+	scene_page="gameplay"
+	game_hud.show()
 	started=true
+	update_camera()
 func open_ui() -> void:
 	if ui_open or not started: return
 	ui_open=true
