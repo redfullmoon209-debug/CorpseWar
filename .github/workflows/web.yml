@@ -646,9 +646,14 @@ jobs:
                   return
               for i in range(50):
                   var bag_tile = scene.bag_content.get_node_or_null("TradeBagSlot"+str(i))
-                  if bag_tile==null or bag_tile.size!=Vector2(44,44) or bag_tile.position.x+bag_tile.size.x>476.8:
+                  if bag_tile==null or bag_tile.size!=Vector2(42,42) or bag_tile.position.x+bag_tile.size.x>476.8:
                       fail("All 50 bag slots must fit in the left column")
                       return
+              var bottom_bag = scene.bag_content.get_node("TradeBagSlot49")
+              var bottom_offer = scene.bag_content.get_node("TradeOffer0_27")
+              if absf(bottom_bag.position.y+bottom_bag.size.y-bottom_offer.position.y-bottom_offer.size.y)>0.05:
+                  fail("Bag and trade grids must have identical bottom edges")
+                  return
               scene.page = 7
               scene.draw_bag()
               if not is_instance_valid(scene.bag_content.get_node("TradeBagSlot49")):
