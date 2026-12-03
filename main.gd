@@ -41,6 +41,7 @@ const TRADE_BAG_PAGE_SIZE := 50
 const TRADE_BAG_LAST_PAGE := 7
 var trade_active := false
 var trade_partner_name := "Test ally"
+var trade_partner_unit: Node3D
 var trade_review := false
 var trade_offer: Dictionary = {}
 var trade_other_offer: Dictionary = {}
@@ -1542,12 +1543,16 @@ func play_skill_demo():
 	)
 
 # Offline test counterpart. Offers reserve bag slots; no assets move until both confirm.
-func open_trade(partner_name: String = "Test ally"):
+func open_trade(partner_name: String = "Test ally", partner: Node3D = null):
 	if player_dead or not active or trade_active:
 		return
 	cancel_revive()
 	follow_player = null
 	trade_partner_name = partner_name
+	trade_partner_unit = partner
+	if target_is_player(partner):
+		trade_other_items = partner.get_meta("trade_items",{}).duplicate(true)
+		trade_other_balance = int(partner.get_meta("trade_gold",0))
 	trade_active = true
 	trade_review = false
 	trade_offer.clear()
@@ -1782,6 +1787,9 @@ func trade_confirm(other := false) -> bool:
 	trade_other_items = prepared["other"]
 	gold = gold-trade_gold+trade_other_gold
 	trade_other_balance = trade_other_balance-trade_other_gold+trade_gold
+	if target_is_player(trade_partner_unit):
+		trade_partner_unit.set_meta("trade_items",trade_other_items.duplicate(true))
+		trade_partner_unit.set_meta("trade_gold",trade_other_balance)
 	finish_trade(tr3("แลกเปลี่ยนสำเร็จ","Trade completed","交易成功"))
 	return true
 
@@ -2852,7 +2860,7 @@ func target_social_action(action: int):
 			open_target_whisper(name)
 		3:
 			if float(locked_player.get_meta("hp",0))>0.0:
-				open_trade(name)
+				open_trade(name,locked_player)
 		4:
 			if float(locked_player.get_meta("hp",0))>0.0:
 				follow_player = null if follow_player==locked_player else locked_player
@@ -2957,6 +2965,7 @@ func movement_input() -> Vector2:
 func start_dash(direction: Vector2):
 	if player_dead or not active or bag.visible or dash_cooldown>0.0 or motion_duration>0.0:
 		return
+	follow_player = null
 	cancel_revive()
 	# Follow the same camera-relative movement direction as the joystick.
 	# Neutral input uses character facing, not the selected enemy.
@@ -3622,7 +3631,7 @@ func _input(event):
 	if player_dead:
 		dead_camera_input(event)
 		return
-	if bag.visible:
+	if bag.visible or (is_instance_valid(target_shop) and target_shop.visible) or (is_instance_valid(target_whisper) and target_whisper.visible):
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
@@ -3666,6 +3675,8 @@ func _input(event):
 	elif event is InputEventScreenDrag:
 		if not touches.has(event.index):
 			return
+		if target_touch_start.has(event.index) and event.position.distance_to(target_touch_start[event.index])>12.0:
+			target_touch_start.erase(event.index)
 		touches[event.index] = event.position
 		if event.index == move_id:
 			move_axis = ((event.position-move_start)/60.0).limit_length()
@@ -3682,7 +3693,7 @@ func _input(event):
 		yaw -= event.relative.x*0.008
 		pitch = clampf(pitch-event.relative.y*0.005,0.12,1.2)
 	elif event is InputEventMouseButton and event.pressed:
-		if event.button_index==MOUSE_BUTTON_LEFT and not target_ui_at(event.position) and not (event.position.x>=950 and event.position.y>=350):
+		if event.button_index==MOUSE_BUTTON_LEFT and event.device!=-1 and not target_ui_at(event.position) and not (event.position.x>=950 and event.position.y>=350):
 			var unit := pick_world_target(event.position)
 			if unit!=null:
 				select_world_target(unit)
@@ -3701,11 +3712,13 @@ func _process(delta):
 	mob_combat_tick(delta)
 	if player_dead:
 		return
-	var axis := Vector2.ZERO if bag.visible else movement_input()
+	var axis := Vector2.ZERO if bag.visible or (is_instance_valid(target_shop) and target_shop.visible) or (is_instance_valid(target_whisper) and target_whisper.visible) else movement_input()
+	if is_instance_valid(follow_player) and float(follow_player.get_meta("hp",0.0))<=0.0:
+		follow_player = null
 	if axis.length()>0.05:
 		follow_player = null
 		cancel_revive()
-	elif not bag.visible and revive_remaining<=0.0 and target_is_player(follow_player) and float(follow_player.get_meta("hp",0.0))>0.0:
+	elif not bag.visible and not (is_instance_valid(target_shop) and target_shop.visible) and not (is_instance_valid(target_whisper) and target_whisper.visible) and revive_remaining<=0.0 and target_is_player(follow_player) and float(follow_player.get_meta("hp",0.0))>0.0:
 		var offset := follow_player.position-player.position
 		offset.y = 0.0
 		if offset.length()>2.0:
