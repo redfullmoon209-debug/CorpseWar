@@ -1552,17 +1552,95 @@ func trade_changed():
 	trade_review = false
 	trade_review_revision = -1
 
-func trade_add(index: int, other := false) -> bool:
+# Source-index reservations stay independent; visible stacks merge by item identity.
+func trade_groups(offer: Dictionary) -> Array:
+	var groups := []
+	for index in offer:
+		var entry: Variant = offer[index]
+		var remaining := item_count(entry)
+		if item_stackable(entry):
+			for group in groups:
+				if same_stack(group["entry"],entry):
+					var n := mini(remaining,STACK_MAX-item_count(group["entry"]))
+					if n>0:
+						group["entry"] = item_with_count(entry,item_count(group["entry"])+n)
+						remaining -= n
+					if remaining==0:
+						break
+		if remaining>0:
+			groups.append({"index":int(index),"entry":item_with_count(entry,remaining)})
+	return groups
+
+func trade_available(index: int, other := false) -> int:
+	var source := trade_other_items if other else bag_items
+	var offer := trade_other_offer if other else trade_offer
+	if not source.has(index) or item_bound(source[index]):
+		return 0
+	return maxi(0,item_count(source[index])-item_count(offer.get(index,"")))
+
+func trade_add(index: int, other := false, amount := 1) -> bool:
 	if not trade_active or trade_review or player_dead or index<0 or index>=400:
 		return false
 	var source := trade_other_items if other else bag_items
 	var offer := trade_other_offer if other else trade_offer
-	if not source.has(index) or offer.has(index) or offer.size()>=TRADE_LIMIT:
+	if amount<=0 or amount>trade_available(index,other):
 		return false
-	offer[index] = source[index]
+	var next_offer := offer.duplicate(true)
+	next_offer[index] = item_with_count(source[index],item_count(offer.get(index,""))+amount)
+	if trade_groups(next_offer).size()>TRADE_LIMIT:
+		return false
+	offer[index] = next_offer[index]
 	trade_changed()
 	draw_bag()
 	return true
+
+func trade_choose_item(index: int, other := false):
+	if not trade_active or trade_review:
+		return
+	var source := trade_other_items if other else bag_items
+	if not source.has(index):
+		return
+	if item_bound(source[index]):
+		trade_notice = tr3("ไอเทมนี้ไม่สามารถแลกเปลี่ยนได้","This item cannot be traded","此物品不可交易")
+		update_trade_status()
+		return
+	var maximum := trade_available(index,other)
+	if maximum<=0:
+		return
+	if not item_stackable(source[index]):
+		trade_add(index,other)
+		return
+	var revision := trade_revision
+	var dialog := ConfirmationDialog.new()
+	dialog.title = tr3("เลือกจำนวนแลกเปลี่ยน","Trade quantity","选择交易数量")
+	dialog.ok_button_text = tr3("ตกลง","OK","确定")
+	dialog.cancel_button_text = tr3("ยกเลิก","Cancel","取消")
+	var box := VBoxContainer.new()
+	box.custom_minimum_size = Vector2(340,120)
+	dialog.add_child(box)
+	var label := Label.new()
+	label.text = item_name(source[index])+"  ·  "+tr3("มี ","Available: ","可用：")+str(maximum)
+	box.add_child(label)
+	var controls := HBoxContainer.new()
+	box.add_child(controls)
+	var amount := SpinBox.new()
+	amount.min_value = 1
+	amount.max_value = maximum
+	amount.step = 1
+	amount.value = 1
+	amount.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	controls.add_child(amount)
+	button(controls,tr3("สูงสุด","Max","最大"),func(): amount.value=maximum)
+	dialog.confirmed.connect(func():
+		if trade_active and not trade_review and trade_revision==revision:
+			if not trade_add(index,other,int(amount.value)):
+				trade_notice = tr3("ช่องเทรดเต็มหรือจำนวนไม่ถูกต้อง","Trade full or invalid quantity","交易栏已满或数量无效")
+				update_trade_status()
+		dialog.queue_free()
+	)
+	dialog.canceled.connect(dialog.queue_free)
+	bag_content.add_child(dialog)
+	dialog.popup_centered(Vector2i(420,180))
 
 func trade_remove(index: int, other := false):
 	if not trade_active:
@@ -1592,28 +1670,48 @@ func trade_set_gold(amount: int, other := false):
 
 func trade_test_add():
 	for index in trade_other_items:
-		if not trade_other_offer.has(index):
-			trade_add(int(index),true)
+		if trade_available(int(index),true)>0:
+			trade_choose_item(int(index),true)
 			return
 
 func trade_test_remove():
 	if not trade_other_offer.is_empty():
 		trade_remove(int(trade_other_offer.keys()[0]),true)
 
-func trade_valid() -> bool:
+func trade_prepare() -> Dictionary:
 	if not trade_active or player_dead or trade_gold<0 or trade_other_gold<0 or gold<trade_gold or trade_other_balance<trade_other_gold:
-		return false
-	if trade_offer.size()>TRADE_LIMIT or trade_other_offer.size()>TRADE_LIMIT:
-		return false
+		return {}
+	if trade_groups(trade_offer).size()>TRADE_LIMIT or trade_groups(trade_other_offer).size()>TRADE_LIMIT:
+		return {}
 	if trade_offer.is_empty() and trade_other_offer.is_empty() and trade_gold==0 and trade_other_gold==0:
-		return false
-	for index in trade_offer:
-		if not bag_items.has(index) or bag_items[index]!=trade_offer[index]:
-			return false
-	for index in trade_other_offer:
-		if not trade_other_items.has(index) or trade_other_items[index]!=trade_other_offer[index]:
-			return false
-	return bag_items.size()-trade_offer.size()+trade_other_offer.size()<=400 and trade_other_items.size()-trade_other_offer.size()+trade_offer.size()<=400
+		return {}
+	var next_bag := bag_items.duplicate(true)
+	var next_other := trade_other_items.duplicate(true)
+	for side in range(2):
+		var source := next_bag if side==0 else next_other
+		var offer := trade_offer if side==0 else trade_other_offer
+		for index in offer:
+			if not source.has(index) or item_bound(source[index]):
+				return {}
+			var entry: Variant = source[index]
+			var offered: Variant = offer[index]
+			if item_stackable(entry):
+				if not same_stack(entry,offered):
+					return {}
+			elif entry!=offered:
+				return {}
+			if not take_item_count(source,int(index),item_count(offered)):
+				return {}
+	for side in range(2):
+		var target := next_other if side==0 else next_bag
+		var offer := trade_offer if side==0 else trade_other_offer
+		for entry in offer.values():
+			if not add_item_count(target,entry,item_count(entry)):
+				return {}
+	return {"bag":next_bag,"other":next_other}
+
+func trade_valid() -> bool:
+	return not trade_prepare().is_empty()
 
 func trade_accept(other := false):
 	if not trade_active or trade_review:
@@ -1647,19 +1745,13 @@ func trade_confirm(other := false) -> bool:
 	if not trade_confirmed[0] or not trade_confirmed[1]:
 		draw_bag()
 		return false
-	# Construct complete replacement balances before committing either side.
-	var next_bag := bag_items.duplicate()
-	var next_other := trade_other_items.duplicate()
-	for index in trade_offer:
-		next_bag.erase(index)
-	for index in trade_other_offer:
-		next_other.erase(index)
-	for item in trade_other_offer.values():
-		trade_insert(next_bag,str(item))
-	for item in trade_offer.values():
-		trade_insert(next_other,str(item))
-	bag_items = next_bag
-	trade_other_items = next_other
+	# Commit only a fully validated, count-aware exchange.
+	var prepared := trade_prepare()
+	if prepared.is_empty():
+		cancel_trade(tr3("รายการเปลี่ยนแปลง","Offer changed","交易内容变化"))
+		return false
+	bag_items = prepared["bag"]
+	trade_other_items = prepared["other"]
 	gold = gold-trade_gold+trade_other_gold
 	trade_other_balance = trade_other_balance-trade_other_gold+trade_gold
 	finish_trade(tr3("แลกเปลี่ยนสำเร็จ","Trade completed","交易成功"))
@@ -1699,7 +1791,7 @@ func trade_heading(parent: Control, title: String, pos: Vector2, size: Vector2, 
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	return l
 
-func trade_slot(item: String, pos: Vector2, action: Callable, reserved := false, tile_size := 64.0) -> Button:
+func trade_slot(item: String, pos: Vector2, action: Callable, reserved := false, tile_size := 64.0, count := 0) -> Button:
 	# Empty button plus clipped child label avoids theme/text minimum-size expansion.
 	var b := Button.new()
 	b.text = ""
@@ -1714,7 +1806,7 @@ func trade_slot(item: String, pos: Vector2, action: Callable, reserved := false,
 	b.disabled = item.is_empty() or trade_review or reserved
 	at(bag_content,b,pos,Vector2(tile_size,tile_size))
 	if not item.is_empty():
-		var symbol := tr3("ใบชุบ","Revive","复活券") if item==REVIVE_SCROLL else (tr3("ดาบ","Sword","剑") if item.contains("sword") else tr3("เสื้อ","Shirt","上衣"))
+		var symbol := item_symbol(item)
 		var caption := Label.new()
 		caption.text = symbol
 		caption.clip_text = true
@@ -1723,6 +1815,7 @@ func trade_slot(item: String, pos: Vector2, action: Callable, reserved := false,
 		caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		caption.add_theme_font_size_override("font_size",12 if tile_size<50.0 else 15)
 		at(b,caption,Vector2.ZERO,Vector2(tile_size,tile_size))
+		stack_badge(b,count,Vector2(tile_size,tile_size))
 		b.clip_contents = true
 	return b
 
@@ -1765,7 +1858,9 @@ func draw_trade():
 	other_heading.tooltip_text = trade_partner_name
 	for i in range(TRADE_BAG_PAGE_SIZE):
 		var index := page*TRADE_BAG_PAGE_SIZE+i
-		var tile := trade_slot(str(bag_items.get(index,"")) if index<400 else "",Vector2(9+(i%10)*58,112+floori(float(i)/10.0)*58),func(): trade_add(index),trade_offer.has(index),56.0)
+		var entry: Variant = bag_items.get(index,"")
+		var remaining := trade_available(index)
+		var tile := trade_slot(item_name(entry),Vector2(9+(i%10)*58,112+floori(float(i)/10.0)*58),func(): trade_choose_item(index),remaining<=0 and not item_bound(entry),56.0,remaining if item_stackable(entry) else 0)
 		tile.name = "TradeBagSlot"+str(i)
 	var prev := fixed_button(bag_content,"‹",Vector2(9,420),Vector2(56,36),func(): page=maxi(0,page-1); draw_bag())
 	prev.disabled = page==0
@@ -1775,11 +1870,12 @@ func draw_trade():
 	skill_label(bag_content,tr3("เงินในกระเป๋า: ","Gold in bag: ","背包金币：")+str(gold),Vector2(9,473),Vector2(578,36),16)
 	for side in range(2):
 		var offer := trade_offer if side==0 else trade_other_offer
-		var keys := offer.keys()
+		var groups := trade_groups(offer)
 		var x := 630.0+float(side)*298.0
 		for i in range(TRADE_LIMIT):
-			var index := int(keys[i]) if i<keys.size() else -1
-			var slot := trade_slot(str(offer.get(index,"")),Vector2(x+(i%4)*58,112+floori(float(i)/4.0)*58),func(): trade_remove(index,side==1),false,56.0)
+			var index := int(groups[i]["index"]) if i<groups.size() else -1
+			var entry: Variant = groups[i]["entry"] if i<groups.size() else ""
+			var slot := trade_slot(item_name(entry),Vector2(x+(i%4)*58,112+floori(float(i)/4.0)*58),func(): trade_remove(index,side==1),false,56.0,item_count(entry) if item_stackable(entry) else 0)
 			slot.name = "TradeOffer"+str(side)+"_"+str(i)
 		skill_label(bag_content,tr3("จำนวนเงิน","Gold","金币"),Vector2(x,420),Vector2(88,36),14)
 		var amount := SpinBox.new()
@@ -1824,9 +1920,10 @@ func draw_trade_review():
 		var list := VBoxContainer.new()
 		list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		scroll.add_child(list)
-		for item in offer.values():
+		for group in trade_groups(offer):
 			var l := Label.new()
-			l.text = str(item)
+			var entry: Variant = group["entry"]
+			l.text = item_name(entry)+" × "+str(item_count(entry))
 			list.add_child(l)
 		if offer.is_empty():
 			var l := Label.new()
