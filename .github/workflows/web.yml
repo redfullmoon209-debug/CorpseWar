@@ -100,8 +100,22 @@ jobs:
                           fail("Skill tile must be icon-only, 64x64")
                           return
                       icons += 1
-              if icons != 7:
-                  fail("Expected 7 Ranger SP attack icons, got " + str(icons))
+              if icons != 8:
+                  fail("Expected 7 Ranger SP attack icons plus Dash, got " + str(icons))
+                  return
+              if not is_instance_valid(scene.dash_skill_icon) or scene.dash_skill_icon.icon==null:
+                  fail("Missing Dash skill icon")
+                  return
+              var sp_before_dash = scene.support_sp
+              var pp_before_dash = scene.skill_pp
+              var slot_before_dash = scene.skill_slots.duplicate()
+              scene.dash_skill_icon.pressed.emit()
+              if scene.skill_selected!=scene.DASH_DETAIL_ID or scene.can_upgrade_skill(scene.DASH_DETAIL_ID):
+                  fail("Dash must have read-only details and no manual upgrade")
+                  return
+              scene.install_skill()
+              if scene.skill_slots!=slot_before_dash or scene.support_sp!=sp_before_dash or scene.skill_pp!=pp_before_dash:
+                  fail("Dash cannot spend points or occupy attack slots")
                   return
               scene.set_point_tab(1)
               if scene.visible_skill_ids().size()!=7:
@@ -177,7 +191,7 @@ jobs:
               origin = scene.player.position
               scene.start_dash(Vector2(-1,0))
               scene.advance_combat_motion(0.5)
-              if absf(scene.player.position.distance_to(origin)-4.0)>0.02:
+              if absf(scene.player.position.distance_to(origin)-5.0)>0.02:
                   fail("Dodge did not retain landing")
                   return
               if scene.dash_cooldown!=7.0:
@@ -194,7 +208,7 @@ jobs:
               scene.combat_tick(7.0)
               scene.yaw = PI/3.0
               scene.move_axis = Vector2(-1,0)
-              var expected_dash = Vector3(-1,0,0).rotated(Vector3.UP,scene.yaw)*4.0
+              var expected_dash = Vector3(-1,0,0).rotated(Vector3.UP,scene.yaw)*5.0
               scene.dash_buttons[0].pressed.emit()
               scene.advance_combat_motion(0.5)
               if scene.player.position.distance_to(dash_origin+expected_dash)>0.02:
@@ -203,7 +217,7 @@ jobs:
               scene.combat_tick(7.0)
               scene.move_axis = Vector2(0.6,-0.8)
               dash_origin = scene.player.position
-              expected_dash = Vector3(0.6,0,-0.8).rotated(Vector3.UP,scene.yaw).normalized()*4.0
+              expected_dash = Vector3(0.6,0,-0.8).rotated(Vector3.UP,scene.yaw).normalized()*5.0
               scene.dash_buttons[0].pressed.emit()
               scene.advance_combat_motion(0.5)
               if scene.player.position.distance_to(dash_origin+expected_dash)>0.02:
@@ -216,10 +230,38 @@ jobs:
               dash_origin = scene.player.position
               scene.dash_buttons[0].pressed.emit()
               scene.advance_combat_motion(0.5)
-              if scene.player.position.distance_to(dash_origin+Vector3(4,0,0))>0.02:
+              if scene.player.position.distance_to(dash_origin+Vector3(5,0,0))>0.02:
                   fail("Neutral Dash must follow character facing, not locked enemy")
                   return
+              var dash_levels = [1,14,15,29,30,44,45,59,60,100,400]
+              var dash_ranks = [1,1,2,2,3,3,4,4,5,5,5]
+              for i in range(dash_levels.size()):
+                  scene.character_level = dash_levels[i]
+                  if scene.dash_rank()!=dash_ranks[i] or absf(scene.dash_distance()-(5.0+0.75*(dash_ranks[i]-1)))>0.01 or absf(scene.dash_speed_duration()-(2.5+0.25*(dash_ranks[i]-1)))>0.01:
+                      fail("Dash level/range/speed tier mismatch")
+                      return
+              scene.combat_tick(7.0)
+              scene.player.position = Vector3(25,0,25)
+              scene.player.rotation.y = 0.0
+              scene.start_dash(Vector2.ZERO)
+              if scene.dash_speed_remaining!=3.5 or scene.run_speed_bonus()!=20.0:
+                  fail("Rank 5 speed buff failed")
+                  return
+              scene.advance_combat_motion(0.5)
+              if scene.player.position.distance_to(Vector3(25,0,33))>0.02:
+                  fail("Rank 5 Dash must travel 8 meters")
+                  return
+              scene.combat_tick(0.25)
+              if scene.dash_left!=0.0 or scene.dash_speed_remaining<=0.0:
+                  fail("Speed buff must not extend invulnerability")
+                  return
+              scene.combat_tick(3.3)
+              if scene.dash_speed_remaining!=0.0:
+                  fail("Dash speed buff did not expire")
+                  return
+              scene.character_level = 1
               scene.yaw = 0.0
+              print("PASS: Automatic Dash rank 1-5, distance 5-8m, speed duration 2.5-3.5s, no manual upgrade")
               print("PASS: Single Dash button, shared 7s cooldown, joystick left/diagonal, neutral facing independent of target")
               scene.combat_tick(0.25)
               var dash_before = scene.dash_cooldown
