@@ -328,6 +328,52 @@ jobs:
               if scene.boss_armor_break(boss)!=0.0 or scene.support_value("POWER SURGE",ally)!=0.0 or scene.support_value("POWER SURGE")!=0.0:
                   fail("Special buff expiry failed")
                   return
+              scene.player.position = Vector3(12,0,27)
+              scene.auto_revive_scroll = false
+              scene.combat_health = 1.0
+              var scrolls = scene.revive_scroll_count()
+              scene.mob_combat_tick(2.0)
+              if not scene.player_dead or not scene.death_overlay.visible or scene.death_remaining != 300.0 or scene.death_source_type!="monster":
+                  fail("Monster death and five-minute death window failed")
+                  return
+              var dead_position = scene.player.position
+              scene.death_tick(15.0)
+              if scene.death_remaining!=285.0 or scene.death_countdown.text!="04:45":
+                  fail("Death countdown failed")
+                  return
+              scene.use_revive_scroll()
+              if scene.player_dead or scene.player.position!=dead_position or scene.revive_scroll_count()!=scrolls-1 or scene.combat_health<=0.0:
+                  fail("Manual scroll revive failed")
+                  return
+              scene.auto_revive_scroll = true
+              scene.receive_player_damage(9999.0,"Test player","player")
+              if scene.player_dead or scene.revive_scroll_count()!=scrolls-2:
+                  fail("Auto scroll revive failed")
+                  return
+              scene.auto_revive_scroll = false
+              scene.receive_player_damage(9999.0,"Test player","player")
+              if not scene.player_dead or scene.death_source!="Test player" or scene.death_source_type!="player":
+                  fail("Player death attribution failed")
+                  return
+              scene.death_tick(300.0)
+              if scene.player_dead or scene.player.position!=Vector3.ZERO or scene.revive_scroll_count()!=scrolls-2:
+                  fail("Automatic safe-zone respawn failed")
+                  return
+              scene.player.position = Vector3(12,0,27)
+              for slot in scene.bag_items.keys():
+                  if scene.bag_items[slot]==scene.REVIVE_SCROLL:
+                      scene.bag_items.erase(slot)
+              scene.auto_revive_scroll = true
+              scene.receive_player_damage(9999.0,"Zombie 1")
+              if not scene.player_dead or not scene.death_scroll_button.disabled:
+                  fail("No-scroll death must not auto revive")
+                  return
+              scene.return_to_safe_zone()
+              if scene.player_dead or scene.player.position!=Vector3.ZERO:
+                  fail("Manual safe-zone respawn failed")
+                  return
+              scene.auto_revive_scroll = false
+              print("PASS: Death UI, killer attribution, five-minute timeout, manual and automatic scroll consumption, safe-zone respawn")
               print("PASS: Separate SP/PP point balances and tabs, common buff caps, five special tiers, level gates, boss defense reduction, targeted damage buff, strongest-wins, 20-second expiry")
               quit(0)
           EOF
