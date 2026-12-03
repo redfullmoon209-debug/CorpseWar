@@ -48,13 +48,32 @@ var skill_slots: Array[int] = [-1,-1,-1]
 var skill_slot_selected := 0
 var skill_demo_tween: Tween
 var skill_demo_fx: Node3D
+var skill_job := 0
+const SKILL_JOBS := [["เริ่มต้น","Starter","初始"],["Striker","Striker","Striker"],["Ranger","Ranger","Ranger"],["Catalyst","Catalyst","Catalyst"],["Specialist","Specialist","Specialist"]]
 const SKILLS := [
-	{"id":0,"branch":0,"names":["ฟันกวาด","Sweep","横扫"],"level":1,"starter":true,"radius":2.5,"desc":["โจมตีพื้นที่รอบตัว","Area attack around the player","攻击周围区域"]},
-	{"id":1,"branch":0,"names":["โจมตีวงกว้าง","Wide Strike","广域斩"],"level":10,"starter":false,"radius":3.5,"desc":["ตัวอย่างสกิลหลังเปลี่ยนอาชีพ","Example job skill","转职技能示例"]},
-	{"id":2,"branch":0,"names":["คลื่นกระแทก","Shockwave","冲击波"],"level":20,"starter":false,"radius":4.5,"desc":["ตัวอย่างสกิลขั้นถัดไป","Example advanced skill","进阶技能示例"]},
-	{"id":3,"branch":1,"names":["ฟันตรง","Slash","直斩"],"level":1,"starter":true,"radius":2.0,"desc":["โจมตีเป้าหมายเดียวด้านหน้า","Strike one target ahead","攻击前方单个目标"]},
-	{"id":4,"branch":1,"names":["ฟันหนัก","Heavy Strike","重斩"],"level":1,"starter":true,"radius":2.0,"desc":["โจมตีเป้าหมายเดียวด้วยท่าฟันหนัก","Heavy single-target strike","重击单个目标"]},
-	{"id":5,"branch":1,"names":["ทะลวง","Piercing Strike","穿刺"],"level":10,"starter":false,"radius":3.0,"desc":["ตัวอย่างสกิลหลังเปลี่ยนอาชีพ","Example job skill","转职技能示例"]}
+	{"id":0,"job":0,"branch":0,"level":1,"starter":true,"radius":2.5,"names":["ฟันกวาด","Sweep","横扫"],"desc":["โจมตีพื้นที่รอบตัว","Area attack around the player","攻击周围区域"]},
+	{"id":1,"job":0,"branch":1,"level":1,"starter":true,"radius":2,"names":["ฟันตรง","Slash","直斩"],"desc":["โจมตีเป้าหมายเดียวด้านหน้า","Strike one target ahead","攻击前方单个目标"]},
+	{"id":2,"job":0,"branch":1,"level":1,"starter":true,"radius":2,"names":["ฟันหนัก","Heavy Strike","重斩"],"desc":["โจมตีเป้าหมายเดียวด้านหน้า","Strike one target ahead","攻击前方单个目标"]},
+	{"id":3,"job":1,"branch":0,"level":10,"starter":false,"radius":3,"names":["ดาบกวาด","Blade Sweep","剑刃横扫"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
+	{"id":4,"job":1,"branch":0,"level":20,"starter":false,"radius":4,"names":["คลื่นดาบ","Blade Wave","剑气"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
+	{"id":5,"job":1,"branch":0,"level":30,"starter":false,"radius":5,"names":["พายุคมดาบ","Blade Storm","剑刃风暴"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
+	{"id":6,"job":1,"branch":1,"level":10,"starter":false,"radius":2,"names":["แทงทะลวง","Piercing Thrust","穿刺"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
+	{"id":7,"job":1,"branch":1,"level":20,"starter":false,"radius":2.5,"names":["ฟันต่อเนื่อง","Combo Strike","连击"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
+	{"id":8,"job":2,"branch":0,"level":10,"starter":false,"radius":4,"names":["กระสุนระเบิด","Explosive Shot","爆裂射击"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
+	{"id":9,"job":2,"branch":0,"level":20,"starter":false,"radius":5,"names":["ยิงกวาด","Barrage","弹幕"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
+	{"id":10,"job":2,"branch":0,"level":30,"starter":false,"radius":6,"names":["ฝนกระสุน","Bullet Rain","弹雨"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
+	{"id":11,"job":2,"branch":1,"level":10,"starter":false,"radius":12,"names":["ยิงแม่นยำ","Precision Shot","精准射击"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
+	{"id":12,"job":2,"branch":1,"level":20,"starter":false,"radius":16,"names":["ยิงทะลุเกราะ","Armor Shot","穿甲射击"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
+	{"id":13,"job":3,"branch":0,"level":10,"starter":false,"radius":4,"names":["ระเบิดเคมี","Chemical Bomb","化学炸弹"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
+	{"id":14,"job":3,"branch":0,"level":20,"starter":false,"radius":5,"names":["หมอกสารเคมี","Chemical Cloud","化学云"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
+	{"id":15,"job":3,"branch":0,"level":30,"starter":false,"radius":6,"names":["ปฏิกิริยาลูกโซ่","Chain Reaction","连锁反应"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
+	{"id":16,"job":3,"branch":1,"level":10,"starter":false,"radius":7,"names":["ลูกบอลสารเคมี","Chemical Orb","化学球"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
+	{"id":17,"job":3,"branch":1,"level":20,"starter":false,"radius":9,"names":["สารกัดกร่อน","Corrosive Shot","腐蚀射击"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
+	{"id":18,"job":4,"branch":0,"level":10,"starter":false,"radius":3,"names":["ค้อนกระแทก","Hammer Smash","重锤冲击"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
+	{"id":19,"job":4,"branch":0,"level":20,"starter":false,"radius":4,"names":["คลื่นสนับสนุน","Support Wave","辅助波"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
+	{"id":20,"job":4,"branch":0,"level":30,"starter":false,"radius":5,"names":["ออร่าป้องกัน","Guard Aura","防御光环"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
+	{"id":21,"job":4,"branch":1,"level":10,"starter":false,"radius":2,"names":["หมัดหนัก","Power Fist","重拳"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
+	{"id":22,"job":4,"branch":1,"level":20,"starter":false,"radius":2.5,"names":["หมัดต่อเนื่อง","Fist Combo","连续拳"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]}
 ]
 var fashion := false
 var fashion_equipped := {}
@@ -824,9 +843,26 @@ func draw_character_info():
 func skill_name(id: int) -> String:
 	return str(SKILLS[id]["names"][bag_lang])
 
+func visible_skill_ids() -> Array[int]:
+	var ids: Array[int] = []
+	for record in SKILLS:
+		if int(record["job"])==skill_job and int(record["branch"])==skill_branch:
+			ids.append(int(record["id"]))
+	return ids
+
+func set_skill_job(job: int):
+	skill_job = job
+	skill_branch = 0
+	var ids := visible_skill_ids()
+	if not ids.is_empty():
+		skill_selected = ids[0]
+	draw_bag()
+
 func set_skill_branch(branch: int):
 	skill_branch = branch
-	skill_selected = 0 if branch==0 else 3
+	var ids := visible_skill_ids()
+	if not ids.is_empty():
+		skill_selected = ids[0]
 	draw_bag()
 
 func select_skill(id: int):
@@ -871,34 +907,39 @@ func draw_skills():
 	var range_caption := tr3("รัศมีตัวอย่าง","Preview radius","示例半径") if int(item["branch"])==0 else tr3("ระยะตัวอย่าง","Preview range","示例距离")
 	skill_label(bag_content,range_caption+" : "+str(item["radius"])+" m",Vector2(34,465),Vector2(420,30),16)
 	fixed_button(bag_content,tr3("เล่นท่าตัวอย่าง","Play preview","播放预览"),Vector2(34,511),Vector2(423,56),play_skill_demo)
-	var aoe := fixed_button(bag_content,tr3("AOE · โจมตีหมู่","AOE · Area","AOE · 群攻"),Vector2(490,78),Vector2(333,50),func(): set_skill_branch(0))
-	var single := fixed_button(bag_content,tr3("Single · เป้าหมายเดียว","Single · Target","Single · 单体"),Vector2(833,78),Vector2(339,50),func(): set_skill_branch(1))
+	for job in range(5):
+		var job_button := fixed_button(bag_content,str(SKILL_JOBS[job][bag_lang]),Vector2(490+job*138,78),Vector2(130,44),func(): set_skill_job(job))
+		job_button.add_theme_font_size_override("font_size",17)
+		if skill_job==job:
+			job_button.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
+	var aoe := fixed_button(bag_content,tr3("AOE · โจมตีหมู่","AOE · Area","AOE · 群攻"),Vector2(490,130),Vector2(333,44),func(): set_skill_branch(0))
+	var single := fixed_button(bag_content,tr3("Single · เป้าหมายเดียว","Single · Target","Single · 单体"),Vector2(833,130),Vector2(339,44),func(): set_skill_branch(1))
 	var active_branch := aoe if skill_branch==0 else single
 	active_branch.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
-	skill_label(bag_content,tr3("สายสกิลและเงื่อนไข","Skill path & requirements","技能路线与条件"),Vector2(490,137),Vector2(682,32),18)
-	var ids: Array[int] = [0,1,2] if skill_branch==0 else [3,4,5]
+	skill_label(bag_content,tr3("สายสกิลและเงื่อนไข","Skill path & requirements","技能路线与条件"),Vector2(490,179),Vector2(682,28),16)
+	var ids := visible_skill_ids()
 	for i in range(ids.size()):
 		var id: int = ids[i]
 		var record: Dictionary = SKILLS[id]
 		var x := 490.0+i*232.0
-		if i>0:
+		if i>0 and skill_job!=0:
 			var line := ColorRect.new()
 			line.color = Color("#928a7a")
 			line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			at(bag_content,line,Vector2(x-23,226),Vector2(23,3))
+			at(bag_content,line,Vector2(x-23,245),Vector2(23,3))
 		var unlocked: bool = record["starter"]
-		var b := fixed_button(bag_content,skill_name(id),Vector2(x,182),Vector2(218,88),func(): select_skill(id))
+		var b := fixed_button(bag_content,skill_name(id),Vector2(x,212),Vector2(218,66),func(): select_skill(id))
 		b.add_theme_font_size_override("font_size",20)
 		b.add_theme_stylebox_override("normal",flat(Color("#b7c9ae") if skill_selected==id else (Color.WHITE if unlocked else Color("#d6d1c8"))))
 		b.tooltip_text = str(record["desc"][bag_lang])
 		var state := tr3("พร้อมใช้","Available","可用") if unlocked else tr3("ยังล็อก","Locked","未解锁")
-		var status := skill_label(bag_content,state,Vector2(x,274),Vector2(218,28),15)
+		var status := skill_label(bag_content,state,Vector2(x,280),Vector2(218,28),15)
 		status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		status.add_theme_color_override("font_color",Color("#2f6937") if unlocked else Color("#85443c"))
 		var requirement := "Lv."+str(record["level"])
 		if not unlocked:
 			requirement += " / "+tr3("ต้องเปลี่ยนอาชีพ","Job required","需转职") if int(record["level"])==10 else " / "+tr3("สกิลก่อนหน้า","Previous skill","前置技能")
-		var req := skill_label(bag_content,requirement,Vector2(x,302),Vector2(218,34),14)
+		var req := skill_label(bag_content,requirement,Vector2(x,310),Vector2(218,34),14)
 		req.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	skill_label(bag_content,tr3("ช่องติดตั้งสกิล (เลือกได้ 3 ช่อง)","Quick slots (3 skills)","快捷技能（3格）"),Vector2(490,354),Vector2(682,38),19)
 	for i in range(3):
@@ -932,7 +973,7 @@ func play_skill_demo():
 	stage.add_child(skill_demo_fx)
 	var effect := MeshInstance3D.new()
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color("#f6aa39") if aoe else Color("#68b4ee")
+	mat.albedo_color = [Color("#f6aa39"),Color("#dd514a"),Color("#9669d9"),Color("#4ca6e5"),Color("#6abd88")][skill_job]
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	effect.material_override = mat
 	skill_demo_fx.add_child(effect)
