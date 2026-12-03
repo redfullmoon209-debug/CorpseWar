@@ -46,6 +46,21 @@ var skill_branch := 0
 var skill_selected := -1
 var skill_slots: Array[int] = [-1,-1,-1]
 var skill_slot_selected := 0
+# Temporary offline combat test: all defined attack skills can be assigned.
+var combat_mobs: Array[Node3D] = []
+var combat_target: Node3D
+var combat_energy := 100.0
+var combat_cooldowns: Dictionary = {}
+var basic_cooldown := 0.0
+var attack_pose := 0.0
+var combat_hud: Control
+var combat_buttons: Array[Button] = []
+var combat_slot_labels: Array[Label] = []
+var basic_button: Button
+var combat_status: Label
+var combat_energy_label: Label
+var combat_target_label: Label
+var status_time := 0.0
 var skill_demo_tween: Tween
 var skill_demo_fx: Node3D
 var skill_job := 0
@@ -522,6 +537,12 @@ func human(parent: Node3D, track_animation := true):
 
 func gameplay():
 	reset_ui()
+	combat_mobs.clear()
+	combat_target = null
+	combat_energy = 100.0
+	combat_cooldowns.clear()
+	basic_cooldown = 0.0
+	attack_pose = 0.0
 	world = Node3D.new()
 	add_child(world)
 	var env := WorldEnvironment.new()
@@ -550,6 +571,8 @@ func gameplay():
 			var p := center+Vector3(rng.randf_range(-25,25),0,rng.randf_range(-25,25))
 			spawn_mob(p,kind,1.8 if i == 10 else 1.0)
 	spawn_mob(Vector3(0,0,-200),10,4.5)
+	# A practice target outside the safe zone for immediate attack testing.
+	spawn_mob(Vector3(0,0,19),0,1.0,true)
 	legs.clear()
 	arms.clear()
 	player = Node3D.new()
@@ -565,7 +588,7 @@ func gameplay():
 	hud()
 	update_camera()
 
-func spawn_mob(pos: Vector3, kind: int, size_factor: float):
+func spawn_mob(pos: Vector3, kind: int, size_factor: float, practice := false):
 	var mob := Node3D.new()
 	world.add_child(mob)
 	mob.position = pos
@@ -575,12 +598,23 @@ func spawn_mob(pos: Vector3, kind: int, size_factor: float):
 	for side in [-1,1]:
 		mesh(mob,Vector3(0.25,0.85,0.25),Vector3(side*0.5,0.9,0),c)
 	mob.scale = Vector3.ONE*size_factor
-	if size_factor > 1.0:
-		var label := Label3D.new()
-		label.text = "WORLD BOSS" if kind==10 else "ELITE "+str(kind+1)
-		label.position.y = 2.4
-		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		mob.add_child(label)
+	var max_hp := roundi(100.0*size_factor)
+	if practice:
+		max_hp = 300
+	var title := "Training dummy" if practice else ("WORLD BOSS" if kind==10 else ("ELITE "+str(kind+1) if size_factor>1.0 else "Zombie "+str(kind+1)))
+	mob.set_meta("max_hp",max_hp)
+	mob.set_meta("hp",max_hp)
+	mob.set_meta("title",title)
+	mob.set_meta("spawn_pos",pos)
+	var label := Label3D.new()
+	label.name = "CombatHP"
+	label.text = title+"  "+str(max_hp)+"/"+str(max_hp)
+	label.position.y = 2.4
+	label.font_size = 28
+	label.pixel_size = 0.008
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	mob.add_child(label)
+	combat_mobs.append(mob)
 
 func hud():
 	var name_label := Label.new()
@@ -604,8 +638,9 @@ func hud():
 	stick.add_child(knob)
 	var hint := Label.new()
 	hint.text = "Left: move  |  Right: orbit  |  Pinch: zoom"
-	hint.position = Vector2(400,675)
+	hint.position = Vector2(350,675)
 	ui.add_child(hint)
+	create_combat_hud()
 	bag = Panel.new()
 	ui.add_child(bag)
 	bag.position = Vector2(44,35)
@@ -663,6 +698,7 @@ func change_tab(tab: int):
 
 func change_lang(lang: int):
 	bag_lang = lang
+	refresh_combat_slots()
 	draw_bag()
 
 func draw_bag():
@@ -945,16 +981,18 @@ func close_skill_details():
 	draw_bag()
 
 func install_skill():
-	if skill_selected<0 or not bool(SKILLS[skill_selected]["starter"]):
+	if skill_selected<0 or skill_group(str(SKILLS[skill_selected]["role"]))!=0:
 		return
 	for i in range(3):
 		if skill_slots[i]==skill_selected:
 			skill_slots[i]=-1
 	skill_slots[skill_slot_selected]=skill_selected
+	refresh_combat_slots()
 	draw_bag()
 
 func remove_skill(index: int):
 	skill_slots[index]=-1
+	refresh_combat_slots()
 	draw_bag()
 
 func skill_label(parent: Control, caption: String, pos: Vector2, extent: Vector2, font_size: int) -> Label:
@@ -990,7 +1028,7 @@ func weapon_catalog_text() -> String:
 # Inventory-sized skill tiles: no caption or text, temporary vector pictograms only.
 func skill_icon_slot(id: int, pos: Vector2, chosen: bool, action: Callable) -> Button:
 	var b := fixed_button(bag_content,"",pos,Vector2(INVENTORY_SLOT,INVENTORY_SLOT),action)
-	var locked := id>=0 and not bool(SKILLS[id]["starter"])
+	var locked := id>=0 and skill_group(str(SKILLS[id]["role"]))!=0
 	var bg := Color("#aaa9a5") if chosen else (Color("#e4e0d7") if locked else Color.WHITE)
 	var style := flat(bg)
 	if chosen:
@@ -1094,7 +1132,7 @@ func draw_skills():
 	if skill_job==4:
 		skill_label(bag_content,tr3("ยังไม่มีรายการสกิลใน NexTgenLeo","No Specialist skill catalog in NexTgenLeo","NexTgenLeo 暂无专家技能目录"),Vector2(490,260),Vector2(682,40),19)
 	elif skill_job!=0:
-		skill_label(bag_content,tr3("ดูข้อมูลเท่านั้น • ยังไม่เปลี่ยนอาชีพ","Preview only • job not unlocked","仅预览 • 职业未解锁"),Vector2(490,488),Vector2(682,20),14)
+		skill_label(bag_content,tr3("โหมดทดสอบ: ติดตั้งสกิลโจมตีได้ทุกอาชีพ","Test mode: all attack classes available","测试模式：可装备各职业攻击技能"),Vector2(490,488),Vector2(682,20),14)
 	skill_label(bag_content,tr3("ช่องสกิลฟรี 3 / 7","Free attack slots 3 / 7","免费攻击槽 3 / 7"),Vector2(490,509),Vector2(682,20),15)
 	for i in range(3):
 		var x := 490.0+i*100.0
@@ -1106,7 +1144,7 @@ func draw_skills():
 		remove.add_theme_stylebox_override("normal",flat(Color("#b94141")))
 		remove.add_theme_color_override("font_color",Color.WHITE)
 	var install := fixed_button(bag_content,tr3("ติดตั้ง","Assign","装备"),Vector2(1003,532),Vector2(169,64),install_skill)
-	install.disabled = item.is_empty() or not bool(item.get("starter",false))
+	install.disabled = item.is_empty() or skill_group(str(item.get("role","")) )!=0
 
 func play_skill_demo():
 	if skill_selected<0 or not is_instance_valid(inventory_model):
@@ -1289,11 +1327,212 @@ func sort_bag():
 	selected = -1
 	draw_bag()
 
+func create_combat_hud():
+	combat_buttons.clear()
+	combat_slot_labels.clear()
+	combat_hud = Control.new()
+	combat_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	at(ui,combat_hud,Vector2.ZERO,Vector2(1280,720))
+	for i in range(3):
+		var x := 958.0+i*82.0
+		var b := fixed_button(combat_hud,"",Vector2(x,535),Vector2(76,76),func(): cast_skill_slot(i))
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_stylebox_override("normal",flat(Color(0.10,0.14,0.17,0.84)))
+		b.add_theme_stylebox_override("disabled",flat(Color(0.10,0.14,0.17,0.45)))
+		b.add_theme_constant_override("icon_max_width",48)
+		combat_buttons.append(b)
+		var l := label_at(combat_hud,str(i+1),Vector2(x,611),Vector2(76,26))
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		combat_slot_labels.append(l)
+	basic_button = fixed_button(combat_hud,tr3("โจมตี","Attack","攻击"),Vector2(1130,424),Vector2(100,100),basic_attack)
+	basic_button.focus_mode = Control.FOCUS_NONE
+	basic_button.add_theme_stylebox_override("normal",flat(Color("#a65042")))
+	basic_button.add_theme_font_size_override("font_size",20)
+	var target_button := fixed_button(combat_hud,tr3("เลือกเป้า","Target","目标"),Vector2(1010,464),Vector2(110,60),cycle_combat_target)
+	target_button.focus_mode = Control.FOCUS_NONE
+	combat_energy_label = label_at(combat_hud,"",Vector2(20,45),Vector2(300,30))
+	combat_target_label = label_at(combat_hud,"",Vector2(415,14),Vector2(450,35))
+	combat_target_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	combat_status = label_at(combat_hud,"",Vector2(350,610),Vector2(580,44))
+	combat_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	refresh_combat_slots()
+	combat_tick(0.0)
+
+func refresh_combat_slots():
+	if not is_instance_valid(combat_hud):
+		return
+	for i in range(combat_buttons.size()):
+		var b := combat_buttons[i]
+		var id: int = skill_slots[i]
+		b.icon = null
+		b.text = ""
+		b.disabled = id<0
+		b.tooltip_text = "" if id<0 else skill_name(id)
+		if id>=0:
+			var image := Image.new()
+			if image.load_svg_from_string(skill_icon_svg(id))==OK:
+				b.icon = ImageTexture.create_from_image(image)
+	if is_instance_valid(basic_button):
+		basic_button.text = tr3("โจมตี","Attack","攻击")
+
+func combat_message(message: String):
+	if is_instance_valid(combat_status):
+		combat_status.text = message
+		status_time = 2.2
+
+func is_live_mob(mob: Node3D) -> bool:
+	return is_instance_valid(mob) and int(mob.get_meta("hp",0))>0
+
+func nearest_combat_target(max_range: float) -> Node3D:
+	var best: Node3D = null
+	var best_distance := max_range
+	for mob in combat_mobs:
+		if not is_live_mob(mob):
+			continue
+		var d := player.position.distance_to(mob.position)
+		if d<=best_distance:
+			best_distance = d
+			best = mob
+	return best
+
+func cycle_combat_target():
+	if not active or bag.visible:
+		return
+	var candidates: Array[Node3D] = []
+	for mob in combat_mobs:
+		if is_live_mob(mob) and player.position.distance_to(mob.position)<=30.0:
+			candidates.append(mob)
+	candidates.sort_custom(func(a: Node3D,b: Node3D): return player.position.distance_squared_to(a.position)<player.position.distance_squared_to(b.position))
+	if candidates.is_empty():
+		combat_target = null
+		combat_message(tr3("ไม่มีเป้าหมายใกล้เคียง","No nearby target","附近没有目标"))
+		return
+	combat_target = candidates[(candidates.find(combat_target)+1)%candidates.size()]
+
+func basic_attack():
+	if not active or bag.visible or basic_cooldown>0.0:
+		return
+	var attack_range := float(SOURCE_BASIC_ATTACK["range"])
+	if perform_combat_attack(attack_range,0.0,float(SOURCE_BASIC_ATTACK["power"]),-1):
+		basic_cooldown = float(SOURCE_BASIC_ATTACK["cooldown"])
+
+func cast_skill_slot(index: int):
+	if not active or bag.visible or index<0 or index>=skill_slots.size():
+		return
+	var id: int = skill_slots[index]
+	if id<0 or float(combat_cooldowns.get(id,0.0))>0.0:
+		return
+	var item: Dictionary = SKILLS[id]
+	if combat_energy<float(item["cost"]):
+		combat_message(tr3("พลังงานไม่พอ","Not enough energy","能量不足"))
+		return
+	if perform_combat_attack(float(item["range"]),float(item["radius"]),float(item["power"]),id):
+		combat_energy -= float(item["cost"])
+		combat_cooldowns[id] = float(item["cooldown"])
+
+func perform_combat_attack(reach: float, radius: float, power: float, id: int) -> bool:
+	if absf(player.position.x)<=15.0 and absf(player.position.z)<=15.0:
+		combat_message(tr3("ออกจาก Safe Zone ก่อนโจมตี","Leave safe zone to attack","离开安全区后攻击"))
+		return false
+	if not is_live_mob(combat_target):
+		combat_target = nearest_combat_target(reach)
+	if not is_live_mob(combat_target) or player.position.distance_to(combat_target.position)>reach:
+		combat_message(tr3("ไม่มีเป้าหมายในระยะ","No target in range","目标不在范围内"))
+		return false
+	var center := combat_target.position
+	var direction := center-player.position
+	player.rotation.y = atan2(direction.x,direction.z)
+	attack_pose = 0.30
+	var base_attack := 15 if equipped.get("Right weapon","")=="Starter sword" else 5
+	var damage := maxi(1,roundi(float(base_attack)*power))
+	var hits := 0
+	if radius>0.0:
+		for mob in combat_mobs:
+			if is_live_mob(mob) and mob.position.distance_to(center)<=radius:
+				damage_mob(mob,damage)
+				hits += 1
+	else:
+		damage_mob(combat_target,damage)
+		hits = 1
+	combat_effect(center,radius,id)
+	combat_message(tr3("ความเสียหาย ","Damage ","伤害 ")+str(damage)+"  × "+str(hits)+tr3(" เป้าหมาย"," targets"," 目标"))
+	return true
+
+func damage_mob(mob: Node3D, damage: int):
+	var hp := maxi(0,int(mob.get_meta("hp",0))-damage)
+	mob.set_meta("hp",hp)
+	var label := mob.get_node_or_null("CombatHP") as Label3D
+	if label!=null:
+		label.text = str(mob.get_meta("title"))+"  "+str(hp)+"/"+str(mob.get_meta("max_hp"))
+	if hp==0:
+		mob.hide()
+		if combat_target==mob:
+			combat_target=null
+		get_tree().create_timer(8.0).timeout.connect(func():
+			if is_instance_valid(mob):
+				mob.set_meta("hp",mob.get_meta("max_hp"))
+				if is_instance_valid(label):
+					label.text=str(mob.get_meta("title"))+"  "+str(mob.get_meta("hp"))+"/"+str(mob.get_meta("max_hp"))
+				mob.show()
+		)
+
+func combat_effect(center: Vector3, radius: float, id: int):
+	var fx := MeshInstance3D.new()
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.83
+	ring.outer_radius = 1.0
+	fx.mesh = ring
+	var mat := StandardMaterial3D.new()
+	var job := int(SKILLS[id]["job"]) if id>=0 else 0
+	mat.albedo_color = [Color("#f6aa39"),Color("#dd514a"),Color("#9669d9"),Color("#4ca6e5"),Color("#6abd88")][job]
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fx.material_override = mat
+	world.add_child(fx)
+	fx.position = center+Vector3(0,0.12,0)
+	fx.scale = Vector3(0.2,0.1,0.2)
+	var extent := maxf(radius,0.7)
+	var tween := fx.create_tween()
+	tween.tween_property(fx,"scale",Vector3(extent,0.1,extent),0.28)
+	tween.tween_callback(fx.queue_free)
+
+func combat_tick(delta: float):
+	basic_cooldown = maxf(0.0,basic_cooldown-delta)
+	combat_energy = minf(100.0,combat_energy+delta*6.0)
+	for id in combat_cooldowns:
+		combat_cooldowns[id]=maxf(0.0,float(combat_cooldowns[id])-delta)
+	if not is_instance_valid(combat_hud):
+		return
+	combat_energy_label.text = "MP "+str(floori(combat_energy))+"/100"
+	if is_live_mob(combat_target):
+		combat_target_label.text = str(combat_target.get_meta("title"))+"  HP "+str(combat_target.get_meta("hp"))+"/"+str(combat_target.get_meta("max_hp"))
+	else:
+		combat_target_label.text = ""
+	for i in range(combat_buttons.size()):
+		var id: int = skill_slots[i]
+		var cd := float(combat_cooldowns.get(id,0.0))
+		combat_buttons[i].disabled = id<0 or cd>0.0
+		combat_slot_labels[i].text = str(snappedf(cd,0.1))+"s" if cd>0.0 else str(i+1)
+	basic_button.disabled = basic_cooldown>0.0
+	status_time = maxf(0.0,status_time-delta)
+	if status_time==0.0:
+		combat_status.text = ""
+
 func _input(event):
 	if not active or bag.visible:
 		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.physical_keycode:
+			KEY_F: basic_attack()
+			KEY_1: cast_skill_slot(0)
+			KEY_2: cast_skill_slot(1)
+			KEY_3: cast_skill_slot(2)
+			KEY_TAB: cycle_combat_target()
+		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
+			if event.position.x>=950 and event.position.y>=420:
+				return
 			touches[event.index] = event.position
 			if event.position.x < 280 and event.position.y > 380 and move_id == -1:
 				move_id = event.index
@@ -1334,7 +1573,8 @@ func _input(event):
 func _process(delta):
 	if not active:
 		return
-	var axis := move_axis
+	combat_tick(delta)
+	var axis := Vector2.ZERO if bag.visible else move_axis
 	if not bag.visible:
 		axis += Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
 	axis = axis.limit_length()
@@ -1351,6 +1591,10 @@ func _process(delta):
 	else:
 		for part in legs+arms:
 			part.rotation.x = lerpf(part.rotation.x,0,0.2)
+	if attack_pose>0.0:
+		attack_pose=maxf(0.0,attack_pose-delta)
+		if arms.size()>0:
+			arms[0].rotation.x = -sin(attack_pose/0.30*PI)*1.65
 	knob.position = Vector2(46,46)+move_axis*44
 	update_camera()
 
