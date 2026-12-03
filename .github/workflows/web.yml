@@ -18,14 +18,27 @@ jobs:
         run: |
           mkdir -p ~/.local/share/godot/export_templates
           cp -r /root/.local/share/godot/export_templates/* ~/.local/share/godot/export_templates/ 2>/dev/null || true
+      - name: Checkout open-source fonts
+        uses: actions/checkout@v4
+        with:
+          repository: google/fonts
+          path: .font-source
+          sparse-checkout: |
+            ofl/notosansthailooped
+            ofl/notosanssc
+          sparse-checkout-cone-mode: true
+          persist-credentials: false
       - name: Prepare multilingual game fonts
         run: |
           set -eu
           mkdir -p fonts
-          curl --fail --location --retry 3 --output fonts/NotoSansThaiLooped.ttf 'https://raw.githubusercontent.com/google/fonts/main/ofl/notosansthailooped/NotoSansThaiLooped%5Bwdth%2Cwght%5D.ttf'
-          curl --fail --location --retry 3 --output fonts/NotoSansSC.ttf 'https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf'
-          curl --fail --location --retry 3 --output fonts/OFL-Thai.txt 'https://raw.githubusercontent.com/google/fonts/main/ofl/notosansthailooped/OFL.txt'
-          curl --fail --location --retry 3 --output fonts/OFL-SC.txt 'https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/OFL.txt'
+          cp .font-source/ofl/notosansthailooped/NotoSansThaiLooped*.ttf fonts/NotoSansThaiLooped.ttf
+          cp .font-source/ofl/notosanssc/NotoSansSC*.ttf fonts/NotoSansSC.ttf
+          cp .font-source/ofl/notosansthailooped/OFL.txt fonts/OFL-Thai.txt
+          cp .font-source/ofl/notosanssc/OFL.txt fonts/OFL-SC.txt
+          rm -rf .font-source
+          test -s fonts/NotoSansThaiLooped.ttf
+          test -s fonts/NotoSansSC.ttf
           cat > fonts/ui_font.tres <<'EOF'
           [gd_resource type="FontVariation" load_steps=3 format=3]
           [ext_resource type="FontFile" path="res://fonts/NotoSansThaiLooped.ttf" id="1"]
