@@ -76,6 +76,16 @@ var skill_demo_fx: Node3D
 var skill_job := 0
 const SUPPORT_FIRST := 115
 const SUPPORT_COUNT := 13
+const SUPPORT_SPECIAL_FIRST := 128
+const SUPPORT_TOTAL := 15
+const SPECIAL_VALUES := [30,50,75,85,100]
+var support_test_level := 20
+var support_weapon_path := 0
+var support_special_button: Button
+var support_weapon_button: Button
+var support_special_label: Label
+var support_level_button: Button
+var support_recipient: Node3D
 const SUPPORT_MAX_LEVEL := 10
 const SUPPORT_TEST_SP := 20
 var support_levels: Dictionary = {}
@@ -216,19 +226,21 @@ const SKILLS := [
 	{"name":"วิชาป้องกัน","tier":"initial","role":"passive_defense","cost":0,"cooldown":0,"range":3,"power":0,"radius":0,"id":112,"job":4,"branch":1,"starter":false,"level":10,"names":["วิชาป้องกัน","Defense Mastery","防御精通"],"prototype":true},
 	{"name":"วิชาชีวิต","tier":"initial","role":"passive_hp","cost":0,"cooldown":0,"range":3,"power":0,"radius":0,"id":113,"job":4,"branch":1,"starter":false,"level":10,"names":["วิชาชีวิต","Life Mastery","生命精通"],"prototype":true},
 	{"name":"วิชาพลังงาน","tier":"initial","role":"passive_stamina","cost":0,"cooldown":0,"range":3,"power":0,"radius":0,"id":114,"job":4,"branch":1,"starter":false,"level":10,"names":["วิชาพลังงาน","Energy Mastery","能量精通"],"prototype":true},
-	{"id":115,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมพละกำลัง","names":["เสริมพละกำลัง","Strength Boost","力量强化"],"support_key":"STR","amount":10,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
-	{"id":116,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมความอึด","names":["เสริมความอึด","Stamina Boost","耐力强化"],"support_key":"STA","amount":10,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
-	{"id":117,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมสติปัญญา","names":["เสริมสติปัญญา","Intelligence Boost","智力强化"],"support_key":"INT","amount":10,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
-	{"id":118,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมความแม่นยำ","names":["เสริมความแม่นยำ","Dexterity Boost","敏捷精通"],"support_key":"DEX","amount":10,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
-	{"id":119,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมความคล่องตัว","names":["เสริมความคล่องตัว","Agility Boost","灵活强化"],"support_key":"AGI","amount":10,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
-	{"id":120,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เพิ่มพลังชีวิต","names":["เพิ่มพลังชีวิต","Max HP Boost","生命上限强化"],"support_key":"HP","amount":30,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
-	{"id":121,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เพิ่มมานา","names":["เพิ่มมานา","Max MP Boost","法力上限强化"],"support_key":"MP","amount":30,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
-	{"id":122,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมป้องกัน","names":["เสริมป้องกัน","Defense Boost","防御强化"],"support_key":"DEF","amount":20,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
-	{"id":123,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมดาเมจ","names":["เสริมดาเมจ","Damage Boost","伤害强化"],"support_key":"DMG","amount":20,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
-	{"id":124,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมคริติคอลดาเมจ","names":["เสริมคริติคอลดาเมจ","Critical Damage Boost","暴击伤害强化"],"support_key":"CRIT DMG","amount":30,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
-	{"id":125,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เพิ่มความเร็ววิ่ง","names":["เพิ่มความเร็ววิ่ง","Run Speed Boost","移动速度强化"],"support_key":"SPEED","amount":20,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":115,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมพละกำลัง","names":["เสริมพละกำลัง","Strength Boost","力量强化"],"support_key":"STR","amount":4,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":116,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมความอึด","names":["เสริมความอึด","Stamina Boost","耐力强化"],"support_key":"STA","amount":4,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":117,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมสติปัญญา","names":["เสริมสติปัญญา","Intelligence Boost","智力强化"],"support_key":"INT","amount":4,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":118,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมความแม่นยำ","names":["เสริมความแม่นยำ","Dexterity Boost","敏捷精通"],"support_key":"DEX","amount":4,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":119,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมความคล่องตัว","names":["เสริมความคล่องตัว","Agility Boost","灵活强化"],"support_key":"AGI","amount":4,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":120,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เพิ่มพลังชีวิต","names":["เพิ่มพลังชีวิต","Max HP Boost","生命上限强化"],"support_key":"HP","amount":2,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":121,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เพิ่มมานา","names":["เพิ่มมานา","Max MP Boost","法力上限强化"],"support_key":"MP","amount":2,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":122,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมป้องกัน","names":["เสริมป้องกัน","Defense Boost","防御强化"],"support_key":"DEF","amount":2,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":123,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมดาเมจ","names":["เสริมดาเมจ","Damage Boost","伤害强化"],"support_key":"DMG","amount":2,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":124,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เสริมคริติคอลดาเมจ","names":["เสริมคริติคอลดาเมจ","Critical Damage Boost","暴击伤害强化"],"support_key":"CRIT DMG","amount":2,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":125,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"เพิ่มความเร็ววิ่ง","names":["เพิ่มความเร็ววิ่ง","Run Speed Boost","移动速度强化"],"support_key":"SPEED","amount":2,"duration":600,"cost":4,"cooldown":10,"range":15,"radius":15,"power":0,"prototype":true},
 	{"id":126,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"ฟื้นฟู HP และ MP","names":["ฟื้นฟู HP และ MP","Regeneration","生命法力恢复"],"support_key":"REGEN","amount":5,"duration":600,"cost":6,"cooldown":15,"range":15,"radius":15,"power":0,"prototype":true},
-	{"id":127,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"ชุบชีวิต","names":["ชุบชีวิต","Revive","复活"],"support_key":"REVIVE","amount":30,"duration":0,"cost":25,"cooldown":30,"range":15,"radius":15,"power":0,"prototype":true}
+	{"id":127,"job":4,"branch":-1,"starter":false,"tier":"initial","role":"buff_support","level":10,"name":"ชุบชีวิต","names":["ชุบชีวิต","Revive","复活"],"support_key":"REVIVE","amount":2,"duration":0,"cost":25,"cooldown":30,"range":15,"radius":15,"power":0,"prototype":true},
+	{"id":128,"job":4,"branch":0,"starter":false,"tier":"special","role":"buff_support","level":20,"name":"ค้อนทำลายเกราะบอส","names":["ค้อนทำลายเกราะบอส","Boss Armor Break","首领破甲"],"support_key":"BOSS BREAK","amount":30,"duration":20,"cost":10,"cooldown":20,"range":15,"radius":0,"power":0,"prototype":true,"special":true},
+	{"id":129,"job":4,"branch":1,"starter":false,"tier":"special","role":"buff_support","level":20,"name":"ถุงมือเสริมดาเมจ","names":["ถุงมือเสริมดาเมจ","Power Surge","能量增伤"],"support_key":"POWER SURGE","amount":30,"duration":20,"cost":10,"cooldown":20,"range":15,"radius":0,"power":0,"prototype":true,"special":true}
 ]
 var fashion := false
 var fashion_equipped := {}
@@ -690,6 +702,9 @@ func spawn_mob(pos: Vector3, kind: int, size_factor: float, practice := false):
 	mob.set_meta("hp",max_hp)
 	mob.set_meta("title",title)
 	mob.set_meta("spawn_pos",pos)
+	mob.set_meta("is_boss",kind==10)
+	mob.set_meta("base_def",50.0 if kind==10 else 0.0)
+	mob.set_meta("armor_break",{})
 	var label := Label3D.new()
 	label.name = "CombatHP"
 	label.text = title+"  "+str(max_hp)+"/"+str(max_hp)
@@ -954,7 +969,7 @@ func draw_inventory():
 
 func base_damage() -> int:
 	var raw := 5+(10 if equipped.get("Right weapon","")=="Starter sword" else 0)+roundi(support_value("STR")*0.2)
-	return roundi(float(raw)*(1.0+support_value("DMG")/100.0))
+	return roundi(float(raw)*(1.0+support_value("DMG")/100.0)*(1.0+support_value("POWER SURGE")/100.0))
 
 func skill_damage(power: float, job: int = 0) -> int:
 	var damage := float(base_damage())+(support_value("INT")*0.2 if job==3 else 0.0)
@@ -1044,10 +1059,10 @@ func visible_skill_ids() -> Array[int]:
 	var ids: Array[int] = []
 	for record in SKILLS:
 		if support_catalog and skill_job==4:
-			if record.has("support_key"):
+			if record.has("support_key") and not record.get("special",false):
 				ids.append(int(record["id"]))
 		elif int(record["job"])==skill_job and int(record["branch"])==skill_branch:
-			if skill_job!=4 or skill_group(str(record["role"]))!=1:
+			if skill_job!=4 or skill_group(str(record["role"]))!=1 or record.get("special",false):
 				ids.append(int(record["id"]))
 	return ids
 
@@ -1154,6 +1169,8 @@ func skill_icon_svg(id: int) -> String:
 	var record: Dictionary = SKILLS[id]
 	var group := skill_group(str(record["role"]))
 	if record.has("support_key"):
+		if record.get("special",false):
+			return '<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 48 48"><path d="M24 5 L40 12 V28 L24 43 L8 28 V12 Z M12 36 L36 12 M24 9 V39" fill="none" stroke="#d69b35" stroke-width="3"/></svg>'
 		var paths := [
 			"M8 37 L36 9 M12 24 L24 36 M24 12 L36 24",
 			"M24 6 L40 12 V24 Q36 36 24 43 Q12 36 8 24 V12 Z",
@@ -1208,13 +1225,13 @@ func draw_skills():
 		var detail_close := fixed_button(bag_content,"X",Vector2(426,86),Vector2(34,34),close_skill_details)
 		detail_close.add_theme_stylebox_override("normal",flat(Color("#b94141")))
 		detail_close.add_theme_color_override("font_color",Color.WHITE)
-		skill_label(bag_content,skill_name(skill_selected)+("  Lv."+str(support_level(skill_selected))+"/"+str(SUPPORT_MAX_LEVEL) if item.has("support_key") else ""),Vector2(34,339),Vector2(423,30),18)
+		skill_label(bag_content,skill_name(skill_selected)+("  Lv."+str(support_level(skill_selected))+"/"+str(support_max_level(skill_selected)) if item.has("support_key") else ""),Vector2(34,339),Vector2(423,30),18)
 		var role := str(item.get("role",""))
 		var group := skill_group(role)
 		var stat_text := tr3("ระยะ","Range","距离")+": "+str(item["range"])+" m   "+tr3("รัศมี","Radius","半径")+": "+str(item["radius"])+" m"
 		skill_label(bag_content,stat_text,Vector2(34,373),Vector2(423,29),16)
 		if item.has("support_key"):
-			var next_level := mini(SUPPORT_MAX_LEVEL,support_level(skill_selected)+1)
+			var next_level := mini(support_max_level(skill_selected),support_level(skill_selected)+1)
 			var next_item := support_scaled_item(skill_selected,next_level)
 			skill_label(bag_content,tr3("ขั้นถัดไป: ","Next level: ","下一级：")+support_description(next_item),Vector2(34,405),Vector2(423,29),15)
 		else:
@@ -1234,11 +1251,11 @@ func draw_skills():
 		if item.has("support_key"):
 			var id := skill_selected
 			var up := fixed_button(bag_content,tr3("อัปสกิล +1 (1 SP)","Upgrade +1 (1 SP)","升级 +1 (1 SP)"),Vector2(34,500),Vector2(423,52),func(): upgrade_support_skill(id))
-			up.disabled = support_sp<=0 or support_level(id)>=SUPPORT_MAX_LEVEL
+			up.disabled = support_sp<=0 or support_level(id)>=support_max_level(id) or (id>=SUPPORT_SPECIAL_FIRST and support_test_level<(support_level(id)+1)*20)
 		else:
 			var play := fixed_button(bag_content,tr3("เล่นท่าตัวอย่าง","Play preview","播放预览"),Vector2(34,500),Vector2(423,52),play_skill_demo)
 			play.disabled = group!=0
-		skill_label(bag_content,("SP: "+str(support_sp)+" | "+(tr3("10 นาที","10 min","10分钟") if item.get("support_key","")!="REVIVE" else tr3("ชุบทันที","Instant revive","立即复活"))) if item.has("support_key") else tr3("ค่าทดสอบ CorpseWar","CorpseWar prototype values","CorpseWar 测试数值"),Vector2(34,554),Vector2(423,24),13)
+		skill_label(bag_content,("SP: "+str(support_sp)+" | "+((tr3("20 วินาที","20 sec","20秒") if item.get("special",false) else tr3("10 นาที","10 min","10分钟")) if item.get("support_key","")!="REVIVE" else tr3("ชุบทันที","Instant revive","立即复活"))) if item.has("support_key") else tr3("ค่าทดสอบ CorpseWar","CorpseWar prototype values","CorpseWar 测试数值"),Vector2(34,554),Vector2(423,24),13)
 	for job in range(5):
 		var job_button := fixed_button(bag_content,str(SKILL_JOBS[job][bag_lang]),Vector2(490+job*138,78),Vector2(130,40),func(): set_skill_job(job))
 		job_button.add_theme_font_size_override("font_size",17)
@@ -1591,8 +1608,14 @@ func max_health(unit: Node3D = null) -> float:
 func max_mana(unit: Node3D = null) -> float:
 	return 100.0*(1.0+support_value("MP",unit)/100.0)
 
+func support_max_level(id: int) -> int:
+	return 5 if id>=SUPPORT_SPECIAL_FIRST else SUPPORT_MAX_LEVEL
+
 func support_level(id: int) -> int:
-	return clampi(int(support_levels.get(id,1)),1,SUPPORT_MAX_LEVEL)
+	return clampi(int(support_levels.get(id,1)),1,support_max_level(id))
+
+func special_level_available(id: int) -> bool:
+	return id<SUPPORT_SPECIAL_FIRST or support_test_level>=support_level(id)*20
 
 func support_progress_key() -> String:
 	return (current_account+"|"+character_name).sha256_text()
@@ -1606,9 +1629,9 @@ func load_support_progress():
 	var key := support_progress_key()
 	var saved: Variant = cfg.get_value(key,"levels",{})
 	if saved is Dictionary:
-		for i in range(SUPPORT_COUNT):
+		for i in range(SUPPORT_TOTAL):
 			var id := SUPPORT_FIRST+i
-			support_levels[id] = clampi(int(saved.get(id,1)),1,SUPPORT_MAX_LEVEL)
+			support_levels[id] = clampi(int(saved.get(id,1)),1,support_max_level(id))
 	support_sp = clampi(int(cfg.get_value(key,"sp",SUPPORT_TEST_SP)),0,SUPPORT_TEST_SP)
 
 func save_support_progress():
@@ -1620,29 +1643,37 @@ func save_support_progress():
 	cfg.save("user://corpsewar_support.cfg")
 
 func upgrade_support_skill(id: int) -> bool:
-	if id<SUPPORT_FIRST or id>=SUPPORT_FIRST+SUPPORT_COUNT or support_sp<=0 or support_level(id)>=SUPPORT_MAX_LEVEL:
+	if id<SUPPORT_FIRST or id>=SUPPORT_FIRST+SUPPORT_TOTAL or support_sp<=0 or support_level(id)>=support_max_level(id) or (id>=SUPPORT_SPECIAL_FIRST and support_test_level<(support_level(id)+1)*20):
 		return false
 	support_levels[id] = support_level(id)+1
 	support_sp -= 1
 	save_support_progress()
 	refresh_combat_slots()
+	refresh_special_hud()
 	if is_instance_valid(bag) and bag.visible:
 		draw_bag()
 	return true
 
 func support_scaled_item(id: int, preview_level: int = -1) -> Dictionary:
 	var item: Dictionary = SKILLS[id].duplicate(true)
-	var level := support_level(id) if preview_level<0 else clampi(preview_level,1,SUPPORT_MAX_LEVEL)
+	var level := support_level(id) if preview_level<0 else clampi(preview_level,1,support_max_level(id))
 	var scale := 1.0+0.1*float(level-1)
-	item["amount"] = snappedf(float(item["amount"])*scale,0.1)
-	if str(item["support_key"])=="REGEN":
+	if item.get("special",false):
+		item["amount"] = SPECIAL_VALUES[level-1]
+		item["required_level"] = level*20
+	elif str(item["support_key"])=="REGEN":
+		item["amount"] = snappedf(float(item["amount"])*scale,0.1)
 		item["mp_regen"] = snappedf(3.0*scale,0.1)
+	else:
+		item["amount"] = float(item["amount"])*level
 	item["skill_level"] = level
 	return item
 
 func support_description(item: Dictionary) -> String:
 	var key := str(item["support_key"])
 	var amount := float(item["amount"])
+	if item.get("special",false):
+		return ("DEF -" if key=="BOSS BREAK" else "DMG +")+str(amount)+"% / 20s | Lv."+str(item["required_level"])
 	if key=="REVIVE":
 		return tr3("ชุบเพื่อน ฟื้น HP/MP ","Revive ally, restore HP/MP ","复活队友，恢复生命法力 ")+str(amount)+"%"
 	if key=="REGEN":
@@ -1661,7 +1692,7 @@ func create_support_hud():
 	support_status.add_theme_font_size_override("font_size",15)
 	support_panel = Panel.new()
 	support_panel.add_theme_stylebox_override("panel",flat(Color(0.08,0.15,0.12,0.92)))
-	at(combat_hud,support_panel,Vector2(338,208),Vector2(900,132))
+	at(combat_hud,support_panel,Vector2(270,152),Vector2(968,188))
 	var title := label_at(support_panel,tr3("Specialist • บัฟทีม","Specialist • Team support","专家 • 团队增益"),Vector2(12,5),Vector2(350,28))
 	title.add_theme_font_size_override("font_size",17)
 	support_all = fixed_button(support_panel,tr3("บัฟทั้งหมด","Cast all","全部施放"),Vector2(674,4),Vector2(168,30),cast_all_support)
@@ -1685,12 +1716,52 @@ func create_support_hud():
 		l.add_theme_font_size_override("font_size",12)
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		support_labels.append(l)
+	support_weapon_button = fixed_button(support_panel,"",Vector2(12,139),Vector2(190,40),cycle_support_weapon)
+	support_weapon_button.focus_mode = Control.FOCUS_NONE
+	support_level_button = fixed_button(support_panel,"",Vector2(210,139),Vector2(150,40),cycle_support_test_level)
+	support_level_button.focus_mode = Control.FOCUS_NONE
+	var recipient_button := fixed_button(support_panel,tr3("เลือกผู้รับ","Recipient","选择受益者"),Vector2(370,139),Vector2(150,40),cycle_support_recipient)
+	recipient_button.focus_mode = Control.FOCUS_NONE
+	support_special_button = fixed_button(support_panel,"",Vector2(894,36),Vector2(64,64),cast_special_support)
+	support_special_button.focus_mode = Control.FOCUS_NONE
+	support_special_label = label_at(support_panel,"",Vector2(530,139),Vector2(428,40))
+	support_special_label.add_theme_font_size_override("font_size",14)
+	support_special_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	refresh_special_hud()
 	support_panel.hide()
+
+func cycle_support_weapon():
+	support_weapon_path = 1-support_weapon_path
+	refresh_special_hud()
+
+func cycle_support_test_level():
+	support_test_level = 20 if support_test_level>=100 else support_test_level+20
+	refresh_special_hud()
+
+func cycle_support_recipient():
+	var candidates: Array[Node3D] = [player]
+	candidates.append_array(nearby_support_allies(15.0))
+	support_recipient = candidates[(candidates.find(support_recipient)+1)%candidates.size()]
+	refresh_special_hud()
+
+func refresh_special_hud():
+	if not is_instance_valid(support_special_button):
+		return
+	var id := SUPPORT_SPECIAL_FIRST+support_weapon_path
+	var item := support_scaled_item(id)
+	support_weapon_button.text = tr3("ทดสอบ: ค้อน","Test: Hammer","测试：重锤") if support_weapon_path==0 else tr3("ทดสอบ: ถุงมือ","Test: Gauntlet","测试：拳套")
+	support_level_button.text = "Test Lv."+str(support_test_level)
+	var image := Image.new()
+	if image.load_svg_from_string(skill_icon_svg(id))==OK:
+		support_special_button.icon = ImageTexture.create_from_image(image)
+	support_special_button.tooltip_text = skill_name(id)+" | "+support_description(item)
+	support_special_label.text = support_description(item)+" | "+(str(support_recipient.get_meta("title","Self")) if is_instance_valid(support_recipient) else "Self")
 
 func toggle_support_panel():
 	if not active or bag.visible or not is_instance_valid(support_panel):
 		return
 	support_panel.visible = not support_panel.visible
+	refresh_special_hud()
 
 func cast_all_support():
 	if not active or bag.visible or not support_queue.is_empty():
@@ -1713,6 +1784,8 @@ func apply_support_buff(unit: Node3D, item: Dictionary):
 	var buffs := support_buffs(unit)
 	var old_hp := max_health(unit)
 	var old_mp := max_mana(unit)
+	if support_value(key,unit)>float(item["amount"]):
+		return
 	buffs[key] = {"amount":float(item["amount"]),"remaining":float(item["duration"]),"mp_regen":float(item.get("mp_regen",0.0)),"level":int(item.get("skill_level",1))}
 	if unit==player:
 		combat_health = minf(max_health(),combat_health+maxf(0.0,max_health()-old_hp))
@@ -1723,10 +1796,22 @@ func apply_support_buff(unit: Node3D, item: Dictionary):
 		unit.set_meta("mp",minf(max_mana(unit),float(unit.get_meta("mp"))+maxf(0.0,max_mana(unit)-old_mp)))
 		update_support_ally(unit)
 
+func cast_special_support() -> bool:
+	return cast_support_skill(SUPPORT_SPECIAL_FIRST+support_weapon_path)
+
+func apply_boss_break(mob: Node3D, item: Dictionary) -> bool:
+	if not is_live_mob(mob) or not bool(mob.get_meta("is_boss",false)):
+		return false
+	if boss_armor_break(mob)<=float(item["amount"]):
+		mob.set_meta("armor_break",{"amount":float(item["amount"]),"remaining":20.0,"level":int(item["skill_level"])})
+	return true
+
 func cast_support_skill(id: int) -> bool:
-	if not active or bag.visible or id<SUPPORT_FIRST or id>=SUPPORT_FIRST+SUPPORT_COUNT or motion_duration>0.0:
+	if not active or bag.visible or id<SUPPORT_FIRST or id>=SUPPORT_FIRST+SUPPORT_TOTAL or motion_duration>0.0:
 		return false
 	var item := support_scaled_item(id)
+	if item.get("special",false) and (not special_level_available(id) or int(item["branch"])!=support_weapon_path):
+		return false
 	if float(support_cooldowns.get(id,0.0))>0.0:
 		return false
 	if combat_energy<float(item["cost"]):
@@ -1734,7 +1819,20 @@ func cast_support_skill(id: int) -> bool:
 		return false
 	var key := str(item["support_key"])
 	var affected := 0
-	if key=="REVIVE":
+	if key=="BOSS BREAK":
+		if not is_live_mob(combat_target) or not bool(combat_target.get_meta("is_boss",false)) or player.position.distance_to(combat_target.position)>float(item["range"]):
+			combat_message(tr3("เลือกบอสในระยะก่อน","Select a boss in range","请选择范围内首领"))
+			return false
+		if not apply_boss_break(combat_target,item):
+			return false
+		affected = 1
+	elif key=="POWER SURGE":
+		var recipient := player
+		if is_instance_valid(support_recipient) and support_recipient!=player and float(support_recipient.get_meta("hp",0.0))>0.0 and player.position.distance_to(support_recipient.position)<=float(item["range"]):
+			recipient = support_recipient
+		apply_support_buff(recipient,item)
+		affected = 1
+	elif key=="REVIVE":
 		var fallen := nearby_support_allies(float(item["range"]),true)
 		if fallen.is_empty():
 			combat_message(tr3("ไม่มีเพื่อนที่ล้มในระยะ","No fallen ally in range","范围内无倒地队友"))
@@ -1790,6 +1888,13 @@ func age_support_buffs(buffs: Dictionary, delta: float):
 			buffs.erase(key)
 
 func support_tick(delta: float):
+	for mob in combat_mobs:
+		if is_instance_valid(mob):
+			var effect: Dictionary = mob.get_meta("armor_break",{})
+			if not effect.is_empty():
+				effect["remaining"] = maxf(0.0,float(effect["remaining"])-delta)
+				if float(effect["remaining"])<=0.0:
+					mob.set_meta("armor_break",{})
 	for id in support_cooldowns:
 		support_cooldowns[id] = maxf(0.0,float(support_cooldowns[id])-delta)
 	combat_health = minf(max_health(),combat_health+support_value("REGEN")*delta)
@@ -1820,6 +1925,9 @@ func support_tick(delta: float):
 		support_status.text = tr3("บัฟที่ทำงาน: ","Active buffs: ","生效增益：")+str(player_buffs.size())
 	if is_instance_valid(support_all):
 		support_all.disabled = not support_queue.is_empty()
+		if is_instance_valid(support_special_button):
+			var special_id := SUPPORT_SPECIAL_FIRST+support_weapon_path
+			support_special_button.disabled = not special_level_available(special_id) or float(support_cooldowns.get(special_id,0.0))>0.0 or motion_duration>0.0 or not support_queue.is_empty()
 		for i in range(support_buttons.size()):
 			var id := SUPPORT_FIRST+i
 			var cd := float(support_cooldowns.get(id,0.0))
@@ -1985,8 +2093,16 @@ func resolve_combat_hit(target: Node3D, radius: float, power: float, id: int):
 	combat_effect(center,radius,id)
 	combat_message(tr3("ความเสียหาย ","Damage ","伤害 ")+str(damage)+"  × "+str(hits)+tr3(" เป้าหมาย"," targets"," 目标"))
 
+func boss_armor_break(mob: Node3D) -> float:
+	var effect: Dictionary = mob.get_meta("armor_break",{})
+	return float(effect.get("amount",0.0)) if float(effect.get("remaining",0.0))>0.0 else 0.0
+
+func effective_mob_def(mob: Node3D) -> float:
+	return float(mob.get_meta("base_def",0.0))*(1.0-boss_armor_break(mob)/100.0)
+
 func damage_mob(mob: Node3D, damage: int):
-	var hp := maxi(0,int(mob.get_meta("hp",0))-damage)
+	var actual := maxi(1,roundi(float(damage)*100.0/(100.0+effective_mob_def(mob))))
+	var hp := maxi(0,int(mob.get_meta("hp",0))-actual)
 	mob.set_meta("hp",hp)
 	var label := mob.get_node_or_null("CombatHP") as Label3D
 	if label!=null:
@@ -1998,6 +2114,7 @@ func damage_mob(mob: Node3D, damage: int):
 		get_tree().create_timer(8.0).timeout.connect(func():
 			if is_instance_valid(mob):
 				mob.set_meta("hp",mob.get_meta("max_hp"))
+				mob.set_meta("armor_break",{})
 				if is_instance_valid(label):
 					label.text=str(mob.get_meta("title"))+"  "+str(mob.get_meta("hp"))+"/"+str(mob.get_meta("max_hp"))
 				mob.show()
@@ -2034,6 +2151,8 @@ func combat_tick(delta: float):
 	combat_energy_label.text = "MP "+str(floori(combat_energy))+"/"+str(roundi(max_mana()))
 	if is_live_mob(combat_target):
 		combat_target_label.text = str(combat_target.get_meta("title"))+"  HP "+str(combat_target.get_meta("hp"))+"/"+str(combat_target.get_meta("max_hp"))
+		if boss_armor_break(combat_target)>0.0:
+			combat_target_label.text += "  DEF -"+str(roundi(boss_armor_break(combat_target)))+"%"
 	else:
 		combat_target_label.text = ""
 	for i in range(combat_buttons.size()):
