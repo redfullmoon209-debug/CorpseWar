@@ -6,24 +6,35 @@ const fs=require('node:fs');
  const browser=await chromium.launch({args:['--no-sandbox','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  try{
  const desktop=await browser.newPage({viewport:{width:1280,height:720}});
+ desktop.on('console',m=>{if(m.type()==='error')console.log('DESKTOP CONSOLE',m.text())});
+ desktop.on('pageerror',e=>console.log('DESKTOP ERROR',String(e)));
+ async function clickAndVerify(page,x,y,predicate,label){
+  try{
+   await page.mouse.click(x,y,{delay:150});
+   await page.waitForFunction(predicate,null,{timeout:20000});
+  }catch(e){
+   console.log('FAILED CONTROL',label,JSON.stringify(await page.evaluate(()=>window.corpseWar)));
+   await page.screenshot({path:'evidence/failed-'+label+'.png'});
+   throw e;
+  }
+ }
  await desktop.goto('http://127.0.0.1:8080/');
  await desktop.locator('canvas').waitFor({timeout:60000});
  await desktop.waitForTimeout(8000);
  await desktop.waitForFunction(()=>window.corpseWar?.screen==='selection',null,{timeout:60000});
  assert.equal(await desktop.evaluate(()=>window.corpseWar.hud),false);
  await desktop.screenshot({path:'evidence/character-selection.png'});
- await desktop.mouse.click(970,647);
+ await desktop.mouse.click(970,647,{delay:150});
  await desktop.waitForFunction(()=>window.corpseWar?.screen==='creation');
  assert.equal(await desktop.evaluate(()=>window.corpseWar.hud),false);
  await desktop.mouse.click(950,184);
- await desktop.keyboard.type('Desktop Survivor');
- await desktop.mouse.click(1190,323);
- await desktop.mouse.click(1190,378);
- await desktop.mouse.click(1190,433);
- await desktop.mouse.click(1190,488);
- await desktop.waitForFunction(()=>window.corpseWar.draft_face===1&&window.corpseWar.draft_hair===1&&window.corpseWar.draft_skin===2&&window.corpseWar.draft_height>1.04);
+ await desktop.keyboard.type('Desktop Survivor',{delay:80});
+ await clickAndVerify(desktop,1198,321,()=>window.corpseWar.draft_face===1,'face');
+ await clickAndVerify(desktop,1198,376,()=>window.corpseWar.draft_hair===1,'hair');
+ await clickAndVerify(desktop,1198,431,()=>window.corpseWar.draft_skin===2,'skin');
+ await clickAndVerify(desktop,1198,486,()=>window.corpseWar.draft_height>1.04,'height');
  await desktop.screenshot({path:'evidence/character-creation.png'});
- await desktop.mouse.click(970,647);
+ await desktop.mouse.click(970,647,{delay:150});
  await desktop.waitForFunction(()=>window.corpseWar?.started,{},{timeout:60000});
  const d=await desktop.evaluate(()=>window.corpseWar);
  assert.equal(d.mobs,111);assert.equal(d.gender,'Male');assert.equal(d.hud,true);assert.equal(d.character_name,'Desktop Survivor');
@@ -49,7 +60,7 @@ const fs=require('node:fs');
  await mobile.touchscreen.tap(970,647);
  await mobile.waitForFunction(()=>window.corpseWar?.screen==='creation');
  await mobile.touchscreen.tap(950,184);
- await mobile.keyboard.type('Mobile Survivor');
+ await mobile.keyboard.type('Mobile Survivor',{delay:80});
  await mobile.touchscreen.tap(1100,240);
  await mobile.waitForFunction(()=>window.corpseWar.draft_gender==='Female');
  await mobile.touchscreen.tap(970,647);
