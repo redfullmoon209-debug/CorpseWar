@@ -632,6 +632,15 @@ jobs:
               if not scene.trade_active or not scene.bag.visible or scene.bag_tab!=4:
                   fail("Trade must open alongside inventory")
                   return
+              if scene.bag_content.get_node("TradeOwnName").text!=scene.character_name or scene.bag_content.get_node("TradePartnerName").text!="Test ally" or scene.bag_content.get_node("TradeBagName").text!=scene.tr3("กระเป๋าของฉัน","My bag","我的背包"):
+                  fail("Trade panel headings must display character names and my bag")
+                  return
+              scene.bag_content.get_node("TradeClose").pressed.emit()
+              if scene.trade_active:
+                  fail("Top-right X must cancel trade")
+                  return
+              scene.open_trade("Test ally")
+              print("PASS: Trade named columns and top-right cancellation")
               var old_bag = scene.bag_items.duplicate()
               var old_other = scene.trade_other_items.duplicate()
               if not scene.trade_add(0) or not scene.trade_add(0,true) or scene.trade_add(0):
