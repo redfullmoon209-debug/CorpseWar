@@ -25,6 +25,10 @@ var mobs: Array[Dictionary] = []
 var rng := RandomNumberGenerator.new()
 var attack_cd := 0.0
 var ui_open := false
+var item_icons := {}
+var ui_font: Font
+var attack_button: Button
+var bag_button: Button
 var visible_slots := 0
 var language := 0
 var tab := 0
@@ -126,11 +130,14 @@ func _ready() -> void:
 	if "--self-test" in OS.get_cmdline_user_args():
 		assert(mobs.size()==111)
 		assert(gear_keys.size()==10)
+		started=true
 		open_ui()
+		assert(ui_font != null and ui_font.has_char(0x0E01) and ui_font.has_char(0x80CC))
 		assert(workspace.find_child("InventorySlot0",true,false)!=null)
 		page=3
 		rebuild()
 		assert(workspace.find_child("InventorySlot399",true,false)!=null)
+		assert(workspace.find_child("InventorySlot399",true,false).size==Vector2(40,40))
 		print("CORPSE WAR SELF TEST PASS")
 		get_tree().quit()
 func safe(p: Vector3) -> bool:
@@ -178,7 +185,7 @@ func _process(dt: float) -> void:
 		player.position=HOME
 		hp=100
 	update_camera()
-	hud_stats.text="HP %d/100   Lv.%d   EXP %d   Gold %d   %s"%[hp,1+xp/100,xp,gold,"SAFE ZONE" if safe(player.position) else "CORPSE FIELD"]
+	hud_stats.text="HP %d/100   Lv.%d   EXP %d   Gold %d   %s"%[hp,1+xp/100,xp,gold,tr3("เขตปลอดภัย","Safe zone","安全区") if safe(player.position) else tr3("เขตซากผีดิบ","Corpse field","尸群区域")]
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval("window.corpseWar="+JSON.stringify({"started":started,"gender":gender,"mobs":mobs.size(),"position":[player.position.x,player.position.z],"page":page+1,"slots":400,"visible_slots":visible_slots,"ui":ui_open,"tab":tab,"distance":distance}))
 func attack() -> void:
@@ -259,9 +266,11 @@ func btn(parent: Control,t: String,p: Vector2,s: Vector2,cb: Callable,c: Color=C
 	b.text=t
 	b.position=p
 	b.size=s
-	b.add_theme_font_size_override("font_size",15)
+	b.add_theme_font_size_override("font_size",18)
 	b.add_theme_color_override("font_color",Color("#302d28"))
 	b.add_theme_color_override("font_hover_color",Color("#302d28"))
+	b.add_theme_color_override("font_pressed_color",Color("#302d28"))
+	b.add_theme_color_override("font_focus_color",Color("#302d28"))
 	var st := StyleBoxFlat.new()
 	st.bg_color=c
 	st.border_color=Color("#b0a997")
@@ -271,6 +280,39 @@ func btn(parent: Control,t: String,p: Vector2,s: Vector2,cb: Callable,c: Color=C
 	b.pressed.connect(cb)
 	parent.add_child(b)
 	return b
+func item_name(id: String) -> String:
+	var index := gear_keys.find(id)
+	if index>=0:
+		var en: String=["Right weapon","Left weapon","Mask","Cloak","Loot robot","Helmet","Shirt","Gloves","Trousers","Boots"][index]
+		return tr3(gear_th[index],en,gear_cn[index])
+	if id=="potion": return tr3("ยาฟื้นฟู HP","HP potion","生命药水")
+	return id
+func item_icon(id: String) -> Texture2D:
+	if item_icons.has(id): return item_icons[id]
+	var shapes := {
+		"weapon":'<path d="M25 6 L28 3 L29 12 L13 28 L8 23 Z" fill="#bdc7d2"/><path d="M5 20 L15 30 M5 30 L10 25" stroke="#996a36" stroke-width="4"/>',
+		"weapon_left":'<path d="M25 6 L28 3 L29 12 L13 28 L8 23 Z" fill="#bdc7d2"/><path d="M5 20 L15 30 M5 30 L10 25" stroke="#996a36" stroke-width="4"/>',
+		"hat":'<path d="M5 20 Q5 5 17 5 Q29 5 29 20 L29 26 L21 26 L21 17 L13 17 L13 26 L5 26Z" fill="#687a8c"/>',
+		"shirt":'<path d="M11 5 L5 9 L1 17 L8 21 L11 16 L11 31 L23 31 L23 16 L26 21 L33 17 L29 9 L23 5 L17 10 Z" fill="#4c7193"/>',
+		"gloves":'<path d="M7 30 L5 16 L8 13 L11 18 L11 6 Q13 2 15 6 L15 15 L17 4 L20 4 L20 15 L23 6 L26 7 L25 18 L28 11 L31 13 L27 27 L23 30Z" fill="#786451"/>',
+		"pants":'<path d="M7 4 H27 L29 31 H19 L17 15 L15 31 H5 Z" fill="#59616e"/>',
+		"shoes":'<path d="M8 4 H20 V19 L28 22 Q32 24 32 30 H4 V22 L8 18Z" fill="#68503b"/>',
+		"potion":'<path d="M12 4 H22 V11 L27 17 Q32 30 17 31 Q2 30 7 17 L12 11Z" fill="#d65858" stroke="#813c3c" stroke-width="1.5"/><path d="M11 4 H23 V8 H11Z" fill="#ab8a59"/><path d="M17 16 V25 M12.5 20.5 H21.5" stroke="white" stroke-width="2"/>'
+	}
+	var body: String=shapes.get(id,'<rect x="7" y="7" width="20" height="20" rx="3" fill="#74828d"/>')
+	var img := Image.new()
+	img.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34">'+body+'</svg>')
+	var tex := ImageTexture.create_from_image(img)
+	item_icons[id]=tex
+	return tex
+func set_item_icon(b: Button,id: String) -> void:
+	b.text=""
+	if id!="":
+		b.icon=item_icon(id)
+		b.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		b.expand_icon=true
+		b.add_theme_constant_override("icon_max_width",32)
+		b.tooltip_text=item_name(id)
 func build_hud() -> void:
 	hud=CanvasLayer.new()
 	add_child(hud)
@@ -278,6 +320,16 @@ func build_hud() -> void:
 	ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	ui.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	hud.add_child(ui)
+	var font_theme := Theme.new()
+	if ResourceLoader.exists("res://fonts/Latin.ttf") and ResourceLoader.exists("res://fonts/Thai.ttf") and ResourceLoader.exists("res://fonts/Chinese.otf"):
+		var latin := load("res://fonts/Latin.ttf") as FontFile
+		var thai := load("res://fonts/Thai.ttf") as FontFile
+		var chinese := load("res://fonts/Chinese.otf") as FontFile
+		latin.fallbacks=[thai,chinese]
+		ui_font=latin
+		font_theme.default_font=ui_font
+	font_theme.default_font_size=18
+	ui.theme=font_theme
 	hud_stats=label_at(ui,"",Vector2(15,12),Vector2(800,36),Color.WHITE)
 	joy=panel(ui,Vector2(26,520),Vector2(140,140),Color(0.8,0.8,0.8,.3))
 	joy.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -287,8 +339,8 @@ func build_hud() -> void:
 	knob.size=Vector2(36,36)
 	knob.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	joy.add_child(knob)
-	btn(ui,"ATTACK",Vector2(1120,580),Vector2(130,100),attack)
-	btn(ui,"BAG",Vector2(1140,20),Vector2(110,50),open_ui)
+	attack_button=btn(ui,tr3("โจมตี","Attack","攻击"),Vector2(1120,580),Vector2(130,100),attack)
+	bag_button=btn(ui,tr3("กระเป๋า","Bag","背包"),Vector2(1140,20),Vector2(110,50),open_ui)
 	btn(ui,"1",Vector2(1020,580),Vector2(80,65),attack)
 	btn(ui,"2",Vector2(1020,500),Vector2(80,65),attack)
 	btn(ui,"3",Vector2(1120,500),Vector2(80,65),attack)
@@ -303,7 +355,7 @@ func enter(g: String) -> void:
 	start_screen.hide()
 	started=true
 func open_ui() -> void:
-	if ui_open: return
+	if ui_open or not started: return
 	ui_open=true
 	stick=Vector2.ZERO
 	joy_id=-1
@@ -320,6 +372,8 @@ func redraw() -> void:
 	call_deferred("rebuild")
 func rebuild() -> void:
 	if not ui_open: return
+	attack_button.text=tr3("โจมตี","Attack","攻击")
+	bag_button.text=tr3("กระเป๋า","Bag","背包")
 	for n in workspace.get_children():
 		workspace.remove_child(n)
 		n.queue_free()
@@ -339,13 +393,13 @@ func grid(parent: Control,items: Array[String],pg: int,bank: bool) -> void:
 	for i in range(100):
 		var idx := pg*100+i
 		var txt := items[idx] if idx<items.size() else ""
-		var b := btn(parent,txt,Vector2(8+i%10*51,8+floori(i/10.0)*43),Vector2(48,40),func():
+		var b := btn(parent,"",Vector2(48+i%10*43,8+floori(i/10.0)*43),Vector2(40,40),func():
 			if bank: bank_selected=idx
 			else: selected=idx
 			redraw()
 		,Color("#999999") if idx==(bank_selected if bank else selected) else Color.WHITE)
 		b.name=("StorageSlot" if bank else "InventorySlot")+str(idx)
-		b.tooltip_text=txt
+		set_item_icon(b,txt)
 	for i in range(2 if bank else 4):
 		btn(parent,str(i+1),Vector2(8+i*47,444),Vector2(43,31),func():
 			if bank: bank_page=i
@@ -361,12 +415,14 @@ func bag_view() -> void:
 	for i in range(10):
 		var key: String=("fashion_" if fashion else "")+gear_keys[i]
 		var p := Vector2(12 if i<5 else 270,60+i%5*54)
-		btn(left,str(gear.get(key,"")),p,Vector2(48,48),func(): gear_selected=key; redraw(),Color("#999999") if gear_selected==key else Color.WHITE)
-		label_at(left,tr3(gear_th[i],gear_keys[i],gear_cn[i]),p+Vector2(52,0),Vector2(190,48))
+		var b := btn(left,"",p,Vector2(40,40),func(): gear_selected=key; redraw(),Color("#999999") if gear_selected==key else Color.WHITE)
+		set_item_icon(b,str(gear.get(key,"")))
+		label_at(left,item_name(gear_keys[i]),p+Vector2(46,0),Vector2(190,40))
 	if not fashion:
 		for i in range(3):
 			var key: String=["buff_pet","mount","buff_other"][i]
-			btn(left,str(gear.get(key,"")),Vector2(145+i*80,347),Vector2(55,48),func(): gear_selected=key; redraw(),Color.WHITE)
+			var b := btn(left,"",Vector2(145+i*80,347),Vector2(40,40),func(): gear_selected=key; redraw(),Color("#999999") if gear_selected==key else Color.WHITE)
+			set_item_icon(b,str(gear.get(key,"")))
 			label_at(left,[tr3("สัตว์บัฟ","Buff pet","宠物"),tr3("สัตว์ขี่","Mount","坐骑"),tr3("บัฟอื่นๆ","Other","增益")][i],Vector2(140+i*80,400),Vector2(80,28))
 	btn(left,tr3("ถอดอุปกรณ์ที่เลือก","Unequip selected","卸下装备"),Vector2(8,442),Vector2(505,32),func():
 		if gear.has(gear_selected) and inventory.size()<400:
@@ -374,9 +430,9 @@ func bag_view() -> void:
 			gear.erase(gear_selected)
 			redraw()
 	)
-	label_at(left,"Cash: 0   Bonus cash: 0",Vector2(10,477),Vector2(490,30))
+	label_at(left,tr3("แคช: 0   โบนัสแคช: 0","Cash: 0   Bonus cash: 0","点券: 0   赠送点券: 0"),Vector2(10,477),Vector2(490,30))
 	grid(right,inventory,page,false)
-	label_at(right,"Gold: "+str(gold),Vector2(8,478),Vector2(160,28))
+	label_at(right,tr3("เงิน: ","Gold: ","金币: ")+str(gold),Vector2(8,478),Vector2(160,28))
 	btn(right,tr3("สวมใส่","Equip","装备"),Vector2(180,477),Vector2(160,30),func():
 		if selected>=0 and selected<inventory.size():
 			var item := inventory[selected]
@@ -405,14 +461,14 @@ func storage_view() -> void:
 		if selected>=0 and selected<inventory.size() and storage.size()<200:
 			storage.append(inventory[selected]); inventory.remove_at(selected); selected=-1; redraw()
 	)
-	btn(left,"Gold: "+str(bank_gold),Vector2(8,477),Vector2(250,30),money_popup)
+	btn(left,tr3("เงิน: ","Gold: ","金币: ")+str(bank_gold),Vector2(8,477),Vector2(250,30),money_popup)
 	btn(right,"Gold: "+str(gold),Vector2(8,477),Vector2(250,30),money_popup)
 func money_popup() -> void:
 	var p := panel(frame,Vector2(340,170),Vector2(400,190),Color("#eee1c7"))
 	var amount := LineEdit.new()
 	amount.position=Vector2(20,35)
 	amount.size=Vector2(360,45)
-	amount.placeholder_text="Gold"
+	amount.placeholder_text=tr3("จำนวนเงิน","Amount","金额")
 	p.add_child(amount)
 	btn(p,tr3("ฝาก","Deposit","存入"),Vector2(20,100),Vector2(170,45),func():
 		var n := amount.text.to_int()
@@ -423,7 +479,7 @@ func money_popup() -> void:
 		if n>0 and n<=bank_gold: bank_gold-=n; gold+=n; redraw()
 	)
 func status_view() -> void:
-	label_at(frame,"%s: %s   Lv.%d\nHP: %d / 100   MP: 100 / 100\nEXP: %d    ATK: 10    DEF: 0    MOVE: 4–9\nPvE | PvP: prototype only"%[tr3("เพศ","Gender","性别"),gender,1+xp/100,hp,xp],Vector2(40,90),Vector2(950,300))
+	label_at(frame,tr3("เพศ: %s   เลเวล %d\nHP: %d / 100   MP: 100 / 100\nEXP: %d    โจมตี: 10    ป้องกัน: 0    ความเร็ว: 4–9\nPvE / PvP: ยังอยู่ระหว่างพัฒนา","Gender: %s   Level %d\nHP: %d / 100   MP: 100 / 100\nEXP: %d    ATK: 10    DEF: 0    MOVE: 4–9\nPvE / PvP: Prototype","性别: %s   等级 %d\nHP: %d / 100   MP: 100 / 100\nEXP: %d    攻击: 10    防御: 0    移速: 4–9\nPvE / PvP: 开发中")%[tr3("ชาย","Male","男") if gender=="Male" else tr3("หญิง","Female","女"),1+xp/100,hp,xp],Vector2(40,90),Vector2(950,300))
 func skills_view() -> void:
 	label_at(frame,tr3("ตัวอย่างอนิเมชัน (ชั่วคราว)","Animation preview (placeholder)","动画预览（占位）"),Vector2(25,85),Vector2(450,70))
 	label_at(frame,skill_preview,Vector2(25,175),Vector2(450,70))
