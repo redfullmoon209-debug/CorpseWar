@@ -1621,13 +1621,11 @@ func create_combat_hud():
 	basic_button.add_theme_font_size_override("font_size",20)
 	var target_button := fixed_button(combat_hud,tr3("เลือกเป้า","Target","目标"),Vector2(1010,464),Vector2(110,60),cycle_combat_target)
 	target_button.focus_mode = Control.FOCUS_NONE
-	for i in range(3):
-		var directions := [Vector2(-1,0),Vector2(0,1),Vector2(1,0)]
-		var names := ["←","↓","→"]
-		var dodge := fixed_button(combat_hud,names[i],Vector2(1010+i*72,350),Vector2(68,60),func(): start_dash(directions[i]))
-		dodge.focus_mode = Control.FOCUS_NONE
-		dodge.add_theme_stylebox_override("normal",flat(Color("#42636d")))
-		dash_buttons.append(dodge)
+	var dodge := fixed_button(combat_hud,tr3("หลบ","Dash","闪避"),Vector2(1130,350),Vector2(100,64),func(): start_dash(movement_input()))
+	dodge.focus_mode = Control.FOCUS_NONE
+	dodge.add_theme_stylebox_override("normal",flat(Color("#42636d")))
+	dodge.add_theme_font_size_override("font_size",20)
+	dash_buttons.append(dodge)
 	combat_energy_label = label_at(combat_hud,"",Vector2(20,45),Vector2(300,30))
 	combat_target_label = label_at(combat_hud,"",Vector2(415,14),Vector2(450,35))
 	combat_target_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2176,20 +2174,26 @@ func advance_combat_motion(delta: float):
 			var center: Vector3 = pending["center"]
 			resolve_area_hit(center,float(pending["radius"]),float(pending["power"]),int(pending["id"]),bool(pending["single"]))
 
+func movement_input() -> Vector2:
+	var axis := move_axis
+	axis += Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
+	return axis.limit_length()
+
 func start_dash(direction: Vector2):
 	if player_dead or not active or bag.visible or dash_cooldown>0.0 or motion_duration>0.0:
 		return
 	cancel_revive()
-	var forward := Vector3(sin(player.rotation.y),0,cos(player.rotation.y))
-	if is_live_mob(combat_target):
-		forward = (combat_target.position-player.position).normalized()
-	var right := Vector3(forward.z,0,-forward.x)
-	dash_direction = (right*direction.x-forward*direction.y).normalized()
-	if dash_direction.length_squared()<0.1:
-		dash_direction = -forward
+	# Follow the same camera-relative movement direction as the joystick.
+	# Neutral input uses character facing, not the selected enemy.
+	if direction.length()>0.05:
+		dash_direction = Vector3(direction.x,0.0,direction.y).rotated(Vector3.UP,yaw).normalized()
+	else:
+		dash_direction = Vector3(sin(player.rotation.y),0.0,cos(player.rotation.y))
+	player.rotation.y = atan2(dash_direction.x,dash_direction.z)
 	begin_combat_motion(player.position+dash_direction*4.0,PERFECT_DODGE_SECONDS,0.65)
 	dash_left = PERFECT_DODGE_SECONDS
 	dash_cooldown = DASH_COOLDOWN_SECONDS
+	combat_tick(0.0)
 	combat_message(tr3("หลบหลีก","Dodge","闪避"))
 
 func basic_attack():
@@ -2815,7 +2819,7 @@ func combat_tick(delta: float):
 	for i in range(dash_buttons.size()):
 		var button := dash_buttons[i]
 		button.disabled = dash_cooldown>0.0 or motion_duration>0.0
-		button.text = str(snappedf(dash_cooldown,0.1))+"s" if dash_cooldown>0.0 else ["←","↓","→"][i]
+		button.text = str(snappedf(dash_cooldown,0.1))+"s" if dash_cooldown>0.0 else tr3("หลบ","Dash","闪避")
 	status_time = maxf(0.0,status_time-delta)
 	if status_time==0.0:
 		combat_status.text = ""
@@ -2836,9 +2840,7 @@ func _input(event):
 			KEY_3: cast_skill_slot(2)
 			KEY_TAB: cycle_combat_target()
 			KEY_B: toggle_support_panel()
-			KEY_R:
-				var dodge_dir := Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
-				start_dash(dodge_dir if dodge_dir.length_squared()>0.0 else Vector2(0,1))
+			KEY_R: start_dash(movement_input())
 		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
@@ -2893,10 +2895,7 @@ func _process(delta):
 	mob_combat_tick(delta)
 	if player_dead:
 		return
-	var axis := Vector2.ZERO if bag.visible else move_axis
-	if not bag.visible:
-		axis += Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
-	axis = axis.limit_length()
+	var axis := Vector2.ZERO if bag.visible else movement_input()
 	if axis.length()>0.05:
 		cancel_revive()
 	combat_tick(delta)
