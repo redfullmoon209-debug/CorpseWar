@@ -26,6 +26,34 @@ var bag_grid: GridContainer
 var page_label: Label
 var page := 0
 var selected := -1
+var selected_equip := ""
+var bag_lang := 0
+var bag_tab := 0
+var fashion := false
+var fashion_equipped := {}
+var storage_items := {}
+var storage_selected := -1
+var storage_page := 0
+var gold := 0
+var stored_gold := 0
+var bag_content: Control
+var storage_grid: GridContainer
+var bag_status: Label
+var bag_labels := {
+	"Right weapon":["อาวุธขวา","Right weapon","右手武器"],
+	"Left weapon":["อาวุธซ้าย","Left weapon","左手武器"],
+	"Mask":["หน้ากาก","Mask","面具"],
+	"Cloak":["ผ้าคลุม","Cloak","披风"],
+	"Loot robot":["หุ่นเก็บของ","Loot robot","拾取机器人"],
+	"Helmet":["หมวก","Helmet","头盔"],
+	"Shirt":["เสื้อ","Shirt","上衣"],
+	"Gloves":["ถุงมือ","Gloves","手套"],
+	"Pants":["กางเกง","Pants","裤子"],
+	"Boots":["รองเท้า","Boots","靴子"],
+	"Buff pet":["สัตว์บัฟ","Buff pet","增益宠物"],
+	"Mount":["สัตว์ขี่","Mount","坐骑"],
+	"Other buff":["บัฟอื่นๆ","Other buff","其他增益"]
+}
 var bag_items := {0:"Starter sword",1:"Survivor shirt"}
 var equipped := {}
 var equip_buttons := {}
@@ -265,46 +293,215 @@ func hud():
 	ui.add_child(hint)
 	bag = Panel.new()
 	ui.add_child(bag)
-	bag.position = Vector2(180,70)
-	bag.size = Vector2(920,580)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.91,0.86,0.73,0.96)
+	bag.position = Vector2(44,35)
+	bag.size = Vector2(1192,650)
+	var style := flat(Color(0.94,0.90,0.81,0.80))
 	bag.add_theme_stylebox_override("panel",style)
-	var root := VBoxContainer.new()
-	bag.add_child(root)
-	root.position = Vector2(16,12)
-	root.size = Vector2(888,550)
-	var top := HBoxContainer.new()
-	root.add_child(top)
-	button(top,"Bag",func(): pass)
-	button(top,"Close X",toggle_bag)
-	var columns := HBoxContainer.new()
-	root.add_child(columns)
-	var left := VBoxContainer.new()
-	columns.add_child(left)
-	for key in ["Right weapon","Left weapon","Mask","Cloak","Loot robot"]:
-		equip_buttons[key] = button(left,key,func(): unequip(key))
-	var right := VBoxContainer.new()
-	columns.add_child(right)
-	for key in ["Helmet","Shirt","Gloves","Pants","Boots"]:
-		equip_buttons[key] = button(right,key,func(): unequip(key))
-	bag_grid = GridContainer.new()
-	bag_grid.columns = 8
-	columns.add_child(bag_grid)
-	var controls := HBoxContainer.new()
-	root.add_child(controls)
-	button(controls,"<",func(): page=maxi(0,page-1); refresh_bag())
-	page_label = Label.new()
-	controls.add_child(page_label)
-	button(controls,">",func(): page=mini(9,page+1); refresh_bag())
-	button(controls,"Equip",equip_selected)
-	button(controls,"Sort",sort_bag)
-	var money := Label.new()
-	money.text = "Gold 0 | Cash 0 | Bonus Cash 0"
-	money.modulate = Color("#303030")
-	root.add_child(money)
-	refresh_bag()
+	var theme := Theme.new()
+	theme.default_font_size = 18
+	for state in ["normal","hover","pressed","focus","disabled"]:
+		theme.set_color("font_color" if state == "normal" else "font_"+state+"_color","Button",Color("#292923"))
+	theme.set_color("font_color","Label",Color("#292923"))
+	theme.set_stylebox("normal","Button",flat(Color("#eee5d1")))
+	theme.set_stylebox("hover","Button",flat(Color("#ded7c8")))
+	theme.set_stylebox("pressed","Button",flat(Color("#aaa9a5")))
+	bag.theme = theme
+	draw_bag()
 	bag.hide()
+
+func flat(color: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = color
+	style.set_border_width_all(1)
+	style.border_color = Color(0.35,0.35,0.32,0.35)
+	return style
+
+func tr3(th: String, en: String, cn: String) -> String:
+	return [th,en,cn][bag_lang]
+
+func at(parent: Control, child: Control, pos: Vector2, extent: Vector2):
+	parent.add_child(child)
+	child.position = pos
+	child.size = extent
+
+func fixed_button(parent: Control, text: String, pos: Vector2, extent: Vector2, action: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.pressed.connect(action)
+	b.clip_text = true
+	at(parent,b,pos,extent)
+	return b
+
+func label_at(parent: Control, text: String, pos: Vector2, extent: Vector2) -> Label:
+	var l := Label.new()
+	l.text = text
+	at(parent,l,pos,extent)
+	return l
+
+func change_tab(tab: int):
+	bag_tab = tab
+	selected = -1
+	selected_equip = ""
+	storage_selected = -1
+	draw_bag()
+
+func change_lang(lang: int):
+	bag_lang = lang
+	draw_bag()
+
+func draw_bag():
+	for child in bag.get_children():
+		bag.remove_child(child)
+		child.queue_free()
+	bag_content = Control.new()
+	at(bag,bag_content,Vector2.ZERO,bag.size)
+	var tabs := [tr3("กระเป๋า","Bag","背包"),tr3("คลังเก็บของ","Storage","仓库"),tr3("ข้อมูลตัวละคร","Character","角色"),tr3("สกิล","Skills","技能")]
+	for i in range(4):
+		var b := fixed_button(bag_content,tabs[i],Vector2(18+i*170,14),Vector2(164,46),func(): change_tab(i))
+		if bag_tab == i:
+			b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
+	for i in range(3):
+		var b := fixed_button(bag_content,["TH","EN","CN"][i],Vector2(895+i*65,14),Vector2(58,46),func(): change_lang(i))
+		if bag_lang == i:
+			b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
+	var close := fixed_button(bag_content,"X",Vector2(1102,14),Vector2(70,46),toggle_bag)
+	close.add_theme_stylebox_override("normal",flat(Color("#b94141")))
+	close.add_theme_color_override("font_color",Color.WHITE)
+	if bag_tab == 0:
+		draw_inventory()
+	elif bag_tab == 1:
+		draw_storage()
+	elif bag_tab == 2:
+		label_at(bag_content,character_name+"  |  Lv.1",Vector2(35,100),Vector2(900,45))
+		label_at(bag_content,"HP 100/100     MP 100/100",Vector2(35,160),Vector2(900,45))
+		label_at(bag_content,tr3("ข้อมูลพื้นฐานตัวละคร","Basic character information","角色基本资料"),Vector2(35,220),Vector2(900,45))
+	else:
+		label_at(bag_content,tr3("ยังไม่มีสกิลที่ปลดล็อก","No skills unlocked","尚未解锁技能"),Vector2(35,110),Vector2(900,45))
+	label_at(bag_content,tr3("เงิน: ","Gold: ","金币: ")+str(gold)+"     Cash: 0     Bonus Cash: 0",Vector2(22,600),Vector2(850,38))
+
+func draw_inventory():
+	var eq := equipped if not fashion else fashion_equipped
+	fixed_button(bag_content,tr3("อุปกรณ์","Equipment","装备"),Vector2(18,78),Vector2(183,42),func(): fashion=false; selected_equip=""; draw_bag())
+	fixed_button(bag_content,tr3("แฟชั่น","Fashion","时装"),Vector2(209,78),Vector2(183,42),func(): fashion=true; selected_equip=""; draw_bag())
+	equip_buttons.clear()
+	var keys := ["Right weapon","Left weapon","Mask","Cloak","Loot robot","Helmet","Shirt","Gloves","Pants","Boots"]
+	for i in range(keys.size()):
+		var key: String = keys[i]
+		var name: String = bag_labels[key][bag_lang]
+		var item := str(eq.get(key,""))
+		var b := fixed_button(bag_content,name+"\n"+item,Vector2(18+int(i/5)*191,132+(i%5)*70),Vector2(183,64),func(): selected_equip=key; selected=-1; draw_bag())
+		b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if selected_equip==key else Color("#ffffff")))
+		equip_buttons[key] = b
+	if not fashion:
+		for i in range(3):
+			var key: String = ["Buff pet","Mount","Other buff"][i]
+			var name: String = bag_labels[key][bag_lang]
+			fixed_button(bag_content,name,Vector2(18+i*126,490),Vector2(120,44),func(): selected_equip=key; selected=-1; draw_bag())
+	bag_grid = GridContainer.new()
+	bag_grid.columns = 10
+	bag_grid.add_theme_constant_override("h_separation",4)
+	bag_grid.add_theme_constant_override("v_separation",4)
+	at(bag_content,bag_grid,Vector2(412,90),Vector2(760,320))
+	for i in range(40):
+		var index := page*40+i
+		var item := str(bag_items.get(index,""))
+		var b := button(bag_grid,"" if item.is_empty() else ("⚔" if item.contains("sword") else "◆"),func(): selected=index; selected_equip=""; draw_bag())
+		b.custom_minimum_size = Vector2(72,72)
+		b.tooltip_text = item
+		b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if selected==index else Color.WHITE))
+	fixed_button(bag_content,"‹",Vector2(412,408),Vector2(68,48),func(): page=maxi(0,page-1); selected=-1; draw_bag())
+	label_at(bag_content,str(page+1)+"/10   •   "+str(bag_items.size())+"/400",Vector2(500,408),Vector2(245,48))
+	fixed_button(bag_content,"›",Vector2(750,408),Vector2(68,48),func(): page=mini(9,page+1); selected=-1; draw_bag())
+	label_at(bag_content,str(bag_items.get(selected,"")),Vector2(412,465),Vector2(740,35))
+	fixed_button(bag_content,tr3("สวมใส่","Equip","穿戴"),Vector2(412,512),Vector2(180,52),equip_selected)
+	fixed_button(bag_content,tr3("ถอดชุดที่เลือก","Unequip","卸下"),Vector2(602,512),Vector2(180,52),func(): unequip(selected_equip))
+	fixed_button(bag_content,tr3("จัดเรียง","Sort","整理"),Vector2(792,512),Vector2(180,52),sort_bag)
+	fixed_button(bag_content,tr3("ปิด","Close","关闭"),Vector2(982,512),Vector2(180,52),toggle_bag)
+
+func draw_storage():
+	label_at(bag_content,tr3("คลังเก็บของ (ทดสอบ)","Storage (test)","仓库（测试）"),Vector2(22,72),Vector2(550,40))
+	label_at(bag_content,tr3("กระเป๋า","Bag","背包"),Vector2(612,72),Vector2(550,40))
+	for side in range(2):
+		var grid := GridContainer.new()
+		grid.columns = 8
+		grid.add_theme_constant_override("h_separation",4)
+		grid.add_theme_constant_override("v_separation",4)
+		at(bag_content,grid,Vector2(22+590*side,118),Vector2(550,350))
+		var items := storage_items if side==0 else bag_items
+		var p := storage_page if side==0 else page
+		for i in range(40):
+			var index := p*40+i
+			var item := str(items.get(index,""))
+			var b := button(grid,"" if item.is_empty() else "◆",func(): select_storage(side,index))
+			b.custom_minimum_size = Vector2(65,65)
+			b.tooltip_text = item
+			var chosen := storage_selected==index if side==0 else selected==index
+			b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if chosen else Color.WHITE))
+		fixed_button(bag_content,"‹",Vector2(22+590*side,470),Vector2(60,42),func(): storage_turn(side,-1))
+		label_at(bag_content,str(p+1)+"/10",Vector2(100+590*side,470),Vector2(100,42))
+		fixed_button(bag_content,"›",Vector2(210+590*side,470),Vector2(60,42),func(): storage_turn(side,1))
+	fixed_button(bag_content,tr3("ฝากไอเทม","Deposit item","存入物品"),Vector2(612,526),Vector2(220,48),func(): transfer_item(false))
+	fixed_button(bag_content,tr3("ถอนไอเทม","Withdraw item","取出物品"),Vector2(22,526),Vector2(220,48),func(): transfer_item(true))
+	fixed_button(bag_content,tr3("ฝาก/ถอนเงิน","Gold transfer","金币存取"),Vector2(252,526),Vector2(220,48),money_dialog)
+	label_at(bag_content,tr3("เงินในคลัง: ","Stored gold: ","仓库金币: ")+str(stored_gold),Vector2(252,570),Vector2(340,28))
+
+func select_storage(side: int, index: int):
+	if side == 0:
+		storage_selected = index
+		selected = -1
+	else:
+		selected = index
+		storage_selected = -1
+	draw_bag()
+
+func storage_turn(side: int, step: int):
+	if side == 0:
+		storage_page = clampi(storage_page+step,0,9)
+		storage_selected = -1
+	else:
+		page = clampi(page+step,0,9)
+		selected = -1
+	draw_bag()
+
+func transfer_item(withdraw: bool):
+	var source := storage_items if withdraw else bag_items
+	var target := bag_items if withdraw else storage_items
+	var index := storage_selected if withdraw else selected
+	if not source.has(index):
+		return
+	for i in range(400):
+		if not target.has(i):
+			target[i] = source[index]
+			source.erase(index)
+			break
+	selected = -1
+	storage_selected = -1
+	draw_bag()
+
+func money_dialog():
+	var dialog := ConfirmationDialog.new()
+	dialog.title = tr3("ฝาก/ถอนเงิน","Gold transfer","金币存取")
+	dialog.ok_button_text = tr3("ฝาก","Deposit","存入")
+	dialog.add_button(tr3("ถอน","Withdraw","取出"),true,"withdraw")
+	var amount := SpinBox.new()
+	amount.min_value = 0
+	amount.max_value = 1000000000
+	amount.step = 1
+	dialog.add_child(amount)
+	dialog.confirmed.connect(func(): transfer_gold(int(amount.value),false); dialog.queue_free())
+	dialog.custom_action.connect(func(_action): transfer_gold(int(amount.value),true); dialog.queue_free())
+	dialog.canceled.connect(dialog.queue_free)
+	bag.add_child(dialog)
+	dialog.popup_centered(Vector2i(360,160))
+
+func transfer_gold(amount: int, withdraw: bool):
+	if withdraw and stored_gold >= amount:
+		stored_gold -= amount
+		gold += amount
+	elif not withdraw and gold >= amount:
+		gold -= amount
+		stored_gold += amount
+	draw_bag()
 
 func toggle_bag():
 	bag.visible = not bag.visible
@@ -313,24 +510,8 @@ func toggle_bag():
 	move_axis = Vector2.ZERO
 	pinch = 0.0
 
-func refresh_bag():
-	for child in bag_grid.get_children():
-		bag_grid.remove_child(child)
-		child.queue_free()
-	for i in range(40):
-		var index := page*40+i
-		var item := str(bag_items.get(index,""))
-		var b := button(bag_grid,item if not item.is_empty() else str(index+1),func(): selected=index; refresh_bag())
-		b.custom_minimum_size = Vector2(64,44)
-		var style := StyleBoxFlat.new()
-		style.bg_color = Color("#a6a6a6") if selected==index else Color.WHITE
-		b.add_theme_stylebox_override("normal",style)
-		b.add_theme_color_override("font_color",Color("#222222"))
-	page_label.text = str(page+1)+"/10"
-	page_label.modulate = Color("#222222")
-
 func equip_selected():
-	if not bag_items.has(selected):
+	if fashion or not bag_items.has(selected):
 		return
 	var item := str(bag_items[selected])
 	var key := "Right weapon" if item.contains("sword") else "Shirt"
@@ -338,18 +519,18 @@ func equip_selected():
 		return
 	equipped[key] = item
 	bag_items.erase(selected)
-	equip_buttons[key].text = key+": "+item
-	refresh_bag()
+	selected = -1
+	draw_bag()
 
 func unequip(key: String):
-	if not equipped.has(key):
+	if fashion or not equipped.has(key):
 		return
 	for i in range(400):
 		if not bag_items.has(i):
 			bag_items[i] = equipped[key]
 			equipped.erase(key)
-			equip_buttons[key].text = key
-			refresh_bag()
+			selected_equip = ""
+			draw_bag()
 			return
 
 func sort_bag():
@@ -357,7 +538,8 @@ func sort_bag():
 	bag_items.clear()
 	for i in range(items.size()):
 		bag_items[i] = items[i]
-	refresh_bag()
+	selected = -1
+	draw_bag()
 
 func _input(event):
 	if not active or bag.visible:
