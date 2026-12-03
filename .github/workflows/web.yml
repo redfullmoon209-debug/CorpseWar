@@ -100,8 +100,8 @@ jobs:
                           fail("Skill tile must be icon-only, 64x64")
                           return
                       icons += 1
-              if icons != 8:
-                  fail("Expected 7 Ranger SP attack icons plus Dash, got " + str(icons))
+              if icons != 12:
+                  fail("Expected 7 Ranger SP attack icons, 4 SP passives and Dash, got " + str(icons))
                   return
               if not is_instance_valid(scene.dash_skill_icon) or scene.dash_skill_icon.icon==null:
                   fail("Missing Dash skill icon")
@@ -121,7 +121,44 @@ jobs:
               if scene.visible_skill_ids().size()!=7:
                   fail("PP tab must contain 3 buffs and 4 passive skills")
                   return
+              var pp_passives = []
+              for id in scene.visible_skill_ids():
+                  if scene.skill_group(str(scene.SKILLS[id]["role"]))==2:
+                      pp_passives.append(id)
               scene.set_point_tab(0)
+              var sp_passives = []
+              for id in scene.visible_skill_ids():
+                  if scene.skill_group(str(scene.SKILLS[id]["role"]))==2:
+                      sp_passives.append(id)
+              if sp_passives.size()!=4 or pp_passives.size()!=4:
+                  fail("Both SP and PP must have four independent passives")
+                  return
+              for id in sp_passives:
+                  if id in pp_passives or scene.skill_point_type(id)!="SP" or scene.support_max_level(id)!=10:
+                      fail("SP passive classification or level cap incorrect")
+                      return
+              for id in pp_passives:
+                  if scene.skill_point_type(id)!="PP":
+                      fail("PP passive classification incorrect")
+                      return
+              scene.support_sp = 20
+              scene.skill_pp = 20
+              scene.support_levels.clear()
+              if not scene.upgrade_support_skill(sp_passives[0]) or scene.support_sp!=19 or scene.skill_pp!=20:
+                  fail("SP passive spent incorrect currency")
+                  return
+              if not scene.upgrade_support_skill(pp_passives[0]) or scene.skill_pp!=19 or scene.support_sp!=19:
+                  fail("PP passive spent incorrect currency")
+                  return
+              scene.select_skill(sp_passives[0])
+              scene.install_skill()
+              if scene.skill_slots[0]!=-1:
+                  fail("Passive skill occupied an attack slot")
+                  return
+              scene.support_levels.clear()
+              scene.support_sp = 20
+              scene.skill_pp = 20
+              print("PASS: Independent SP/PP passive catalogs and upgrade balances; no attack-slot consumption")
               var ids = scene.visible_skill_ids()
               scene.select_skill(ids[0])
               if scene.skill_selected != ids[0]:
