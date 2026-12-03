@@ -330,9 +330,39 @@ jobs:
                   return
               scene.player.position = Vector3(12,0,27)
               scene.auto_revive_scroll = false
+              scene.combat_health = 60.0
+              scene.dash_cooldown = 0.0
+              scene.dash_left = 0.0
+              scene.player_statuses = {"existing":5.0}
+              scene.mob_combat_tick(2.0)
+              var hostile = null
+              for mob in scene.combat_mobs:
+                  if mob.get_meta("spawn_pos")==Vector3(12,0,27):
+                      hostile = mob
+                      break
+              if hostile==null or not hostile.get_node("AttackWarning").visible or scene.combat_health!=60.0:
+                  fail("PvE windup warning or delayed damage failed")
+                  return
+              scene.start_dash(Vector2(-1,0))
+              scene.mob_combat_tick(0.8)
+              if scene.combat_health!=60.0 or scene.perfect_dodge_count!=1 or hostile.get_node("AttackWarning").visible:
+                  fail("Perfect dodge must prevent damage inside PvE attack zone")
+                  return
+              if scene.receive_player_damage(999.0,"Test player","player",{"new":3.0})!=0 or scene.player_statuses.has("new") or scene.player_statuses.get("existing")!=5.0:
+                  fail("Perfect dodge must block new PvP status, not clear old status")
+                  return
+              scene.advance_combat_motion(0.5)
+              scene.combat_tick(0.25)
+              scene.player.position = Vector3(12,0,27)
+              if scene.receive_player_damage(1.0,"Test player","player",{"new":3.0})<=0 or not scene.player_statuses.has("new"):
+                  fail("Damage or status blocked outside dash window")
+                  return
+              scene.player_statuses.clear()
               scene.combat_health = 1.0
               var scrolls = scene.revive_scroll_count()
-              scene.mob_combat_tick(2.0)
+              scene.mob_combat_tick(2.1)
+              scene.mob_combat_tick(0.8)
+              print("PASS: PvE warning and perfect dodge prevent damage and new status without clearing old status")
               if not scene.player_dead or not scene.death_overlay.visible or scene.death_remaining != 300.0 or scene.death_source_type!="monster":
                   fail("Monster death and five-minute death window failed")
                   return
