@@ -55,6 +55,9 @@ var basic_cooldown := 0.0
 var attack_pose := 0.0
 var dash_cooldown := 0.0
 var dash_left := 0.0
+const PERFECT_DODGE_SECONDS := 0.24
+var perfect_dodge_count := 0
+var player_statuses: Dictionary = {}
 var dash_direction := Vector3.ZERO
 var motion_start := Vector3.ZERO
 var motion_end := Vector3.ZERO
@@ -665,6 +668,8 @@ func gameplay():
 	attack_pose = 0.0
 	dash_cooldown = 0.0
 	dash_left = 0.0
+	perfect_dodge_count = 0
+	player_statuses.clear()
 	motion_duration = 0.0
 	motion_attack.clear()
 	player_buffs.clear()
@@ -753,6 +758,8 @@ func spawn_mob(pos: Vector3, kind: int, size_factor: float, practice := false):
 	mob.set_meta("armor_break",{})
 	mob.set_meta("practice",practice)
 	mob.set_meta("attack_wait",1.2)
+	mob.set_meta("windup",0.0)
+	mob.set_meta("strike_radius",5.0 if kind==10 else 2.6)
 	mob.set_meta("attack_damage",30 if kind==10 else (16 if size_factor>1.0 else 12))
 	var label := Label3D.new()
 	label.name = "CombatHP"
@@ -762,6 +769,22 @@ func spawn_mob(pos: Vector3, kind: int, size_factor: float, practice := false):
 	label.pixel_size = 0.008
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	mob.add_child(label)
+	var warning := MeshInstance3D.new()
+	warning.name = "AttackWarning"
+	var disk := CylinderMesh.new()
+	disk.top_radius = float(mob.get_meta("strike_radius"))/size_factor
+	disk.bottom_radius = disk.top_radius
+	disk.height = 0.015/size_factor
+	warning.mesh = disk
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1.0,0.18,0.1,0.32)
+	warning.material_override = mat
+	warning.position.y = 0.08/size_factor
+	warning.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mob.add_child(warning)
+	warning.hide()
 	combat_mobs.append(mob)
 
 func hud():
@@ -2164,7 +2187,8 @@ func start_dash(direction: Vector2):
 	dash_direction = (right*direction.x-forward*direction.y).normalized()
 	if dash_direction.length_squared()<0.1:
 		dash_direction = -forward
-	begin_combat_motion(player.position+dash_direction*4.0,0.24,0.65)
+	begin_combat_motion(player.position+dash_direction*4.0,PERFECT_DODGE_SECONDS,0.65)
+	dash_left = PERFECT_DODGE_SECONDS
 	dash_cooldown = 2.0
 	combat_message(tr3("หลบหลีก","Dodge","闪避"))
 
@@ -2263,6 +2287,7 @@ func damage_mob(mob: Node3D, damage: int):
 	if label!=null:
 		label.text = str(mob.get_meta("title"))+"  "+str(hp)+"/"+str(mob.get_meta("max_hp"))
 	if hp==0:
+		clear_mob_windup(mob)
 		mob.hide()
 		if combat_target==mob:
 			combat_target=null
@@ -2553,8 +2578,16 @@ func player_defense() -> float:
 func in_safe_zone(pos: Vector3) -> bool:
 	return absf(pos.x)<=15.0 and absf(pos.z)<=15.0
 
-func receive_player_damage(raw_damage: float, attacker: String, source_type: String = "monster") -> int:
-	if not active or player_dead or in_safe_zone(player.position) or raw_damage<=0.0:
+func receive_player_damage(raw_damage: float, attacker: String, source_type: String = "monster", statuses: Dictionary = {}) -> int:
+	if not active or player_dead or in_safe_zone(player.position) or (raw_damage<=0.0 and statuses.is_empty()):
+		return 0
+	if dash_left>0.0:
+		perfect_dodge_count += 1
+		combat_message(tr3("หลบสมบูรณ์!","PERFECT DODGE!","完美闪避！"))
+		return 0
+	for key in statuses:
+		player_statuses[key] = maxf(float(player_statuses.get(key,0.0)),float(statuses[key]))
+	if raw_damage<=0.0:
 		return 0
 	var damage := maxi(1,roundi(raw_damage*100.0/(100.0+player_defense())))
 	combat_health = maxf(0.0,combat_health-float(damage))
@@ -2568,6 +2601,10 @@ func enter_player_death(attacker: String, source_type: String, damage: int):
 	if player_dead:
 		return
 	player_dead = true
+	dash_left = 0.0
+	for mob in combat_mobs:
+		if is_instance_valid(mob):
+			clear_mob_windup(mob)
 	combat_health = 0.0
 	death_remaining = DEATH_TIMEOUT
 	death_source = attacker
@@ -2612,6 +2649,8 @@ func recover_player(destination: Vector3, fraction: float = 1.0):
 	if not player_dead:
 		return
 	player_dead = false
+	dash_left = 0.0
+	player_statuses.clear()
 	death_remaining = 0.0
 	if is_instance_valid(gm_button):
 		gm_button.show()
@@ -2649,6 +2688,21 @@ func return_to_safe_zone():
 	combat_message(tr3("กลับ Safe Zone","Returned to Safe Zone","已返回安全区"))
 
 # Prototype incoming combat: hostile mobs pursue within a leash and stop at safe zone.
+func clear_mob_windup(mob: Node3D):
+	mob.set_meta("windup",0.0)
+	var warning := mob.get_node_or_null("AttackWarning") as MeshInstance3D
+	if warning!=null:
+		warning.hide()
+
+func begin_mob_windup(mob: Node3D):
+	mob.set_meta("windup",1.1 if bool(mob.get_meta("is_boss",false)) else 0.7)
+	var warning := mob.get_node_or_null("AttackWarning") as MeshInstance3D
+	if warning!=null:
+		warning.show()
+
+func horizontal_distance(a: Vector3,b: Vector3) -> float:
+	return Vector2(a.x-b.x,a.z-b.z).length()
+
 func mob_combat_tick(delta: float):
 	if player_dead:
 		return
@@ -2660,24 +2714,44 @@ func mob_combat_tick(delta: float):
 		offset.y = 0.0
 		var distance_to_player := offset.length()
 		var outside := not in_safe_zone(player.position)
-		var leash_ok := player.position.distance_to(spawn)<=24.0
+		var leash_ok := horizontal_distance(player.position,spawn)<=24.0
+		var windup := float(mob.get_meta("windup",0.0))
+		if windup>0.0:
+			if not outside or not leash_ok:
+				clear_mob_windup(mob)
+				mob.set_meta("attack_wait",1.2)
+				continue
+			windup = maxf(0.0,windup-delta)
+			mob.set_meta("windup",windup)
+			if windup<=0.0:
+				clear_mob_windup(mob)
+				mob.set_meta("attack_wait",2.0)
+				if distance_to_player<=float(mob.get_meta("strike_radius",2.6)):
+					receive_player_damage(float(mob.get_meta("attack_damage",12)),str(mob.get_meta("title","Monster")))
+					if player_dead:
+						return
+			continue
 		if outside and leash_ok and distance_to_player<=12.0:
 			mob.rotation.y = atan2(offset.x,offset.z)
-			if distance_to_player>2.1:
-				mob.position += offset.normalized()*minf(3.0*delta,distance_to_player-2.0)
+			var attack_range := 4.0 if bool(mob.get_meta("is_boss",false)) else 2.1
+			if distance_to_player>attack_range:
+				mob.position += offset.normalized()*minf(3.0*delta,distance_to_player-attack_range+0.05)
 			var wait := maxf(0.0,float(mob.get_meta("attack_wait",1.2))-delta)
-			if distance_to_player<=2.1 and wait<=0.0:
-				mob.set_meta("attack_wait",2.0)
-				receive_player_damage(float(mob.get_meta("attack_damage",12)),str(mob.get_meta("title","Monster")))
-				if player_dead:
-					return
-			else:
-				mob.set_meta("attack_wait",wait)
+			mob.set_meta("attack_wait",wait)
+			if distance_to_player<=attack_range and wait<=0.0:
+				begin_mob_windup(mob)
 		else:
 			mob.position = mob.position.move_toward(spawn,3.0*delta)
 			mob.set_meta("attack_wait",1.2)
 
 func combat_tick(delta: float):
+	dash_left = maxf(0.0,dash_left-delta)
+	for key in player_statuses.keys():
+		var remaining := maxf(0.0,float(player_statuses[key])-delta)
+		if remaining<=0.0:
+			player_statuses.erase(key)
+		else:
+			player_statuses[key] = remaining
 	basic_cooldown = maxf(0.0,basic_cooldown-delta)
 	dash_cooldown = maxf(0.0,dash_cooldown-delta)
 	combat_energy = minf(max_mana(),combat_energy+delta*6.0)
@@ -2775,13 +2849,9 @@ func _process(delta):
 		death_tick(delta)
 		update_camera()
 		return
-	mob_tick_accumulator += delta
-	if mob_tick_accumulator>=0.1:
-		var elapsed := mob_tick_accumulator
-		mob_tick_accumulator = 0.0
-		mob_combat_tick(elapsed)
-		if player_dead:
-			return
+	mob_combat_tick(delta)
+	if player_dead:
+		return
 	var axis := Vector2.ZERO if bag.visible else move_axis
 	if not bag.visible:
 		axis += Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
