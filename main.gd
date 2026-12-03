@@ -12,6 +12,15 @@ var face := 0
 var skin := 0
 var stature := 1.0
 var character_name := "Survivor"
+const PROFILE_PATH := "user://corpsewar_profiles.cfg"
+var current_account := "guest"
+var local_accounts: Dictionary = {}
+var creation_model: Node3D
+var creation_name: LineEdit
+var creation_status: Label
+var creation_confirm: Button
+var male_button: Button
+var female_button: Button
 var yaw := 0.0
 var pitch := 0.45
 var distance := 9.0
@@ -118,53 +127,240 @@ func loading(title: String, next: Callable):
 	tween.tween_callback(next)
 
 func login():
+	var config := ConfigFile.new()
+	if config.load(PROFILE_PATH) == OK:
+		var stored: Variant = config.get_value("profiles","accounts",{})
+		if stored is Dictionary:
+			local_accounts = stored
 	var box := screen("CORPSE WAR | Login")
 	var field := LineEdit.new()
 	field.placeholder_text = "Player ID (local test)"
+	field.text = "" if current_account=="guest" else current_account
 	box.add_child(field)
-	button(box,"Guest / Enter",choose_gender)
+	button(box,"Login / Guest",func():
+		current_account = field.text.strip_edges().to_lower()
+		if current_account.is_empty():
+			current_account = "guest"
+		character_selection()
+	)
+	var note := Label.new()
+	note.text = "Local profile test only"
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(note)
 
-func choose_gender():
-	var box := screen("Character Selection")
-	button(box,"Male",func(): gender = 0; customize())
-	button(box,"Female",func(): gender = 1; customize())
+func account_characters() -> Array:
+	var records: Array = local_accounts.get(current_account,[])
+	return records
+
+func profile_screen(title: String) -> Control:
+	reset_ui()
+	var bg := ColorRect.new()
+	bg.color = Color("#20282c")
+	ui.add_child(bg)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var heading := label_at(bg,title,Vector2(35,24),Vector2(1210,52))
+	heading.add_theme_color_override("font_color",Color.WHITE)
+	heading.add_theme_font_size_override("font_size",32)
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return bg
+
+func profile_text(parent: Control, text: String, pos: Vector2, extent: Vector2) -> Label:
+	var l := label_at(parent,text,pos,extent)
+	l.add_theme_color_override("font_color",Color("#e9edef"))
+	l.add_theme_font_size_override("font_size",20)
+	return l
+
+func profile_button(parent: Control, text: String, pos: Vector2, extent: Vector2, tint: Color, action: Callable) -> Button:
+	var b := fixed_button(parent,text,pos,extent,action)
+	b.add_theme_font_size_override("font_size",24)
+	b.add_theme_stylebox_override("normal",flat(tint))
+	b.add_theme_stylebox_override("hover",flat(tint.lightened(0.13)))
+	b.add_theme_stylebox_override("pressed",flat(tint.darkened(0.2)))
+	b.add_theme_color_override("font_color",Color("#161a1c") if tint.get_luminance()>0.42 else Color.WHITE)
+	return b
+
+func profile_preview(parent: Control, pos: Vector2, extent: Vector2):
+	var container := SubViewportContainer.new()
+	container.stretch = true
+	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	at(parent,container,pos,extent)
+	var vp := SubViewport.new()
+	vp.size = Vector2i(extent)
+	vp.own_world_3d = true
+	vp.transparent_bg = true
+	vp.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	container.add_child(vp)
+	var stage := Node3D.new()
+	vp.add_child(stage)
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color.WHITE
+	e.ambient_light_energy = 0.85
+	env.environment = e
+	stage.add_child(env)
+	var light := DirectionalLight3D.new()
+	stage.add_child(light)
+	light.rotation_degrees = Vector3(-40,-30,0)
+	light.light_energy = 0.9
+	creation_model = Node3D.new()
+	stage.add_child(creation_model)
+	var cam := Camera3D.new()
+	stage.add_child(cam)
+	cam.position = Vector3(0,1.45,5)
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = 2.95
+	cam.look_at(Vector3(0,1.12,0))
+	cam.current = true
+	refresh_profile_preview()
+
+func refresh_profile_preview():
+	if not is_instance_valid(creation_model):
+		return
+	for child in creation_model.get_children():
+		creation_model.remove_child(child)
+		child.queue_free()
+	human(creation_model,false)
+
+func load_character(record: Dictionary):
+	character_name = str(record.get("name","Survivor"))
+	gender = clampi(int(record.get("gender",0)),0,1)
+	hair = clampi(int(record.get("hair",0)),0,2)
+	face = clampi(int(record.get("face",0)),0,2)
+	skin = clampi(int(record.get("skin",0)),0,2)
+	stature = clampf(float(record.get("height",1.0)),0.85,1.15)
+
+func character_selection(index: int = -1):
+	var bg := profile_screen(tr3("เลือกตัวละคร","Character Selection","选择角色"))
+	var records := account_characters()
+	profile_text(bg,"ID: "+current_account,Vector2(36,82),Vector2(520,32))
+	if not records.is_empty():
+		index = clampi(index if index>=0 else records.size()-1,0,records.size()-1)
+		var record: Dictionary = records[index]
+		load_character(record)
+		profile_preview(bg,Vector2(410,95),Vector2(440,535))
+		profile_text(bg,character_name+"  |  Lv.1",Vector2(870,150),Vector2(370,45))
+	else:
+		profile_text(bg,tr3("ยังไม่มีตัวละคร","No characters yet","尚无角色"),Vector2(460,300),Vector2(420,50))
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	at(bg,scroll,Vector2(35,130),Vector2(350,420))
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation",8)
+	scroll.add_child(list)
+	for i in range(records.size()):
+		var record: Dictionary = records[i]
+		var entry := button(list,str(record.get("name",""))+"  |  Lv.1",func(): character_selection(i))
+		entry.custom_minimum_size = Vector2(320,62)
+		entry.add_theme_font_size_override("font_size",22)
+		if i == index:
+			entry.add_theme_stylebox_override("normal",flat(Color("#637b64")))
+	profile_button(bg,tr3("สร้างตัวละครใหม่","Create character","创建角色"),Vector2(35,570),Vector2(350,62),Color("#d3cbbb"),begin_creation)
+	var enter := profile_button(bg,tr3("เข้าเกม","Enter world","进入游戏"),Vector2(870,570),Vector2(350,62),Color("#ffc629"),func(): loading("Entering world",gameplay))
+	enter.disabled = records.is_empty()
+	profile_button(bg,tr3("กลับ","Back","返回"),Vector2(35,645),Vector2(160,45),Color("#49545b"),login)
+
+func begin_creation():
+	gender = 0
+	hair = 0
+	face = 0
+	skin = 0
+	stature = 1.0
+	customize()
+
+func select_gender(value: int):
+	gender = value
+	male_button.text = ("✓ " if gender==0 else "")+tr3("ชาย","Male","男性")
+	female_button.text = ("✓ " if gender==1 else "")+tr3("หญิง","Female","女性")
+	refresh_profile_preview()
 
 func customize():
-	var box := screen("Character Creation")
-	var name_field := LineEdit.new()
-	name_field.placeholder_text = "Character name"
-	name_field.text = character_name
-	box.add_child(name_field)
-	for key in ["Hair","Face","Skin"]:
-		var row := HBoxContainer.new()
-		box.add_child(row)
-		var label := Label.new()
-		label.text = key
-		row.add_child(label)
+	var bg := profile_screen(tr3("สร้างตัวละคร","Character Creation","创建角色"))
+	male_button = profile_button(bg,tr3("ชาย","Male","男性"),Vector2(65,128),Vector2(265,86),Color("#eb2027"),func(): select_gender(0))
+	female_button = profile_button(bg,tr3("หญิง","Female","女性"),Vector2(65,268),Vector2(265,86),Color("#ffa9c7"),func(): select_gender(1))
+	profile_preview(bg,Vector2(345,95),Vector2(480,535))
+	profile_text(bg,tr3("ชื่อตัวละคร","Character name","角色名称"),Vector2(850,110),Vector2(365,30))
+	creation_name = LineEdit.new()
+	creation_name.placeholder_text = tr3("ตั้งชื่อ","Enter name","输入名称")
+	creation_name.add_theme_font_size_override("font_size",24)
+	creation_name.max_length = 20
+	at(bg,creation_name,Vector2(850,147),Vector2(365,54))
+	creation_status = profile_text(bg,"",Vector2(850,202),Vector2(365,38))
+	creation_status.add_theme_font_size_override("font_size",19)
+	creation_name.text_changed.connect(func(_value): validate_creation_name())
+	var labels := [tr3("ทรงผม","Hair","发型"),tr3("หน้าตา","Face","脸型"),tr3("สีผิว","Skin","肤色")]
+	for i in range(3):
+		profile_text(bg,labels[i],Vector2(850,254+i*63),Vector2(138,48))
 		var choices := OptionButton.new()
-		for i in range(3):
-			choices.add_item(key+" "+str(i+1))
-		row.add_child(choices)
-		choices.item_selected.connect(func(i):
-			match key:
-				"Hair": hair = i
-				"Face": face = i
-				"Skin": skin = i
-		)
+		choices.add_theme_font_size_override("font_size",20)
+		for j in range(3):
+			choices.add_item(labels[i]+" "+str(j+1))
+		at(bg,choices,Vector2(990,254+i*63),Vector2(225,48))
+		choices.item_selected.connect(func(v): change_appearance(i,v))
+	profile_text(bg,tr3("ความสูง","Height","身高"),Vector2(850,450),Vector2(138,48))
 	var height := HSlider.new()
 	height.min_value = 0.85
 	height.max_value = 1.15
 	height.step = 0.01
 	height.value = stature
-	box.add_child(height)
-	height.value_changed.connect(func(v): stature = v)
-	button(box,"Enter World",func():
-		character_name = name_field.text.strip_edges()
-		if character_name.is_empty():
-			character_name = "Survivor"
-		loading("Entering world", gameplay)
+	at(bg,height,Vector2(990,450),Vector2(225,48))
+	height.value_changed.connect(func(v):
+		stature = v
+		refresh_profile_preview()
 	)
-	button(box,"Back",choose_gender)
+	creation_confirm = profile_button(bg,tr3("ตกลงเลือก","Confirm","确认创建"),Vector2(850,570),Vector2(365,65),Color("#ffc629"),confirm_creation)
+	profile_button(bg,tr3("กลับ","Back","返回"),Vector2(65,570),Vector2(265,65),Color("#49545b"),character_selection)
+	select_gender(gender)
+	validate_creation_name()
+
+func change_appearance(kind: int, value: int):
+	match kind:
+		0: hair = value
+		1: face = value
+		2: skin = value
+	refresh_profile_preview()
+
+func name_available(candidate: String) -> bool:
+	var normalized := candidate.strip_edges().to_lower()
+	for account in local_accounts.values():
+		if account is Array:
+			for record in account:
+				if record is Dictionary and str(record.get("name","")).strip_edges().to_lower()==normalized:
+					return false
+	return true
+
+func validate_creation_name() -> bool:
+	var candidate := creation_name.text.strip_edges()
+	var valid := candidate.length()>=2 and candidate.length()<=20
+	if not valid:
+		creation_status.text = tr3("กรอกชื่อ 2–20 ตัวอักษร","Enter 2–20 characters","请输入2–20个字符")
+		creation_status.add_theme_color_override("font_color",Color("#e8e8e8"))
+	elif not name_available(candidate):
+		valid = false
+		creation_status.text = tr3("ชื่อนี้ซ้ำ กรุณาใช้ชื่ออื่น","Name already taken","名称已被使用")
+		creation_status.add_theme_color_override("font_color",Color("#ff6666"))
+	else:
+		creation_status.text = tr3("ใช้ชื่อนี้ได้","Name available","名称可用")
+		creation_status.add_theme_color_override("font_color",Color("#66e68b"))
+	creation_confirm.disabled = not valid
+	return valid
+
+func confirm_creation():
+	if not validate_creation_name():
+		return
+	var records := account_characters().duplicate()
+	records.append({"name":creation_name.text.strip_edges(),"gender":gender,"hair":hair,"face":face,"skin":skin,"height":stature})
+	var next_accounts := local_accounts.duplicate()
+	next_accounts[current_account] = records
+	var config := ConfigFile.new()
+	config.set_value("profiles","accounts",next_accounts)
+	if config.save(PROFILE_PATH) != OK:
+		creation_status.text = tr3("บันทึกไม่สำเร็จ","Save failed","保存失败")
+		creation_status.add_theme_color_override("font_color",Color("#ff6666"))
+		return
+	local_accounts = next_accounts
+	character_selection(records.size()-1)
 
 func mesh(parent: Node3D, size: Vector3, pos: Vector3, color: Color, sphere := false) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
@@ -187,24 +383,30 @@ func mesh(parent: Node3D, size: Vector3, pos: Vector3, color: Color, sphere := f
 	m.position = pos
 	return m
 
-func human(parent: Node3D):
+func human(parent: Node3D, track_animation := true):
 	var body_color := Color("#455e70") if gender == 0 else Color("#795772")
 	var skin_color: Color = [Color("#f4c9a7"),Color("#c99168"),Color("#805338")][skin]
 	mesh(parent,Vector3(0.65,0.7,0.38),Vector3(0,1.12,0),body_color)
 	mesh(parent,Vector3(0.48+face*0.035,0.53,0.45),Vector3(0,1.75,0),skin_color,true)
+	for side in [-1,1]:
+		mesh(parent,Vector3(0.055+face*0.012,0.05,0.035),Vector3(side*0.10,1.79,0.222),Color("#27272a"),true)
 	if hair > 0:
 		mesh(parent,Vector3(0.49,0.18+hair*0.07,0.46),Vector3(0,1.99,0),Color("#302522"),true)
+		if hair == 2:
+			mesh(parent,Vector3(0.35,0.36,0.21),Vector3(0,1.75,-0.19),Color("#302522"),true)
 	for side in [-1,1]:
 		var leg := Node3D.new()
 		parent.add_child(leg)
 		leg.position = Vector3(side*0.17,0.78,0)
 		mesh(leg,Vector3(0.24,0.68,0.25),Vector3(0,-0.33,0),Color("#363d43"))
-		legs.append(leg)
+		if track_animation:
+			legs.append(leg)
 		var arm := Node3D.new()
 		parent.add_child(arm)
 		arm.position = Vector3(side*0.43,1.42,0)
 		mesh(arm,Vector3(0.2,0.62,0.22),Vector3(0,-0.26,0),skin_color)
-		arms.append(arm)
+		if track_animation:
+			arms.append(arm)
 	parent.scale = Vector3.ONE*stature
 
 func gameplay():
@@ -237,6 +439,8 @@ func gameplay():
 			var p := center+Vector3(rng.randf_range(-25,25),0,rng.randf_range(-25,25))
 			spawn_mob(p,kind,1.8 if i == 10 else 1.0)
 	spawn_mob(Vector3(0,0,-200),10,4.5)
+	legs.clear()
+	arms.clear()
 	player = Node3D.new()
 	world.add_child(player)
 	human(player)
