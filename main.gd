@@ -35,6 +35,22 @@ var inventory_yaw := 0.0
 var inventory_drag_id := -1
 var inventory_mouse_drag := false
 var bag: Panel
+const TRADE_LIMIT := 12
+var trade_active := false
+var trade_review := false
+var trade_offer: Dictionary = {}
+var trade_other_offer: Dictionary = {}
+var trade_gold := 0
+var trade_other_gold := 0
+var trade_ready := [false,false]
+var trade_confirmed := [false,false]
+var trade_other_items: Dictionary = {0:"Survivor shirt",1:"Revive scroll",2:"Starter sword"}
+var trade_other_balance := 100
+var trade_notice := ""
+var trade_revision := 0
+var trade_review_revision := -1
+var trade_status_label: Label
+var trade_review_panel: Panel
 var bag_grid: GridContainer
 var page_label: Label
 var page := 0
@@ -541,6 +557,12 @@ func human(parent: Node3D, track_animation := true):
 
 func gameplay():
 	reset_ui()
+	trade_active = false
+	trade_review = false
+	trade_other_items = {0:"Survivor shirt",1:REVIVE_SCROLL,2:"Starter sword"}
+	trade_other_balance = 100
+	if bag_tab==4:
+		bag_tab = 0
 	combat_mobs.clear()
 	combat_target = null
 	combat_energy = 100.0
@@ -678,6 +700,7 @@ func hud():
 	var b := button(ui,"Bag",toggle_bag)
 	b.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	b.position = Vector2(1160,20)
+	fixed_button(ui,tr3("แลกเปลี่ยน","Trade","交易"),Vector2(882,20),Vector2(124,42),open_trade)
 	stick = ColorRect.new()
 	stick.color = Color(1,1,1,0.18)
 	stick.size = Vector2(140,140)
@@ -768,6 +791,9 @@ func draw_bag():
 		child.queue_free()
 	bag_content = Control.new()
 	at(bag,bag_content,Vector2.ZERO,bag.size)
+	if trade_active:
+		draw_trade()
+		return
 	var tabs := [tr3("กระเป๋า","Bag","背包"),tr3("คลังเก็บของ","Storage","仓库"),tr3("ข้อมูลตัวละคร","Character","角色"),tr3("สกิล","Skills","技能")]
 	for i in range(4):
 		var b := fixed_button(bag_content,tabs[i],Vector2(18+i*170,14),Vector2(164,46),func(): change_tab(i))
@@ -1377,6 +1403,282 @@ func play_skill_demo():
 			inventory_model.rotation.y=inventory_yaw
 	)
 
+# Offline test counterpart. Offers reserve bag slots; no assets move until both confirm.
+func open_trade():
+	if player_dead or not active or trade_active:
+		return
+	cancel_revive()
+	trade_active = true
+	trade_review = false
+	trade_offer.clear()
+	trade_other_offer.clear()
+	trade_gold = 0
+	trade_other_gold = 0
+	trade_ready = [false,false]
+	trade_confirmed = [false,false]
+	trade_revision += 1
+	trade_review_revision = -1
+	trade_notice = ""
+	bag_tab = 4
+	page = 0
+	selected = -1
+	move_axis = Vector2.ZERO
+	move_id = -1
+	touches.clear()
+	pinch = 0.0
+	if is_instance_valid(support_panel):
+		support_panel.hide()
+	if is_instance_valid(gm_panel):
+		gm_panel.hide()
+	bag.show()
+	draw_bag()
+
+func trade_changed():
+	trade_revision += 1
+	trade_ready = [false,false]
+	trade_confirmed = [false,false]
+	trade_review = false
+	trade_review_revision = -1
+
+func trade_add(index: int, other := false) -> bool:
+	if not trade_active or trade_review or player_dead:
+		return false
+	var source := trade_other_items if other else bag_items
+	var offer := trade_other_offer if other else trade_offer
+	if not source.has(index) or offer.has(index) or offer.size()>=TRADE_LIMIT:
+		return false
+	offer[index] = source[index]
+	trade_changed()
+	draw_bag()
+	return true
+
+func trade_remove(index: int, other := false):
+	if not trade_active:
+		return
+	var offer := trade_other_offer if other else trade_offer
+	if not offer.has(index):
+		return
+	cancel_trade(tr3("อีกฝ่ายทำยกเลิกการแลกเปลี่ยน กรุณาเริ่มใหม่","The other player cancelled the trade. Start a new trade.","对方取消交易，请重新发起交易") if other else tr3("นำของออก: ยกเลิกการแลกเปลี่ยน กรุณาเริ่มใหม่","Item removed: trade cancelled. Start a new trade.","移除物品，交易取消，请重新发起"))
+
+func trade_set_gold(amount: int, other := false):
+	if not trade_active or trade_review:
+		return
+	var previous := trade_other_gold if other else trade_gold
+	var balance := trade_other_balance if other else gold
+	amount = clampi(amount,0,balance)
+	if amount==previous:
+		return
+	if amount<previous:
+		cancel_trade(tr3("อีกฝ่ายลดเงินและยกเลิกการแลกเปลี่ยน","The other player reduced gold; trade cancelled.","对方减少金币，交易取消") if other else tr3("ลดจำนวนเงิน: ยกเลิกการแลกเปลี่ยน","Gold reduced: trade cancelled.","减少金币，交易取消"))
+		return
+	if other:
+		trade_other_gold = amount
+	else:
+		trade_gold = amount
+	trade_changed()
+	update_trade_status()
+
+func trade_test_add():
+	for index in trade_other_items:
+		if not trade_other_offer.has(index):
+			trade_add(int(index),true)
+			return
+
+func trade_test_remove():
+	if not trade_other_offer.is_empty():
+		trade_remove(int(trade_other_offer.keys()[0]),true)
+
+func trade_valid() -> bool:
+	if not trade_active or player_dead or trade_gold<0 or trade_other_gold<0 or gold<trade_gold or trade_other_balance<trade_other_gold:
+		return false
+	if trade_offer.size()>TRADE_LIMIT or trade_other_offer.size()>TRADE_LIMIT:
+		return false
+	if trade_offer.is_empty() and trade_other_offer.is_empty() and trade_gold==0 and trade_other_gold==0:
+		return false
+	for index in trade_offer:
+		if not bag_items.has(index) or bag_items[index]!=trade_offer[index]:
+			return false
+	for index in trade_other_offer:
+		if not trade_other_items.has(index) or trade_other_items[index]!=trade_other_offer[index]:
+			return false
+	return bag_items.size()-trade_offer.size()+trade_other_offer.size()<=400 and trade_other_items.size()-trade_other_offer.size()+trade_offer.size()<=400
+
+func trade_accept(other := false):
+	if not trade_active or trade_review:
+		return
+	if not trade_valid():
+		trade_notice = tr3("ตรวจสอบของ เงิน และช่องว่างในกระเป๋า","Check items, gold and bag space","请检查物品、金币和背包空间")
+		update_trade_status()
+		return
+	trade_ready[1 if other else 0] = true
+	if trade_ready[0] and trade_ready[1]:
+		trade_review = true
+		trade_review_revision = trade_revision
+		trade_confirmed = [false,false]
+		draw_bag()
+	else:
+		update_trade_status()
+
+func trade_insert(target: Dictionary, item: String):
+	for index in range(400):
+		if not target.has(index):
+			target[index] = item
+			return
+
+func trade_confirm(other := false) -> bool:
+	if not trade_active or not trade_review:
+		return false
+	if trade_review_revision!=trade_revision or not trade_valid():
+		cancel_trade(tr3("รายการเปลี่ยนแปลงหรือพื้นที่ไม่พอ: ยกเลิก","Offer changed or insufficient space: cancelled","内容变化或空间不足，交易取消"))
+		return false
+	trade_confirmed[1 if other else 0] = true
+	if not trade_confirmed[0] or not trade_confirmed[1]:
+		draw_bag()
+		return false
+	# Construct complete replacement balances before committing either side.
+	var next_bag := bag_items.duplicate()
+	var next_other := trade_other_items.duplicate()
+	for index in trade_offer:
+		next_bag.erase(index)
+	for index in trade_other_offer:
+		next_other.erase(index)
+	for item in trade_other_offer.values():
+		trade_insert(next_bag,str(item))
+	for item in trade_offer.values():
+		trade_insert(next_other,str(item))
+	bag_items = next_bag
+	trade_other_items = next_other
+	gold = gold-trade_gold+trade_other_gold
+	trade_other_balance = trade_other_balance-trade_other_gold+trade_gold
+	finish_trade(tr3("แลกเปลี่ยนสำเร็จ","Trade completed","交易成功"))
+	return true
+
+func finish_trade(message: String, show_notice := true):
+	trade_active = false
+	trade_review = false
+	trade_offer.clear()
+	trade_other_offer.clear()
+	trade_gold = 0
+	trade_other_gold = 0
+	trade_ready = [false,false]
+	trade_confirmed = [false,false]
+	trade_revision += 1
+	trade_review_revision = -1
+	trade_notice = message
+	bag_tab = 0
+	if is_instance_valid(bag):
+		draw_bag()
+		if show_notice:
+			var popup := AcceptDialog.new()
+			popup.title = tr3("แลกเปลี่ยน","Trade","交易")
+			popup.dialog_text = message
+			popup.confirmed.connect(popup.queue_free)
+			popup.canceled.connect(popup.queue_free)
+			bag.add_child(popup)
+			popup.popup_centered(Vector2i(510,145))
+
+func cancel_trade(message: String, show_notice := true):
+	if trade_active:
+		finish_trade(message,show_notice)
+
+func trade_heading(parent: Control, title: String, pos: Vector2, size: Vector2, font_size := 18) -> Label:
+	var l := skill_label(parent,title,pos,size,font_size)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return l
+
+func trade_slot(item: String, pos: Vector2, action: Callable, reserved := false) -> Button:
+	var b := inventory_slot(bag_content,item,pos,reserved,action)
+	b.disabled = item.is_empty() or trade_review or reserved
+	return b
+
+func update_trade_status():
+	if not is_instance_valid(trade_status_label):
+		return
+	var own := tr3("พร้อม","Ready","已准备") if trade_ready[0] else tr3("ยังไม่พร้อม","Not ready","未准备")
+	var other := tr3("พร้อม","Ready","已准备") if trade_ready[1] else tr3("ยังไม่พร้อม","Not ready","未准备")
+	trade_status_label.text = tr3("เรา: ","You: ","自己：")+own+"  |  "+tr3("อีกฝ่าย: ","Other: ","对方：")+other+"  "+trade_notice
+
+func draw_trade():
+	trade_heading(bag_content,tr3("แลกเปลี่ยน • คู่ทดสอบออฟไลน์","Trade • Offline test partner","交易 • 离线测试伙伴"),Vector2(12,8),Vector2(850,42),22)
+	for i in range(3):
+		fixed_button(bag_content,["TH","EN","CN"][i],Vector2(895+i*65,14),Vector2(58,40),func(): change_lang(i))
+	var close := fixed_button(bag_content,"X",Vector2(1102,14),Vector2(70,40),func(): cancel_trade(tr3("ยกเลิกการแลกเปลี่ยน","Trade cancelled","交易取消")))
+	close.add_theme_stylebox_override("normal",flat(Color("#b94141")))
+	for i in range(3):
+		var x := 0.0 if i==0 else 596.0+float(i-1)*298.0
+		var w := 596.0 if i==0 else 298.0
+		var panel := Panel.new()
+		panel.add_theme_stylebox_override("panel",flat(Color(0.99,0.97,0.91,0.70)))
+		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		at(bag_content,panel,Vector2(x,64),Vector2(w,520))
+	trade_heading(bag_content,tr3("กระเป๋าของฉัน","My bag","我的背包"),Vector2(12,69),Vector2(572,32))
+	trade_heading(bag_content,tr3("ของที่ฉันให้","My offer","我的报价"),Vector2(600,69),Vector2(290,32))
+	trade_heading(bag_content,tr3("ของอีกฝ่าย","Other offer","对方报价"),Vector2(898,69),Vector2(290,32))
+	for i in range(40):
+		var index := page*40+i
+		trade_slot(str(bag_items.get(index,"")),Vector2(26+(i%8)*68,110+floori(float(i)/8.0)*68),func(): trade_add(index),trade_offer.has(index))
+	var prev := fixed_button(bag_content,"‹",Vector2(26,462),Vector2(64,42),func(): page=maxi(0,page-1); draw_bag())
+	prev.disabled = page==0
+	trade_heading(bag_content,str(page+1)+"/10  ·  "+str(bag_items.size())+"/400",Vector2(100,462),Vector2(375,42))
+	var next := fixed_button(bag_content,"›",Vector2(506,462),Vector2(64,42),func(): page=mini(9,page+1); draw_bag())
+	next.disabled = page==9
+	skill_label(bag_content,tr3("เงินในกระเป๋า: ","Gold in bag: ","背包金币：")+str(gold),Vector2(26,517),Vector2(550,34),18)
+	for side in range(2):
+		var offer := trade_offer if side==0 else trade_other_offer
+		var keys := offer.keys()
+		var x := 606.0+float(side)*298.0
+		for i in range(TRADE_LIMIT):
+			var index := int(keys[i]) if i<keys.size() else -1
+			trade_slot(str(offer.get(index,"")),Vector2(x+(i%4)*68,110+floori(float(i)/4.0)*68),func(): trade_remove(index,side==1))
+		skill_label(bag_content,tr3("จำนวนเงิน","Gold amount","金币数量"),Vector2(x,319),Vector2(272,30),16)
+		var amount := SpinBox.new()
+		amount.min_value = 0
+		amount.max_value = gold if side==0 else trade_other_balance
+		amount.step = 1
+		amount.value = trade_gold if side==0 else trade_other_gold
+		amount.editable = not trade_review
+		at(bag_content,amount,Vector2(x,353),Vector2(272,44))
+		amount.value_changed.connect(func(value): trade_set_gold(int(value),side==1))
+		var accept := fixed_button(bag_content,tr3("ตกลงแลกเปลี่ยน","Accept trade","同意交易") if side==0 else tr3("ทดสอบ: อีกฝ่ายตกลง","Test: other accepts","测试：对方同意"),Vector2(x,409),Vector2(272,48),func(): trade_accept(side==1))
+		accept.disabled = trade_review
+	fixed_button(bag_content,tr3("ทดสอบ: เพิ่มของอีกฝ่าย","Test: add other item","测试：对方添加"),Vector2(904,465),Vector2(272,42),trade_test_add).disabled = trade_review
+	fixed_button(bag_content,tr3("ทดสอบ: ถอนของอีกฝ่าย","Test: remove other item","测试：对方移除"),Vector2(904,512),Vector2(272,42),trade_test_remove).disabled = trade_other_offer.is_empty() or trade_review
+	fixed_button(bag_content,tr3("ยกเลิก","Cancel","取消"),Vector2(606,512),Vector2(272,42),func(): cancel_trade(tr3("ยกเลิกการแลกเปลี่ยน","Trade cancelled","交易取消")))
+	trade_status_label = skill_label(bag_content,"",Vector2(18,596),Vector2(1156,44),16)
+	update_trade_status()
+	if trade_review:
+		draw_trade_review()
+
+func draw_trade_review():
+	trade_review_panel = Panel.new()
+	trade_review_panel.add_theme_stylebox_override("panel",flat(Color("#eee5d1")))
+	at(bag_content,trade_review_panel,Vector2(246,80),Vector2(700,480))
+	trade_heading(trade_review_panel,tr3("ตรวจสอบก่อนยืนยันครั้งสุดท้าย","Review before final confirmation","最终确认前检查"),Vector2(12,10),Vector2(676,40),22)
+	for side in range(2):
+		var offer := trade_offer if side==0 else trade_other_offer
+		var x := 16.0+float(side)*344.0
+		trade_heading(trade_review_panel,tr3("สิ่งที่ส่ง","You send","你发送") if side==0 else tr3("สิ่งที่จะได้รับ","You receive","你接收"),Vector2(x,55),Vector2(328,32))
+		var scroll := ScrollContainer.new()
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		at(trade_review_panel,scroll,Vector2(x,92),Vector2(328,220))
+		var list := VBoxContainer.new()
+		list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroll.add_child(list)
+		for item in offer.values():
+			var l := Label.new()
+			l.text = str(item)
+			list.add_child(l)
+		if offer.is_empty():
+			var l := Label.new()
+			l.text = tr3("ไม่มีไอเทม","No items","无物品")
+			list.add_child(l)
+		trade_heading(trade_review_panel,tr3("เงิน: ","Gold: ","金币：")+str(trade_gold if side==0 else trade_other_gold),Vector2(x,316),Vector2(328,30))
+		var confirm := fixed_button(trade_review_panel,tr3("ยืนยันและตกลง","Confirm & trade","确认交易") if side==0 else tr3("ทดสอบ: อีกฝ่ายยืนยัน","Test: other confirms","测试：对方确认"),Vector2(x,357),Vector2(328,50),func(): trade_confirm(side==1))
+		confirm.disabled = trade_confirmed[side]
+		if trade_confirmed[side]:
+			confirm.text = tr3("ยืนยันแล้ว","Confirmed","已确认")
+	fixed_button(trade_review_panel,tr3("ยกเลิก","Cancel","取消"),Vector2(180,420),Vector2(340,46),func(): cancel_trade(tr3("ยกเลิกการแลกเปลี่ยน","Trade cancelled","交易取消")))
+
 func draw_storage():
 	label_at(bag_content,tr3("คลังเก็บของ (ทดสอบ)","Storage (test)","仓库（测试）"),Vector2(22,72),Vector2(550,40))
 	label_at(bag_content,tr3("กระเป๋า","Bag","背包"),Vector2(612,72),Vector2(550,40))
@@ -1463,6 +1765,9 @@ func transfer_gold(amount: int, withdraw: bool):
 	draw_bag()
 
 func toggle_bag():
+	if trade_active:
+		cancel_trade(tr3("ยกเลิกการแลกเปลี่ยน","Trade cancelled","交易取消"))
+		return
 	if player_dead:
 		return
 	bag.visible = not bag.visible
@@ -2587,6 +2892,8 @@ func enter_player_death(attacker: String, source_type: String, damage: int):
 	if player_dead:
 		return
 	player_dead = true
+	if trade_active:
+		cancel_trade(tr3("ยกเลิกการแลกเปลี่ยน: ตัวละครตาย","Trade cancelled: character died","角色死亡，交易取消"),false)
 	dash_left = 0.0
 	dash_speed_remaining = 0.0
 	for mob in combat_mobs:
