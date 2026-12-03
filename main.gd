@@ -57,6 +57,15 @@ var dash_cooldown := 0.0
 var dash_left := 0.0
 const PERFECT_DODGE_SECONDS := 0.24
 const DASH_COOLDOWN_SECONDS := 7.0
+const DASH_LEVELS := [1,15,30,45,60]
+const DASH_DISTANCES := [5.0,5.75,6.5,7.25,8.0]
+const DASH_SPEED_TIMES := [2.5,2.75,3.0,3.25,3.5]
+const DASH_SPEED_PERCENT := 20.0
+const DASH_DETAIL_ID := -2
+var character_level := 1
+var dash_speed_remaining := 0.0
+var dash_skill_icon: Button
+var dash_speed_label: Label
 var perfect_dodge_count := 0
 var player_statuses: Dictionary = {}
 var dash_direction := Vector3.ZERO
@@ -473,6 +482,7 @@ func refresh_profile_preview():
 	human(creation_model,false)
 
 func load_character(record: Dictionary):
+	character_level = clampi(int(record.get("level",1)),1,400)
 	character_name = str(record.get("name","Survivor"))
 	gender = clampi(int(record.get("gender",0)),0,1)
 	hair = clampi(int(record.get("hair",0)),0,2)
@@ -489,7 +499,7 @@ func character_selection(index: int = -1):
 		var record: Dictionary = records[index]
 		load_character(record)
 		profile_preview(bg,Vector2(410,95),Vector2(440,535))
-		profile_text(bg,character_name+"  |  Lv.1",Vector2(870,150),Vector2(370,45))
+		profile_text(bg,character_name+"  |  Lv."+str(character_level),Vector2(870,150),Vector2(370,45))
 	else:
 		profile_text(bg,tr3("ยังไม่มีตัวละคร","No characters yet","尚无角色"),Vector2(460,300),Vector2(420,50))
 	var scroll := ScrollContainer.new()
@@ -501,7 +511,7 @@ func character_selection(index: int = -1):
 	scroll.add_child(list)
 	for i in range(records.size()):
 		var record: Dictionary = records[i]
-		var entry := button(list,str(record.get("name",""))+"  |  Lv.1",func(): character_selection(i))
+		var entry := button(list,str(record.get("name",""))+"  |  Lv."+str(record.get("level",1)),func(): character_selection(i))
 		entry.custom_minimum_size = Vector2(320,62)
 		entry.add_theme_font_size_override("font_size",22)
 		if i == index:
@@ -600,7 +610,7 @@ func confirm_creation():
 	if not validate_creation_name():
 		return
 	var records := account_characters().duplicate()
-	records.append({"name":creation_name.text.strip_edges(),"gender":gender,"hair":hair,"face":face,"skin":skin,"height":stature})
+	records.append({"name":creation_name.text.strip_edges(),"gender":gender,"hair":hair,"face":face,"skin":skin,"height":stature,"level":1})
 	var next_accounts := local_accounts.duplicate()
 	next_accounts[current_account] = records
 	var config := ConfigFile.new()
@@ -669,6 +679,7 @@ func gameplay():
 	attack_pose = 0.0
 	dash_cooldown = 0.0
 	dash_left = 0.0
+	dash_speed_remaining = 0.0
 	perfect_dodge_count = 0
 	player_statuses.clear()
 	motion_duration = 0.0
@@ -790,7 +801,7 @@ func spawn_mob(pos: Vector3, kind: int, size_factor: float, practice := false):
 
 func hud():
 	var name_label := Label.new()
-	name_label.text = character_name+"  |  Lv.1  |  HP 100/100"
+	name_label.text = character_name+"  |  Lv."+str(character_level)+"  |  HP 100/100"
 	name_label.position = Vector2(20,15)
 	ui.add_child(name_label)
 	combat_health_label = name_label
@@ -1053,7 +1064,7 @@ func skill_damage(power: float, job: int = 0) -> int:
 func character_stat_values() -> Dictionary:
 	# Prototype values only; combat and stat panel share the same base damage.
 	var armor_def := roundi(float(5 if equipped.get("Shirt","")=="Survivor shirt" else 0)*(1.0+support_value("DEF")/100.0))
-	return {"HP":str(roundi(combat_health))+" / "+str(roundi(max_health())),"MP":str(roundi(combat_energy))+" / "+str(roundi(max_mana())),"ATK":str(base_damage()),"DMG":str(base_damage()),"DEF":str(armor_def),"Chem DMG":str(roundi(support_value("INT")*0.2)),"Chem DEF":"0","Crit Rate":str(support_value("DEX")*0.5)+"%","Crit DMG":str(150+roundi(support_value("CRIT DMG")))+"%","ATK Speed":str(snappedf(1.0+support_value("AGI")/100.0,0.01))+" / s","Penetration":"0","Block":"0%","HP Regen":str(support_value("REGEN"))+" / s","MP Regen":str(6.0+support_mana_regen())+" / s","Walk Speed":str(snappedf(2.5*(1.0+support_value("SPEED")/100.0),0.1))+" m/s","Run Speed":str(snappedf(7.0*(1.0+support_value("SPEED")/100.0),0.1))+" m/s","Range":"—","Resistance":"0%"}
+	return {"HP":str(roundi(combat_health))+" / "+str(roundi(max_health())),"MP":str(roundi(combat_energy))+" / "+str(roundi(max_mana())),"ATK":str(base_damage()),"DMG":str(base_damage()),"DEF":str(armor_def),"Chem DMG":str(roundi(support_value("INT")*0.2)),"Chem DEF":"0","Crit Rate":str(support_value("DEX")*0.5)+"%","Crit DMG":str(150+roundi(support_value("CRIT DMG")))+"%","ATK Speed":str(snappedf(1.0+support_value("AGI")/100.0,0.01))+" / s","Penetration":"0","Block":"0%","HP Regen":str(support_value("REGEN"))+" / s","MP Regen":str(6.0+support_mana_regen())+" / s","Walk Speed":str(snappedf(2.5*(1.0+support_value("SPEED")/100.0),0.1))+" m/s","Run Speed":str(snappedf(7.0*(1.0+run_speed_bonus()/100.0),0.1))+" m/s","Range":"—","Resistance":"0%"}
 
 func stat_card(title: String, rows: Array, pos: Vector2):
 	var panel := Panel.new()
@@ -1091,7 +1102,7 @@ func draw_character_info():
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	heading.add_theme_font_size_override("font_size",25)
 	heading.clip_text = true
-	var meta := label_at(bag_content,"Lv.1   |   "+(tr3("ชาย","Male","男性") if gender==0 else tr3("หญิง","Female","女性"))+"   |   "+tr3("ผู้เล่นทั่วไป","Survivor","幸存者"),Vector2(30,132),Vector2(384,32))
+	var meta := label_at(bag_content,"Lv."+str(character_level)+"   |   "+(tr3("ชาย","Male","男性") if gender==0 else tr3("หญิง","Female","女性"))+"   |   "+tr3("ผู้เล่นทั่วไป","Survivor","幸存者"),Vector2(30,132),Vector2(384,32))
 	meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	meta.add_theme_font_size_override("font_size",17)
 	inventory_preview(Vector2(34,171),Vector2(376,340))
@@ -1305,7 +1316,9 @@ func draw_skills():
 	at(bag_content,preview_frame,Vector2(18,78),Vector2(455,507))
 	skill_label(bag_content,tr3("ตัวอย่างสกิล","Skill Preview","技能预览"),Vector2(34,83),Vector2(420,32),21)
 	inventory_preview(Vector2(34,118),Vector2(423,218),true)
-	if item.is_empty():
+	if skill_selected==DASH_DETAIL_ID:
+		draw_dash_details()
+	elif item.is_empty():
 		var hint := tr3("เลือกช่องสกิลเพื่อดูรายละเอียด","Select a skill slot for details","选择技能查看详情")
 		skill_label(bag_content,hint,Vector2(34,345),Vector2(423,38),17)
 	else:
@@ -1383,6 +1396,7 @@ func draw_skills():
 			var x := 490.0+(i%9)*(INVENTORY_SLOT+4)
 			var row := floori(float(i)/9.0)
 			skill_icon_slot(id,Vector2(x,y+24+row*68),skill_selected==id,func(): select_skill(id))
+	draw_dash_skill_icon()
 	if support_catalog:
 		skill_label(bag_content,tr3("บัฟทีม 10 นาที • PP ทดสอบ: ","Team buffs 10 min • Test PP: ","团队增益10分钟 • 测试PP：")+str(skill_pp),Vector2(490,488),Vector2(682,20),14)
 	elif skill_job!=0:
@@ -1399,6 +1413,30 @@ func draw_skills():
 		remove.add_theme_color_override("font_color",Color.WHITE)
 	var install := fixed_button(bag_content,tr3("ติดตั้ง","Assign","装备"),Vector2(1003,532),Vector2(169,64),install_skill)
 	install.disabled = item.is_empty() or skill_group(str(item.get("role","")) )!=0
+
+func draw_dash_skill_icon():
+	dash_skill_icon = fixed_button(bag_content,"",Vector2(1098,414),Vector2(64,64),func(): select_skill(DASH_DETAIL_ID))
+	var style := flat(Color("#aaa9a5") if skill_selected==DASH_DETAIL_ID else Color.WHITE)
+	dash_skill_icon.add_theme_stylebox_override("normal",style)
+	var image := Image.new()
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><rect width="48" height="48" rx="5" fill="#42636d"/><g stroke="#f0f8ff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M7 19h12M4 26h11M10 33h9M23 14l14 10-14 10M33 14l10 10-10 10"/></g></svg>'
+	if image.load_svg_from_string(svg)==OK:
+		dash_skill_icon.icon = ImageTexture.create_from_image(image)
+	dash_skill_icon.add_theme_constant_override("icon_max_width",44)
+	dash_skill_icon.tooltip_text = "Dash "+str(dash_rank())+"/5"
+	skill_label(bag_content,tr3("สกิลพื้นฐาน","Basic skill","基础技能")+"\nDash "+str(dash_rank())+"/5",Vector2(952,414),Vector2(142,64),14)
+
+func draw_dash_details():
+	var detail_close := fixed_button(bag_content,"X",Vector2(426,86),Vector2(34,34),close_skill_details)
+	detail_close.add_theme_stylebox_override("normal",flat(Color("#b94141")))
+	detail_close.add_theme_color_override("font_color",Color.WHITE)
+	skill_label(bag_content,"Dash  "+str(dash_rank())+"/5  |  Lv."+str(character_level),Vector2(34,339),Vector2(423,30),18)
+	skill_label(bag_content,tr3("ระยะ","Distance","距离")+": "+str(dash_distance())+" m   |   CD: 7 s",Vector2(34,373),Vector2(423,28),16)
+	skill_label(bag_content,tr3("วิ่งเร็ว +20%","Run speed +20%","奔跑速度 +20%")+"  ·  "+str(dash_speed_duration())+" s",Vector2(34,405),Vector2(423,28),16)
+	for i in range(5):
+		var mark := "✓ " if character_level>=int(DASH_LEVELS[i]) else "🔒 "
+		skill_label(bag_content,mark+str(i+1)+" · Lv."+str(DASH_LEVELS[i])+" · "+str(DASH_DISTANCES[i])+" m · "+str(DASH_SPEED_TIMES[i])+" s",Vector2(34,436+i*21),Vector2(423,21),13)
+	skill_label(bag_content,tr3("เพิ่มขั้นตามเลเวลเท่านั้น ไม่ใช้ SP/PP","Auto-rank by character level; no SP/PP","随角色等级提升，不消耗SP/PP"),Vector2(34,549),Vector2(423,28),15)
 
 func play_skill_demo():
 	if skill_selected<0 or not is_instance_valid(inventory_model):
@@ -1626,6 +1664,9 @@ func create_combat_hud():
 	dodge.add_theme_stylebox_override("normal",flat(Color("#42636d")))
 	dodge.add_theme_font_size_override("font_size",20)
 	dash_buttons.append(dodge)
+	dash_speed_label = label_at(combat_hud,"",Vector2(950,318),Vector2(280,28))
+	dash_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	dash_speed_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	combat_energy_label = label_at(combat_hud,"",Vector2(20,45),Vector2(300,30))
 	combat_target_label = label_at(combat_hud,"",Vector2(415,14),Vector2(450,35))
 	combat_target_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2096,7 +2137,7 @@ func support_tick(delta: float):
 			cast_support_skill(id)
 			support_cast_timer = 0.45
 	if is_instance_valid(combat_health_label):
-		combat_health_label.text = character_name+"  |  Lv.1  |  HP "+str(roundi(combat_health))+"/"+str(roundi(max_health()))
+		combat_health_label.text = character_name+"  |  Lv."+str(character_level)+"  |  HP "+str(roundi(combat_health))+"/"+str(roundi(max_health()))
 	if is_instance_valid(support_status):
 		support_status.text = tr3("บัฟที่ทำงาน: ","Active buffs: ","生效增益：")+str(player_buffs.size())
 	if is_instance_valid(support_all):
@@ -2174,6 +2215,22 @@ func advance_combat_motion(delta: float):
 			var center: Vector3 = pending["center"]
 			resolve_area_hit(center,float(pending["radius"]),float(pending["power"]),int(pending["id"]),bool(pending["single"]))
 
+func dash_rank() -> int:
+	var rank := 1
+	for i in range(DASH_LEVELS.size()):
+		if character_level>=int(DASH_LEVELS[i]):
+			rank = i+1
+	return rank
+
+func dash_distance() -> float:
+	return float(DASH_DISTANCES[dash_rank()-1])
+
+func dash_speed_duration() -> float:
+	return float(DASH_SPEED_TIMES[dash_rank()-1])
+
+func run_speed_bonus() -> float:
+	return clampf(maxf(support_value("SPEED"),DASH_SPEED_PERCENT if dash_speed_remaining>0.0 else 0.0),0.0,20.0)
+
 func movement_input() -> Vector2:
 	var axis := move_axis
 	axis += Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
@@ -2190,8 +2247,9 @@ func start_dash(direction: Vector2):
 	else:
 		dash_direction = Vector3(sin(player.rotation.y),0.0,cos(player.rotation.y))
 	player.rotation.y = atan2(dash_direction.x,dash_direction.z)
-	begin_combat_motion(player.position+dash_direction*4.0,PERFECT_DODGE_SECONDS,0.65)
+	begin_combat_motion(player.position+dash_direction*dash_distance(),PERFECT_DODGE_SECONDS,0.65)
 	dash_left = PERFECT_DODGE_SECONDS
+	dash_speed_remaining = dash_speed_duration()
 	dash_cooldown = DASH_COOLDOWN_SECONDS
 	combat_tick(0.0)
 	combat_message(tr3("หลบหลีก","Dodge","闪避"))
@@ -2400,18 +2458,27 @@ func create_gm_ui():
 	gm_button.add_theme_stylebox_override("normal",flat(Color("#875e36")))
 	gm_panel = Panel.new()
 	gm_panel.add_theme_stylebox_override("panel",flat(Color(0.12,0.16,0.18,0.96)))
-	at(ui,gm_panel,Vector2(942,70),Vector2(312,124))
+	at(ui,gm_panel,Vector2(942,70),Vector2(312,178))
 	var label := label_at(gm_panel,tr3("GM สำหรับทดสอบเท่านั้น","GM development only","GM 仅开发测试"),Vector2(12,7),Vector2(288,30))
 	label.add_theme_font_size_override("font_size",16)
 	var kill := fixed_button(gm_panel,tr3("สั่งตัวเองตาย","Test death (self)","测试自身死亡"),Vector2(12,48),Vector2(288,60),gm_test_death)
 	kill.add_theme_stylebox_override("normal",flat(Color("#a65042")))
 	kill.focus_mode = Control.FOCUS_NONE
+	fixed_button(gm_panel,tr3("ทดสอบเลเวล Dash","Test Dash level","测试闪避等级"),Vector2(12,116),Vector2(288,50),gm_cycle_dash_level)
 	gm_panel.hide()
 
 func toggle_gm_panel():
 	if not gm_test_enabled() or not active or player_dead or bag.visible or not is_instance_valid(gm_panel):
 		return
 	gm_panel.visible = not gm_panel.visible
+
+func gm_cycle_dash_level():
+	if not gm_test_enabled() or not active or player_dead:
+		return
+	var rank := dash_rank()
+	character_level = int(DASH_LEVELS[rank%5])
+	combat_tick(0.0)
+	combat_message("GM TEST Lv."+str(character_level)+" · Dash "+str(dash_rank()))
 
 func gm_test_death() -> bool:
 	if not gm_test_enabled() or not active or player_dead:
@@ -2645,6 +2712,7 @@ func enter_player_death(attacker: String, source_type: String, damage: int):
 		return
 	player_dead = true
 	dash_left = 0.0
+	dash_speed_remaining = 0.0
 	for mob in combat_mobs:
 		if is_instance_valid(mob):
 			clear_mob_windup(mob)
@@ -2673,7 +2741,7 @@ func enter_player_death(attacker: String, source_type: String, damage: int):
 	if is_instance_valid(gm_button):
 		gm_button.hide()
 	if is_instance_valid(combat_health_label):
-		combat_health_label.text = character_name+"  |  Lv.1  |  HP 0/"+str(roundi(max_health()))
+		combat_health_label.text = character_name+"  |  Lv."+str(character_level)+"  |  HP 0/"+str(roundi(max_health()))
 	update_death_ui()
 	if auto_revive_scroll and revive_scroll_count()>0:
 		use_revive_scroll()
@@ -2693,6 +2761,7 @@ func recover_player(destination: Vector3, fraction: float = 1.0):
 		return
 	player_dead = false
 	dash_left = 0.0
+	dash_speed_remaining = 0.0
 	player_statuses.clear()
 	death_remaining = 0.0
 	if is_instance_valid(gm_button):
@@ -2788,6 +2857,8 @@ func mob_combat_tick(delta: float):
 			mob.set_meta("attack_wait",1.2)
 
 func combat_tick(delta: float):
+	if motion_duration<=0.0:
+		dash_speed_remaining = maxf(0.0,dash_speed_remaining-delta)
 	dash_left = maxf(0.0,dash_left-delta)
 	for key in player_statuses.keys():
 		var remaining := maxf(0.0,float(player_statuses[key])-delta)
@@ -2819,7 +2890,9 @@ func combat_tick(delta: float):
 	for i in range(dash_buttons.size()):
 		var button := dash_buttons[i]
 		button.disabled = dash_cooldown>0.0 or motion_duration>0.0
-		button.text = str(snappedf(dash_cooldown,0.1))+"s" if dash_cooldown>0.0 else tr3("หลบ","Dash","闪避")
+		button.text = str(snappedf(dash_cooldown,0.1))+"s" if dash_cooldown>0.0 else tr3("หลบ","Dash","闪避")+" "+str(dash_rank())
+	if is_instance_valid(dash_speed_label):
+		dash_speed_label.text = tr3("วิ่งเร็ว","Speed","加速")+" +20% · "+str(snappedf(dash_speed_remaining,0.1))+"s" if dash_speed_remaining>0.0 else ""
 	status_time = maxf(0.0,status_time-delta)
 	if status_time==0.0:
 		combat_status.text = ""
@@ -2903,7 +2976,7 @@ func _process(delta):
 	if motion_duration>0.0:
 		advance_combat_motion(delta)
 	elif direction.length() > 0.05:
-		player.position += direction*lerpf(2.5,7.0,axis.length())*(1.0+support_value("SPEED")/100.0)*delta
+		player.position += direction*lerpf(2.5,7.0,axis.length())*(1.0+lerpf(support_value("SPEED"),run_speed_bonus(),axis.length())/100.0)*delta
 		player.position.x = clampf(player.position.x,-224,224)
 		player.position.z = clampf(player.position.z,-224,224)
 		player.rotation.y = atan2(direction.x,direction.z)
