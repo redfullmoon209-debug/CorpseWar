@@ -56,6 +56,7 @@ var attack_pose := 0.0
 var dash_cooldown := 0.0
 var dash_left := 0.0
 const PERFECT_DODGE_SECONDS := 0.24
+const DASH_COOLDOWN_SECONDS := 7.0
 var perfect_dodge_count := 0
 var player_statuses: Dictionary = {}
 var dash_direction := Vector3.ZERO
@@ -2189,7 +2190,7 @@ func start_dash(direction: Vector2):
 		dash_direction = -forward
 	begin_combat_motion(player.position+dash_direction*4.0,PERFECT_DODGE_SECONDS,0.65)
 	dash_left = PERFECT_DODGE_SECONDS
-	dash_cooldown = 2.0
+	dash_cooldown = DASH_COOLDOWN_SECONDS
 	combat_message(tr3("หลบหลีก","Dodge","闪避"))
 
 func basic_attack():
@@ -2773,8 +2774,10 @@ func combat_tick(delta: float):
 		combat_buttons[i].disabled = id<0 or cd>0.0 or motion_duration>0.0 or revive_remaining>0.0
 		combat_slot_labels[i].text = str(snappedf(cd,0.1))+"s" if cd>0.0 else str(i+1)
 	basic_button.disabled = basic_cooldown>0.0 or motion_duration>0.0 or revive_remaining>0.0
-	for button in dash_buttons:
+	for i in range(dash_buttons.size()):
+		var button := dash_buttons[i]
 		button.disabled = dash_cooldown>0.0 or motion_duration>0.0
+		button.text = str(snappedf(dash_cooldown,0.1))+"s" if dash_cooldown>0.0 else ["←","↓","→"][i]
 	status_time = maxf(0.0,status_time-delta)
 	if status_time==0.0:
 		combat_status.text = ""
