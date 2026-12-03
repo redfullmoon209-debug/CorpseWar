@@ -42,6 +42,20 @@ var selected := -1
 var selected_equip := ""
 var bag_lang := 0
 var bag_tab := 0
+var skill_branch := 0
+var skill_selected := 0
+var skill_slots: Array[int] = [-1,-1,-1]
+var skill_slot_selected := 0
+var skill_demo_tween: Tween
+var skill_demo_fx: Node3D
+const SKILLS := [
+	{"id":0,"branch":0,"names":["ฟันกวาด","Sweep","横扫"],"level":1,"starter":true,"radius":2.5,"desc":["โจมตีพื้นที่รอบตัว","Area attack around the player","攻击周围区域"]},
+	{"id":1,"branch":0,"names":["โจมตีวงกว้าง","Wide Strike","广域斩"],"level":10,"starter":false,"radius":3.5,"desc":["ตัวอย่างสกิลหลังเปลี่ยนอาชีพ","Example job skill","转职技能示例"]},
+	{"id":2,"branch":0,"names":["คลื่นกระแทก","Shockwave","冲击波"],"level":20,"starter":false,"radius":4.5,"desc":["ตัวอย่างสกิลขั้นถัดไป","Example advanced skill","进阶技能示例"]},
+	{"id":3,"branch":1,"names":["ฟันตรง","Slash","直斩"],"level":1,"starter":true,"radius":2.0,"desc":["โจมตีเป้าหมายเดียวด้านหน้า","Strike one target ahead","攻击前方单个目标"]},
+	{"id":4,"branch":1,"names":["ฟันหนัก","Heavy Strike","重斩"],"level":1,"starter":true,"radius":2.0,"desc":["โจมตีเป้าหมายเดียวด้วยท่าฟันหนัก","Heavy single-target strike","重击单个目标"]},
+	{"id":5,"branch":1,"names":["ทะลวง","Piercing Strike","穿刺"],"level":10,"starter":false,"radius":3.0,"desc":["ตัวอย่างสกิลหลังเปลี่ยนอาชีพ","Example job skill","转职技能示例"]}
+]
 var fashion := false
 var fashion_equipped := {}
 var storage_items := {}
@@ -564,6 +578,9 @@ func change_lang(lang: int):
 	draw_bag()
 
 func draw_bag():
+	if skill_demo_tween != null and skill_demo_tween.is_valid():
+		skill_demo_tween.kill()
+	skill_demo_fx = null
 	inventory_drag_id = -1
 	inventory_mouse_drag = false
 	for child in bag.get_children():
@@ -590,7 +607,7 @@ func draw_bag():
 	elif bag_tab == 2:
 		draw_character_info()
 	else:
-		label_at(bag_content,tr3("ยังไม่มีสกิลที่ปลดล็อก","No skills unlocked","尚未解锁技能"),Vector2(35,110),Vector2(900,45))
+		draw_skills()
 	label_at(bag_content,tr3("เงิน: ","Gold: ","金币: ")+str(gold)+"     Cash: 0     Bonus Cash: 0",Vector2(22,600),Vector2(850,38))
 
 const INVENTORY_SLOT := 64.0
@@ -618,7 +635,7 @@ func equip_slot(key: String, pos: Vector2, items: Dictionary):
 	b.tooltip_text = caption if item.is_empty() else caption+" : "+item
 	equip_buttons[key] = b
 
-func inventory_preview(pos := Vector2(112,126), extent := Vector2(250,326)):
+func inventory_preview(pos := Vector2(112,126), extent := Vector2(250,326), demo := false):
 	var container := SubViewportContainer.new()
 	container.stretch = true
 	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -656,7 +673,9 @@ func inventory_preview(pos := Vector2(112,126), extent := Vector2(250,326)):
 	stage.add_child(cam)
 	cam.position = Vector3(0,1.5,4.0)
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	cam.size = 2.85
+	cam.size = 5.6 if demo else 2.85
+	if demo:
+		cam.position = Vector3(0,3.7,5.5)
 	cam.look_at(Vector3(0,1.07*stature,0))
 	cam.current = true
 	var drag_surface := Control.new()
@@ -801,6 +820,154 @@ func draw_character_info():
 	],Vector2(807,330))
 	var note := label_at(bag_content,tr3("ค่าสถานะทดสอบ — ยังไม่ใช่ระบบต่อสู้จริง","Prototype stats — combat not yet implemented","测试属性 — 战斗系统尚未实现"),Vector2(438,574),Vector2(726,25))
 	note.add_theme_font_size_override("font_size",13)
+
+func skill_name(id: int) -> String:
+	return str(SKILLS[id]["names"][bag_lang])
+
+func set_skill_branch(branch: int):
+	skill_branch = branch
+	skill_selected = 0 if branch==0 else 3
+	draw_bag()
+
+func select_skill(id: int):
+	skill_selected = id
+	draw_bag()
+
+func choose_skill_slot(index: int):
+	skill_slot_selected = index
+	draw_bag()
+
+func install_skill():
+	if not bool(SKILLS[skill_selected]["starter"]):
+		return
+	for i in range(3):
+		if skill_slots[i]==skill_selected:
+			skill_slots[i]=-1
+	skill_slots[skill_slot_selected]=skill_selected
+	draw_bag()
+
+func remove_skill(index: int):
+	skill_slots[index]=-1
+	draw_bag()
+
+func skill_label(parent: Control, caption: String, pos: Vector2, extent: Vector2, font_size: int) -> Label:
+	var l := label_at(parent,caption,pos,extent)
+	l.add_theme_font_size_override("font_size",font_size)
+	l.clip_text = true
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+func draw_skills():
+	var item: Dictionary = SKILLS[skill_selected]
+	var preview_frame := Panel.new()
+	preview_frame.add_theme_stylebox_override("panel",flat(Color(1,1,1,0.44)))
+	at(bag_content,preview_frame,Vector2(18,78),Vector2(455,507))
+	skill_label(bag_content,tr3("ตัวอย่างสกิล","Skill Preview","技能预览"),Vector2(34,83),Vector2(420,36),23)
+	inventory_preview(Vector2(34,125),Vector2(423,260),true)
+	var detail := skill_label(bag_content,skill_name(skill_selected),Vector2(34,390),Vector2(420,38),23)
+	detail.add_theme_color_override("font_color",Color("#302e28"))
+	skill_label(bag_content,str(item["desc"][bag_lang]),Vector2(34,430),Vector2(420,34),16)
+	var range_caption := tr3("รัศมีตัวอย่าง","Preview radius","示例半径") if int(item["branch"])==0 else tr3("ระยะตัวอย่าง","Preview range","示例距离")
+	skill_label(bag_content,range_caption+" : "+str(item["radius"])+" m",Vector2(34,465),Vector2(420,30),16)
+	fixed_button(bag_content,tr3("เล่นท่าตัวอย่าง","Play preview","播放预览"),Vector2(34,511),Vector2(423,56),play_skill_demo)
+	var aoe := fixed_button(bag_content,tr3("AOE · โจมตีหมู่","AOE · Area","AOE · 群攻"),Vector2(490,78),Vector2(333,50),func(): set_skill_branch(0))
+	var single := fixed_button(bag_content,tr3("Single · เป้าหมายเดียว","Single · Target","Single · 单体"),Vector2(833,78),Vector2(339,50),func(): set_skill_branch(1))
+	var active_branch := aoe if skill_branch==0 else single
+	active_branch.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
+	skill_label(bag_content,tr3("สายสกิลและเงื่อนไข","Skill path & requirements","技能路线与条件"),Vector2(490,137),Vector2(682,32),18)
+	var ids: Array[int] = [0,1,2] if skill_branch==0 else [3,4,5]
+	for i in range(ids.size()):
+		var id: int = ids[i]
+		var record: Dictionary = SKILLS[id]
+		var x := 490.0+i*232.0
+		if i>0:
+			var line := ColorRect.new()
+			line.color = Color("#928a7a")
+			line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			at(bag_content,line,Vector2(x-23,226),Vector2(23,3))
+		var unlocked: bool = record["starter"]
+		var b := fixed_button(bag_content,skill_name(id),Vector2(x,182),Vector2(218,88),func(): select_skill(id))
+		b.add_theme_font_size_override("font_size",20)
+		b.add_theme_stylebox_override("normal",flat(Color("#b7c9ae") if skill_selected==id else (Color.WHITE if unlocked else Color("#d6d1c8"))))
+		b.tooltip_text = str(record["desc"][bag_lang])
+		var state := tr3("พร้อมใช้","Available","可用") if unlocked else tr3("ยังล็อก","Locked","未解锁")
+		var status := skill_label(bag_content,state,Vector2(x,274),Vector2(218,28),15)
+		status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		status.add_theme_color_override("font_color",Color("#2f6937") if unlocked else Color("#85443c"))
+		var requirement := "Lv."+str(record["level"])
+		if not unlocked:
+			requirement += " / "+tr3("ต้องเปลี่ยนอาชีพ","Job required","需转职") if int(record["level"])==10 else " / "+tr3("สกิลก่อนหน้า","Previous skill","前置技能")
+		var req := skill_label(bag_content,requirement,Vector2(x,302),Vector2(218,34),14)
+		req.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	skill_label(bag_content,tr3("ช่องติดตั้งสกิล (เลือกได้ 3 ช่อง)","Quick slots (3 skills)","快捷技能（3格）"),Vector2(490,354),Vector2(682,38),19)
+	for i in range(3):
+		var x := 490.0+i*232.0
+		var id: int = skill_slots[i]
+		var caption := str(i+1)+"  "+(skill_name(id) if id>=0 else tr3("ว่าง","Empty","空"))
+		var b := fixed_button(bag_content,caption,Vector2(x,400),Vector2(180,68),func(): choose_skill_slot(i))
+		b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if skill_slot_selected==i else Color.WHITE))
+		var remove := fixed_button(bag_content,"X",Vector2(x+184,400),Vector2(34,68),func(): remove_skill(i))
+		remove.disabled = id<0
+		remove.add_theme_stylebox_override("normal",flat(Color("#b94141")))
+		remove.add_theme_color_override("font_color",Color.WHITE)
+	var install := fixed_button(bag_content,tr3("ติดตั้งสกิล","Assign skill","装备技能"),Vector2(490,485),Vector2(682,52),install_skill)
+	install.disabled = not bool(item["starter"])
+	skill_label(bag_content,tr3("สกิลและระยะเป็นตัวอย่างทดสอบ ยังไม่ใช่ระบบต่อสู้จริง","Prototype skills and ranges; combat not implemented","测试技能与距离，尚未实现战斗"),Vector2(490,550),Vector2(682,35),14)
+
+func play_skill_demo():
+	if not is_instance_valid(inventory_model):
+		return
+	if skill_demo_tween != null and skill_demo_tween.is_valid():
+		skill_demo_tween.kill()
+	if is_instance_valid(skill_demo_fx):
+		skill_demo_fx.queue_free()
+	var stage := inventory_model.get_parent() as Node3D
+	if stage == null:
+		return
+	var item: Dictionary = SKILLS[skill_selected]
+	var aoe := int(item["branch"])==0
+	inventory_model.rotation = Vector3(0,0,0)
+	skill_demo_fx = Node3D.new()
+	stage.add_child(skill_demo_fx)
+	var effect := MeshInstance3D.new()
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("#f6aa39") if aoe else Color("#68b4ee")
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	effect.material_override = mat
+	skill_demo_fx.add_child(effect)
+	if aoe:
+		var ring := TorusMesh.new()
+		ring.inner_radius = 0.88
+		ring.outer_radius = 1.0
+		ring.rings = 24
+		ring.ring_segments = 12
+		effect.mesh = ring
+		effect.position.y = 0.08
+		effect.scale = Vector3(0.25,0.15,0.25)
+	else:
+		var target := mesh(skill_demo_fx,Vector3(0.45,1.1,0.45),Vector3(0,0.55,1.65),Color("#52626a"))
+		var slash := BoxMesh.new()
+		slash.size = Vector3(0.10,0.18,1.1)
+		effect.mesh = slash
+		effect.position = Vector3(0,1.05,0.65)
+		effect.rotation.z = 0.6
+		target.visible = true
+	skill_demo_tween = inventory_model.create_tween()
+	if aoe:
+		skill_demo_tween.tween_property(inventory_model,"rotation:y",TAU,0.65)
+		skill_demo_tween.parallel().tween_property(effect,"scale",Vector3(2.1,0.15,2.1),0.65)
+	else:
+		skill_demo_tween.tween_property(inventory_model,"rotation:y",-0.65,0.18)
+		skill_demo_tween.tween_property(inventory_model,"rotation:y",0.65,0.18)
+		skill_demo_tween.parallel().tween_property(effect,"position:z",1.65,0.18)
+		skill_demo_tween.tween_property(inventory_model,"rotation:y",0.0,0.2)
+	skill_demo_tween.tween_callback(func():
+		if is_instance_valid(skill_demo_fx):
+			skill_demo_fx.queue_free()
+		if is_instance_valid(inventory_model):
+			inventory_model.rotation.y=inventory_yaw
+	)
 
 func draw_storage():
 	label_at(bag_content,tr3("คลังเก็บของ (ทดสอบ)","Storage (test)","仓库（测试）"),Vector2(22,72),Vector2(550,40))
