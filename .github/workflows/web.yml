@@ -3,6 +3,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+concurrency:
+  group: corpsewar-pages
+  cancel-in-progress: true
 permissions:
   contents: read
   pages: write
@@ -10,6 +13,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     container:
       image: barichello/godot-ci:4.4.1
     steps:
@@ -108,7 +112,34 @@ jobs:
               if scene.skill_selected != -1:
                   fail("Skill detail close failed")
                   return
-              print("PASS: 14 inventory-sized icon-only skill tiles; select and close details")
+              scene.select_skill(ids[0])
+              scene.choose_skill_slot(0)
+              scene.install_skill()
+              if scene.skill_slots[0] != ids[0] or scene.combat_buttons[0].icon == null:
+                  fail("Attack skill installation or gameplay HUD sync failed")
+                  return
+              scene.bag.hide()
+              scene.player.position = Vector3(0,0,17)
+              var dummy = scene.nearest_combat_target(3.0)
+              if dummy == null:
+                  fail("Practice dummy not found")
+                  return
+              scene.combat_target = dummy
+              var before = int(dummy.get_meta("hp"))
+              scene.basic_attack()
+              if int(dummy.get_meta("hp")) >= before:
+                  fail("Basic attack did not damage target")
+                  return
+              before = int(dummy.get_meta("hp"))
+              scene.cast_skill_slot(0)
+              if int(dummy.get_meta("hp")) >= before or scene.combat_energy >= 100.0:
+                  fail("Equipped attack skill did not damage target or spend energy")
+                  return
+              scene.remove_skill(0)
+              if scene.skill_slots[0] != -1 or scene.combat_buttons[0].icon != null:
+                  fail("Removing skill did not clear gameplay slot")
+                  return
+              print("PASS: 14 inventory-sized icon-only skill tiles; select, close, equip, basic attack, skill damage, remove")
               quit(0)
           EOF
           godot --headless --path . --script verify_skill_ui.gd
