@@ -32,12 +32,13 @@ jobs:
           cp "$(find /usr/share/fonts -name 'NotoSans-Regular.ttf' -print -quit)" fonts/Latin.ttf
           cp "$(find /usr/share/fonts -name 'NotoSansThai-Regular.ttf' -print -quit)" fonts/Thai.ttf
           CJK="$(find /usr/share/fonts -name 'NotoSansCJK-Regular.ttc' -print -quit)"
-          /usr/bin/pyftsubset "$CJK" --font-number=2 --text-file=world.gd --unicodes=U+0020-007E --output-file=fonts/Chinese.otf
+          /usr/bin/python3 -m fontTools.subset "$CJK" --font-number=2 --text-file=world.gd --unicodes=U+0020-007E,U+4E00-9FFF --output-file=fonts/Chinese.otf
           cp /usr/share/doc/fonts-noto-core/copyright fonts/NOTICE-Noto.txt
           cp /usr/share/doc/fonts-noto-cjk/copyright fonts/NOTICE-CJK.txt
       - name: Import and test
         run: |
           godot --headless --editor --import --quit
+          set -o pipefail
           timeout 60 godot --headless -- --self-test | tee test.log
           grep 'CORPSE WAR SELF TEST PASS' test.log
       - name: Export Web
