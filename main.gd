@@ -1146,7 +1146,7 @@ func weapon_catalog_text() -> String:
 # Inventory-sized skill tiles: no caption or text, temporary vector pictograms only.
 func skill_icon_slot(id: int, pos: Vector2, chosen: bool, action: Callable) -> Button:
 	var b := fixed_button(bag_content,"",pos,Vector2(INVENTORY_SLOT,INVENTORY_SLOT),action)
-	var locked := id>=0 and skill_group(str(SKILLS[id]["role"]))!=0 and not SKILLS[id].has("support_key")
+	var locked: bool = id>=0 and skill_group(str(SKILLS[id]["role"]))!=0 and not SKILLS[id].has("support_key")
 	var bg := Color("#aaa9a5") if chosen else (Color("#e4e0d7") if locked else Color.WHITE)
 	var style := flat(bg)
 	if chosen:
