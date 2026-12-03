@@ -25,6 +25,7 @@ var mobs: Array[Dictionary] = []
 var rng := RandomNumberGenerator.new()
 var attack_cd := 0.0
 var ui_open := false
+var visible_slots := 0
 var language := 0
 var tab := 0
 var page := 0
@@ -179,7 +180,7 @@ func _process(dt: float) -> void:
 	update_camera()
 	hud_stats.text="HP %d/100   Lv.%d   EXP %d   Gold %d   %s"%[hp,1+xp/100,xp,gold,"SAFE ZONE" if safe(player.position) else "CORPSE FIELD"]
 	if OS.has_feature("web"):
-		JavaScriptBridge.eval("window.corpseWar="+JSON.stringify({"started":started,"mobs":mobs.size(),"position":[player.position.x,player.position.z],"page":page+1,"slots":400,"ui":ui_open,"tab":tab,"distance":distance}))
+		JavaScriptBridge.eval("window.corpseWar="+JSON.stringify({"started":started,"gender":gender,"mobs":mobs.size(),"position":[player.position.x,player.position.z],"page":page+1,"slots":400,"visible_slots":visible_slots,"ui":ui_open,"tab":tab,"distance":distance}))
 func attack() -> void:
 	if ui_open or attack_cd>0 or safe(player.position): return
 	attack_cd=.5
@@ -333,6 +334,7 @@ func rebuild() -> void:
 		1: storage_view()
 		2: status_view()
 		3: skills_view()
+	visible_slots=workspace.find_children("InventorySlot*","Button",true,false).size()
 func grid(parent: Control,items: Array[String],pg: int,bank: bool) -> void:
 	for i in range(100):
 		var idx := pg*100+i
