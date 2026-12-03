@@ -2941,6 +2941,32 @@ func buy_target_scrolls(amount: int) -> bool:
 	refresh_target_panel()
 	return true
 
+func begin_combat_motion(destination: Vector3, duration: float, height: float, pending: Dictionary = {}):
+	motion_start = player.position
+	motion_start.y = 0.0
+	motion_end = Vector3(clampf(destination.x,-224.0,224.0),0.0,clampf(destination.z,-224.0,224.0))
+	motion_elapsed = 0.0
+	motion_duration = duration
+	motion_height = height
+	motion_attack = pending
+
+func advance_combat_motion(delta: float):
+	if motion_duration<=0.0:
+		return
+	motion_elapsed = minf(motion_duration,motion_elapsed+delta)
+	var t := motion_elapsed/motion_duration
+	player.position = motion_start.lerp(motion_end,t)
+	player.position.y = sin(t*PI)*motion_height
+	if t>=1.0:
+		# Commit destination to gameplay position; never restore the origin.
+		player.position = motion_end
+		motion_duration = 0.0
+		var pending := motion_attack
+		motion_attack = {}
+		if not pending.is_empty():
+			var center: Vector3 = pending["center"]
+			resolve_area_hit(center,float(pending["radius"]),float(pending["power"]),int(pending["id"]),bool(pending["single"]))
+
 func dash_rank() -> int:
 	var rank := 1
 	for i in range(DASH_LEVELS.size()):
