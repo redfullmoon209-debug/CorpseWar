@@ -50,30 +50,99 @@ var skill_demo_tween: Tween
 var skill_demo_fx: Node3D
 var skill_job := 0
 const SKILL_JOBS := [["เริ่มต้น","Starter","初始"],["Striker","Striker","Striker"],["Ranger","Ranger","Ranger"],["Catalyst","Catalyst","Catalyst"],["Specialist","Specialist","Specialist"]]
+# Imported from NexTgenLeo 5defc188aa188ce10d155034966fb36f24aadf17: data/balance.json and data/nextgen_class_design.json.
+const SOURCE_CLASS_DESIGN := {"version":1,"progression":{"beginner_until":10,"class_unlock_level":10,"launch_level_cap":100,"planned_level_cap":400,"require_unequip":true,"manual_stat_allocation":false},"classes":[{"id":"Striker","paths":{"AOE":"greatsword","Single":"dual_swords"}},{"id":"Catalyst","paths":{"AOE":"bottle_lighter","Single":"dual_chemical_bottles"},"single_weapon_provisional":true},{"id":"Ranger","paths":{"AOE":"two_handed_gun","Single":"dual_guns"}},{"id":"Specialist","paths":{"AOE":"energy_hammer","Single":"mechanical_gauntlets"},"support":true}],"branches":{"ids":["DMG","DEF"],"mixed_allocation":true},"sp":{"pve_only":true},"pp":{"pvp_multiplier":1,"pve_weakness_multiplier":0.2,"defense_pvp_only":true},"slots":{"attack_total":7,"attack_free":3,"buffs_separate":true},"ui":{"reference":[960,540],"window":[5,73.5,710,393],"languages":["th","en","zh"],"opacity":0.8,"inventory":{"total":400,"free":200},"skill_split":[40,60],"skill_vertical_split":[80,20]},"implementation_status":"design_contract_only; runtime migration and testing pending"}
+const SOURCE_WEAPONS := {"sword":{"name":"ดาบเริ่มต้น","price":80,"sell":20,"stack":1,"kind":"equipment","slot":"weapon","icon":"/","rarity":"Rare","profession":"Red","weapon_type":1,"compatible":[],"tier":1},"spear":{"name":"ทวน","price":80,"sell":20,"stack":1,"kind":"equipment","slot":"weapon","icon":"W","rarity":"Rare","profession":"Red","weapon_type":1,"compatible":[],"tier":1},"dual_sword":{"name":"ดาบคู่ · มือขวา","price":80,"sell":20,"stack":1,"kind":"equipment","slot":"weapon","icon":"W","rarity":"Rare","profession":"Red","weapon_type":2,"compatible":["offhand_blade"],"tier":1},"greatsword":{"name":"ดาบใหญ่","price":80,"sell":20,"stack":1,"kind":"equipment","slot":"weapon","icon":"W","rarity":"Rare","profession":"Red","weapon_type":1,"compatible":[],"tier":1},"dual_pistol":{"name":"ปืนคู่ · มือขวา","price":80,"sell":20,"stack":1,"kind":"equipment","slot":"weapon","icon":"W","rarity":"Rare","profession":"Purple","weapon_type":2,"compatible":["pistol_left"],"tier":1},"offhand_blade":{"name":"ดาบคู่ · มือซ้าย","price":65,"sell":16,"stack":1,"kind":"equipment","slot":"weapon_left","icon":"◁","rarity":"Uncommon","profession":"Red","weapon_type":2,"compatible":[],"tier":1},"bomb_large":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"ลูกบอลระเบิดใหญ่","slot":"weapon","profession":"Blue","weapon_type":1,"compatible":[],"tier":1},"chemical_orb_pair":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"ลูกบอลสารเคมี · มือขวา","slot":"weapon","profession":"Blue","weapon_type":2,"compatible":["chemical_orb_left"],"tier":1},"chemical_orb_left":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"ลูกบอลสารเคมี · มือซ้าย","slot":"weapon_left","profession":"Blue","weapon_type":2,"compatible":[],"tier":1},"grenade_launcher":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"ปืนยิงระเบิด","slot":"weapon","profession":"Purple","weapon_type":1,"compatible":[],"tier":1},"pistol_left":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"ปืนคู่ · มือซ้าย","slot":"weapon_left","profession":"Purple","weapon_type":2,"compatible":[],"tier":1},"sniper":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"ปืนสไนเปอร์","slot":"weapon","profession":"Purple","weapon_type":2,"compatible":["scope"],"tier":1},"crossbow":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"หน้าไม้","slot":"weapon","profession":"Purple","weapon_type":2,"compatible":["scope"],"tier":1},"scope":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"สโคป","slot":"weapon_left","profession":"Purple","weapon_type":2,"compatible":[],"tier":1}}
+const SOURCE_BASIC_ATTACK := {"name":"Claymore","cost":0,"cooldown":0.65,"range":2.6,"power":1,"radius":0}
+const CLASS_WEAPON_NAMES := [[["ดาบเริ่มต้น (Claymore)","Starter sword (Claymore)","初始剑"],["ดาบเริ่มต้น (Claymore)","Starter sword (Claymore)","初始剑"]],[["ดาบใหญ่","Greatsword","巨剑"],["ดาบคู่","Dual swords","双剑"]],[["ปืนสองมือ","Two-handed gun","双手枪"],["ปืนคู่","Dual guns","双枪"]],[["ขวดสารเคมี + ไฟแช็ก","Bottle + lighter","化学瓶与点火器"],["ขวดสารเคมีคู่ (ชั่วคราว)","Dual chemical bottles (provisional)","双化学瓶（暂定）"]],[["ค้อนพลังงาน","Energy hammer","能量锤"],["ถุงมือกลจักร","Mechanical gauntlets","机械拳套"]]]
 const SKILLS := [
-	{"id":0,"job":0,"branch":0,"level":1,"starter":true,"radius":2.5,"names":["ฟันกวาด","Sweep","横扫"],"desc":["โจมตีพื้นที่รอบตัว","Area attack around the player","攻击周围区域"]},
-	{"id":1,"job":0,"branch":1,"level":1,"starter":true,"radius":2,"names":["ฟันตรง","Slash","直斩"],"desc":["โจมตีเป้าหมายเดียวด้านหน้า","Strike one target ahead","攻击前方单个目标"]},
-	{"id":2,"job":0,"branch":1,"level":1,"starter":true,"radius":2,"names":["ฟันหนัก","Heavy Strike","重斩"],"desc":["โจมตีเป้าหมายเดียวด้านหน้า","Strike one target ahead","攻击前方单个目标"]},
-	{"id":3,"job":1,"branch":0,"level":10,"starter":false,"radius":3,"names":["ดาบกวาด","Blade Sweep","剑刃横扫"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
-	{"id":4,"job":1,"branch":0,"level":20,"starter":false,"radius":4,"names":["คลื่นดาบ","Blade Wave","剑气"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
-	{"id":5,"job":1,"branch":0,"level":30,"starter":false,"radius":5,"names":["พายุคมดาบ","Blade Storm","剑刃风暴"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
-	{"id":6,"job":1,"branch":1,"level":10,"starter":false,"radius":2,"names":["แทงทะลวง","Piercing Thrust","穿刺"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
-	{"id":7,"job":1,"branch":1,"level":20,"starter":false,"radius":2.5,"names":["ฟันต่อเนื่อง","Combo Strike","连击"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
-	{"id":8,"job":2,"branch":0,"level":10,"starter":false,"radius":4,"names":["กระสุนระเบิด","Explosive Shot","爆裂射击"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
-	{"id":9,"job":2,"branch":0,"level":20,"starter":false,"radius":5,"names":["ยิงกวาด","Barrage","弹幕"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
-	{"id":10,"job":2,"branch":0,"level":30,"starter":false,"radius":6,"names":["ฝนกระสุน","Bullet Rain","弹雨"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
-	{"id":11,"job":2,"branch":1,"level":10,"starter":false,"radius":12,"names":["ยิงแม่นยำ","Precision Shot","精准射击"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
-	{"id":12,"job":2,"branch":1,"level":20,"starter":false,"radius":16,"names":["ยิงทะลุเกราะ","Armor Shot","穿甲射击"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
-	{"id":13,"job":3,"branch":0,"level":10,"starter":false,"radius":4,"names":["ระเบิดเคมี","Chemical Bomb","化学炸弹"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
-	{"id":14,"job":3,"branch":0,"level":20,"starter":false,"radius":5,"names":["หมอกสารเคมี","Chemical Cloud","化学云"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
-	{"id":15,"job":3,"branch":0,"level":30,"starter":false,"radius":6,"names":["ปฏิกิริยาลูกโซ่","Chain Reaction","连锁反应"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
-	{"id":16,"job":3,"branch":1,"level":10,"starter":false,"radius":7,"names":["ลูกบอลสารเคมี","Chemical Orb","化学球"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
-	{"id":17,"job":3,"branch":1,"level":20,"starter":false,"radius":9,"names":["สารกัดกร่อน","Corrosive Shot","腐蚀射击"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
-	{"id":18,"job":4,"branch":0,"level":10,"starter":false,"radius":3,"names":["ค้อนกระแทก","Hammer Smash","重锤冲击"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
-	{"id":19,"job":4,"branch":0,"level":20,"starter":false,"radius":4,"names":["คลื่นสนับสนุน","Support Wave","辅助波"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
-	{"id":20,"job":4,"branch":0,"level":30,"starter":false,"radius":5,"names":["ออร่าป้องกัน","Guard Aura","防御光环"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
-	{"id":21,"job":4,"branch":1,"level":10,"starter":false,"radius":2,"names":["หมัดหนัก","Power Fist","重拳"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]},
-	{"id":22,"job":4,"branch":1,"level":20,"starter":false,"radius":2.5,"names":["หมัดต่อเนื่อง","Fist Combo","连续拳"],"desc":["สกิลตัวอย่างหลังเปลี่ยนอาชีพ","Prototype job skill","转职技能示例"]}
+	{"name":"Crescent","cost":18,"cooldown":4,"range":3,"power":1.8,"radius":4,"id":0,"job":0,"branch":0,"starter":true,"level":1,"role":"aoe","names":["Crescent","Crescent","Crescent"]},
+	{"name":"Pierce","cost":22,"cooldown":6,"range":8,"power":2.2,"radius":0,"id":1,"job":0,"branch":1,"starter":true,"level":1,"role":"target","names":["Pierce","Pierce","Pierce"]},
+	{"name":"Judgment","cost":30,"cooldown":9,"range":6,"power":3,"radius":0,"id":2,"job":0,"branch":1,"starter":true,"level":1,"role":"target","names":["Judgment","Judgment","Judgment"]},
+	{"name":"สายแดง หมู่ · จู่โจม","tier":"initial","role":"aoe","cost":18,"cooldown":4,"range":3,"power":1.8,"radius":4,"id":3,"job":1,"branch":0,"starter":false,"level":10,"names":["สายแดง หมู่ · จู่โจม","Red AoE · Strike","突击"]},
+	{"name":"สายแดง หมู่ · โจมตีหนัก","tier":"initial","role":"aoe","cost":22,"cooldown":6,"range":3,"power":2.2,"radius":4,"id":4,"job":1,"branch":0,"starter":false,"level":10,"names":["สายแดง หมู่ · โจมตีหนัก","Red AoE · Heavy Attack","重击"]},
+	{"name":"สายแดง หมู่ · ท่าไม้ตาย","tier":"initial","role":"aoe","cost":30,"cooldown":9,"range":3,"power":3,"radius":4,"id":5,"job":1,"branch":0,"starter":false,"level":10,"names":["สายแดง หมู่ · ท่าไม้ตาย","Red AoE · Finisher","终结技"]},
+	{"name":"สายแดง หมู่ · จู่โจมเร็ว","tier":"initial","role":"aoe","cost":15,"cooldown":2.8,"range":3,"power":1.6,"radius":4,"id":6,"job":1,"branch":0,"starter":false,"level":10,"names":["สายแดง หมู่ · จู่โจมเร็ว","Red AoE · Quick Attack","快速攻击"]},
+	{"name":"สายแดง หมู่ · กวาดล้าง","tier":"initial","role":"aoe","cost":24,"cooldown":5.5,"range":3,"power":2.05,"radius":4,"id":7,"job":1,"branch":0,"starter":false,"level":10,"names":["สายแดง หมู่ · กวาดล้าง","Red AoE · Sweep","横扫"]},
+	{"name":"สายแดง หมู่ · พิฆาต","tier":"initial","role":"aoe","cost":35,"cooldown":9.5,"range":3,"power":3.5,"radius":4,"id":8,"job":1,"branch":0,"starter":false,"level":10,"names":["สายแดง หมู่ · พิฆาต","Red AoE · Execution","歼灭"]},
+	{"name":"สายแดง หมู่ · ทำลายเกราะ","tier":"initial","role":"aoe","cost":24,"cooldown":7,"range":3,"power":1.85,"radius":4,"id":9,"job":1,"branch":0,"starter":false,"level":10,"names":["สายแดง หมู่ · ทำลายเกราะ","Red AoE · Armor Break","破甲"]},
+	{"name":"สายแดง หมู่ · เสริมโจมตี","tier":"initial","role":"buff_attack","cost":19,"cooldown":15,"range":3,"power":0,"radius":0,"duration":12,"id":10,"job":1,"branch":0,"starter":false,"level":10,"names":["สายแดง หมู่ · เสริมโจมตี","Red AoE · Attack Boost","攻击强化"]},
+	{"name":"สายแดง หมู่ · เสริมความเร็ว","tier":"initial","role":"buff_speed","cost":17,"cooldown":15,"range":3,"power":0,"radius":0,"duration":12,"id":11,"job":1,"branch":0,"starter":false,"level":10,"names":["สายแดง หมู่ · เสริมความเร็ว","Red AoE · Speed Boost","速度强化"]},
+	{"name":"สายแดง หมู่ · เสริมป้องกัน","tier":"initial","role":"buff_defense","cost":19,"cooldown":15,"range":3,"power":0,"radius":0,"duration":12,"id":12,"job":1,"branch":0,"starter":false,"level":10,"names":["สายแดง หมู่ · เสริมป้องกัน","Red AoE · Defense Boost","防御强化"]},
+	{"name":"สายแดง หมู่ · วิชาโจมตี","tier":"initial","role":"passive_attack","cost":0,"cooldown":0,"range":3,"power":0,"radius":0,"id":13,"job":1,"branch":0,"starter":false,"level":10,"names":["สายแดง หมู่ · วิชาโจมตี","Red AoE · Attack Mastery","攻击精通"]},
+	{"name":"สายแดง หมู่ · วิชาป้องกัน","tier":"initial","role":"passive_defense","cost":0,"cooldown":0,"range":3,"power":0,"radius":0,"id":14,"job":1,"branch":0,"starter":false,"level":10,"names":["สายแดง หมู่ · วิชาป้องกัน","Red AoE · Defense Mastery","防御精通"]},
+	{"name":"สายแดง หมู่ · วิชาชีวิต","tier":"initial","role":"passive_hp","cost":0,"cooldown":0,"range":3,"power":0,"radius":0,"id":15,"job":1,"branch":0,"starter":false,"level":10,"names":["สายแดง หมู่ · วิชาชีวิต","Red AoE · Life Mastery","生命精通"]},
+	{"name":"สายแดง หมู่ · วิชาพลังงาน","tier":"initial","role":"passive_stamina","cost":0,"cooldown":0,"range":3,"power":0,"radius":0,"id":16,"job":1,"branch":0,"starter":false,"level":10,"names":["สายแดง หมู่ · วิชาพลังงาน","Red AoE · Energy Mastery","能量精通"]},
+	{"name":"สายแดง เดี่ยว · จู่โจม","tier":"initial","role":"target","cost":18,"cooldown":4,"range":3,"power":1.8,"radius":0,"id":17,"job":1,"branch":1,"starter":false,"level":10,"names":["สายแดง เดี่ยว · จู่โจม","Red Single · Strike","突击"]},
+	{"name":"สายแดง เดี่ยว · โจมตีหนัก","tier":"initial","role":"target","cost":22,"cooldown":6,"range":3,"power":2.2,"radius":0,"id":18,"job":1,"branch":1,"starter":false,"level":10,"names":["สายแดง เดี่ยว · โจมตีหนัก","Red Single · Heavy Attack","重击"]},
+	{"name":"สายแดง เดี่ยว · ท่าไม้ตาย","tier":"initial","role":"target","cost":30,"cooldown":9,"range":3,"power":3,"radius":0,"id":19,"job":1,"branch":1,"starter":false,"level":10,"names":["สายแดง เดี่ยว · ท่าไม้ตาย","Red Single · Finisher","终结技"]},
+	{"name":"สายแดง เดี่ยว · จู่โจมเร็ว","tier":"initial","role":"target","cost":15,"cooldown":2.8,"range":3,"power":1.6,"radius":0,"id":20,"job":1,"branch":1,"starter":false,"level":10,"names":["สายแดง เดี่ยว · จู่โจมเร็ว","Red Single · Quick Attack","快速攻击"]},
+	{"name":"สายแดง เดี่ยว · กวาดล้าง","tier":"initial","role":"target","cost":24,"cooldown":5.5,"range":3,"power":2.05,"radius":0,"id":21,"job":1,"branch":1,"starter":false,"level":10,"names":["สายแดง เดี่ยว · กวาดล้าง","Red Single · Sweep","横扫"]},
+	{"name":"สายแดง เดี่ยว · พิฆาต","tier":"initial","role":"target","cost":35,"cooldown":9.5,"range":3,"power":3.5,"radius":0,"id":22,"job":1,"branch":1,"starter":false,"level":10,"names":["สายแดง เดี่ยว · พิฆาต","Red Single · Execution","歼灭"]},
+	{"name":"สายแดง เดี่ยว · ทำลายเกราะ","tier":"initial","role":"target","cost":24,"cooldown":7,"range":3,"power":1.85,"radius":0,"id":23,"job":1,"branch":1,"starter":false,"level":10,"names":["สายแดง เดี่ยว · ทำลายเกราะ","Red Single · Armor Break","破甲"]},
+	{"name":"สายแดง เดี่ยว · เสริมโจมตี","tier":"initial","role":"buff_attack","cost":19,"cooldown":15,"range":3,"power":0,"radius":0,"duration":12,"id":24,"job":1,"branch":1,"starter":false,"level":10,"names":["สายแดง เดี่ยว · เสริมโจมตี","Red Single · Attack Boost","攻击强化"]},
+	{"name":"สายแดง เดี่ยว · เสริมความเร็ว","tier":"initial","role":"buff_speed","cost":17,"cooldown":15,"range":3,"power":0,"radius":0,"duration":12,"id":25,"job":1,"branch":1,"starter":false,"level":10,"names":["สายแดง เดี่ยว · เสริมความเร็ว","Red Single · Speed Boost","速度强化"]},
+	{"name":"สายแดง เดี่ยว · เสริมป้องกัน","tier":"initial","role":"buff_defense","cost":19,"cooldown":15,"range":3,"power":0,"radius":0,"duration":12,"id":26,"job":1,"branch":1,"starter":false,"level":10,"names":["สายแดง เดี่ยว · เสริมป้องกัน","Red Single · Defense Boost","防御强化"]},
+	{"name":"สายแดง เดี่ยว · วิชาโจมตี","tier":"initial","role":"passive_attack","cost":0,"cooldown":0,"range":3,"power":0,"radius":0,"id":27,"job":1,"branch":1,"starter":false,"level":10,"names":["สายแดง เดี่ยว · วิชาโจมตี","Red Single · Attack Mastery","攻击精通"]},
+	{"name":"สายแดง เดี่ยว · วิชาป้องกัน","tier":"initial","role":"passive_defense","cost":0,"cooldown":0,"range":3,"power":0,"radius":0,"id":28,"job":1,"branch":1,"starter":false,"level":10,"names":["สายแดง เดี่ยว · วิชาป้องกัน","Red Single · Defense Mastery","防御精通"]},
+	{"name":"สายแดง เดี่ยว · วิชาชีวิต","tier":"initial","role":"passive_hp","cost":0,"cooldown":0,"range":3,"power":0,"radius":0,"id":29,"job":1,"branch":1,"starter":false,"level":10,"names":["สายแดง เดี่ยว · วิชาชีวิต","Red Single · Life Mastery","生命精通"]},
+	{"name":"สายแดง เดี่ยว · วิชาพลังงาน","tier":"initial","role":"passive_stamina","cost":0,"cooldown":0,"range":3,"power":0,"radius":0,"id":30,"job":1,"branch":1,"starter":false,"level":10,"names":["สายแดง เดี่ยว · วิชาพลังงาน","Red Single · Energy Mastery","能量精通"]},
+	{"name":"สายม่วง หมู่ · จู่โจม","tier":"initial","role":"aoe","cost":18,"cooldown":4,"range":12,"power":1.8,"radius":4,"id":31,"job":2,"branch":0,"starter":false,"level":10,"names":["สายม่วง หมู่ · จู่โจม","Purple AoE · Strike","突击"]},
+	{"name":"สายม่วง หมู่ · โจมตีหนัก","tier":"initial","role":"aoe","cost":22,"cooldown":6,"range":12,"power":2.2,"radius":4,"id":32,"job":2,"branch":0,"starter":false,"level":10,"names":["สายม่วง หมู่ · โจมตีหนัก","Purple AoE · Heavy Attack","重击"]},
+	{"name":"สายม่วง หมู่ · ท่าไม้ตาย","tier":"initial","role":"aoe","cost":30,"cooldown":9,"range":12,"power":3,"radius":4,"id":33,"job":2,"branch":0,"starter":false,"level":10,"names":["สายม่วง หมู่ · ท่าไม้ตาย","Purple AoE · Finisher","终结技"]},
+	{"name":"สายม่วง หมู่ · จู่โจมเร็ว","tier":"initial","role":"aoe","cost":15,"cooldown":2.8,"range":12,"power":1.6,"radius":4,"id":34,"job":2,"branch":0,"starter":false,"level":10,"names":["สายม่วง หมู่ · จู่โจมเร็ว","Purple AoE · Quick Attack","快速攻击"]},
+	{"name":"สายม่วง หมู่ · กวาดล้าง","tier":"initial","role":"aoe","cost":24,"cooldown":5.5,"range":12,"power":2.05,"radius":4,"id":35,"job":2,"branch":0,"starter":false,"level":10,"names":["สายม่วง หมู่ · กวาดล้าง","Purple AoE · Sweep","横扫"]},
+	{"name":"สายม่วง หมู่ · พิฆาต","tier":"initial","role":"aoe","cost":35,"cooldown":9.5,"range":12,"power":3.5,"radius":4,"id":36,"job":2,"branch":0,"starter":false,"level":10,"names":["สายม่วง หมู่ · พิฆาต","Purple AoE · Execution","歼灭"]},
+	{"name":"สายม่วง หมู่ · ทำลายเกราะ","tier":"initial","role":"aoe","cost":24,"cooldown":7,"range":12,"power":1.85,"radius":4,"id":37,"job":2,"branch":0,"starter":false,"level":10,"names":["สายม่วง หมู่ · ทำลายเกราะ","Purple AoE · Armor Break","破甲"]},
+	{"name":"สายม่วง หมู่ · เสริมโจมตี","tier":"initial","role":"buff_attack","cost":19,"cooldown":15,"range":12,"power":0,"radius":0,"duration":12,"id":38,"job":2,"branch":0,"starter":false,"level":10,"names":["สายม่วง หมู่ · เสริมโจมตี","Purple AoE · Attack Boost","攻击强化"]},
+	{"name":"สายม่วง หมู่ · เสริมความเร็ว","tier":"initial","role":"buff_speed","cost":17,"cooldown":15,"range":12,"power":0,"radius":0,"duration":12,"id":39,"job":2,"branch":0,"starter":false,"level":10,"names":["สายม่วง หมู่ · เสริมความเร็ว","Purple AoE · Speed Boost","速度强化"]},
+	{"name":"สายม่วง หมู่ · เสริมป้องกัน","tier":"initial","role":"buff_defense","cost":19,"cooldown":15,"range":12,"power":0,"radius":0,"duration":12,"id":40,"job":2,"branch":0,"starter":false,"level":10,"names":["สายม่วง หมู่ · เสริมป้องกัน","Purple AoE · Defense Boost","防御强化"]},
+	{"name":"สายม่วง หมู่ · วิชาโจมตี","tier":"initial","role":"passive_attack","cost":0,"cooldown":0,"range":12,"power":0,"radius":0,"id":41,"job":2,"branch":0,"starter":false,"level":10,"names":["สายม่วง หมู่ · วิชาโจมตี","Purple AoE · Attack Mastery","攻击精通"]},
+	{"name":"สายม่วง หมู่ · วิชาป้องกัน","tier":"initial","role":"passive_defense","cost":0,"cooldown":0,"range":12,"power":0,"radius":0,"id":42,"job":2,"branch":0,"starter":false,"level":10,"names":["สายม่วง หมู่ · วิชาป้องกัน","Purple AoE · Defense Mastery","防御精通"]},
+	{"name":"สายม่วง หมู่ · วิชาชีวิต","tier":"initial","role":"passive_hp","cost":0,"cooldown":0,"range":12,"power":0,"radius":0,"id":43,"job":2,"branch":0,"starter":false,"level":10,"names":["สายม่วง หมู่ · วิชาชีวิต","Purple AoE · Life Mastery","生命精通"]},
+	{"name":"สายม่วง หมู่ · วิชาพลังงาน","tier":"initial","role":"passive_stamina","cost":0,"cooldown":0,"range":12,"power":0,"radius":0,"id":44,"job":2,"branch":0,"starter":false,"level":10,"names":["สายม่วง หมู่ · วิชาพลังงาน","Purple AoE · Energy Mastery","能量精通"]},
+	{"name":"สายม่วง เดี่ยว · จู่โจม","tier":"initial","role":"target","cost":18,"cooldown":4,"range":12,"power":1.8,"radius":0,"id":45,"job":2,"branch":1,"starter":false,"level":10,"names":["สายม่วง เดี่ยว · จู่โจม","Purple Single · Strike","突击"]},
+	{"name":"สายม่วง เดี่ยว · โจมตีหนัก","tier":"initial","role":"target","cost":22,"cooldown":6,"range":12,"power":2.2,"radius":0,"id":46,"job":2,"branch":1,"starter":false,"level":10,"names":["สายม่วง เดี่ยว · โจมตีหนัก","Purple Single · Heavy Attack","重击"]},
+	{"name":"สายม่วง เดี่ยว · ท่าไม้ตาย","tier":"initial","role":"target","cost":30,"cooldown":9,"range":12,"power":3,"radius":0,"id":47,"job":2,"branch":1,"starter":false,"level":10,"names":["สายม่วง เดี่ยว · ท่าไม้ตาย","Purple Single · Finisher","终结技"]},
+	{"name":"สายม่วง เดี่ยว · จู่โจมเร็ว","tier":"initial","role":"target","cost":15,"cooldown":2.8,"range":12,"power":1.6,"radius":0,"id":48,"job":2,"branch":1,"starter":false,"level":10,"names":["สายม่วง เดี่ยว · จู่โจมเร็ว","Purple Single · Quick Attack","快速攻击"]},
+	{"name":"สายม่วง เดี่ยว · กวาดล้าง","tier":"initial","role":"target","cost":24,"cooldown":5.5,"range":12,"power":2.05,"radius":0,"id":49,"job":2,"branch":1,"starter":false,"level":10,"names":["สายม่วง เดี่ยว · กวาดล้าง","Purple Single · Sweep","横扫"]},
+	{"name":"สายม่วง เดี่ยว · พิฆาต","tier":"initial","role":"target","cost":35,"cooldown":9.5,"range":12,"power":3.5,"radius":0,"id":50,"job":2,"branch":1,"starter":false,"level":10,"names":["สายม่วง เดี่ยว · พิฆาต","Purple Single · Execution","歼灭"]},
+	{"name":"สายม่วง เดี่ยว · ทำลายเกราะ","tier":"initial","role":"target","cost":24,"cooldown":7,"range":12,"power":1.85,"radius":0,"id":51,"job":2,"branch":1,"starter":false,"level":10,"names":["สายม่วง เดี่ยว · ทำลายเกราะ","Purple Single · Armor Break","破甲"]},
+	{"name":"สายม่วง เดี่ยว · เสริมโจมตี","tier":"initial","role":"buff_attack","cost":19,"cooldown":15,"range":12,"power":0,"radius":0,"duration":12,"id":52,"job":2,"branch":1,"starter":false,"level":10,"names":["สายม่วง เดี่ยว · เสริมโจมตี","Purple Single · Attack Boost","攻击强化"]},
+	{"name":"สายม่วง เดี่ยว · เสริมความเร็ว","tier":"initial","role":"buff_speed","cost":17,"cooldown":15,"range":12,"power":0,"radius":0,"duration":12,"id":53,"job":2,"branch":1,"starter":false,"level":10,"names":["สายม่วง เดี่ยว · เสริมความเร็ว","Purple Single · Speed Boost","速度强化"]},
+	{"name":"สายม่วง เดี่ยว · เสริมป้องกัน","tier":"initial","role":"buff_defense","cost":19,"cooldown":15,"range":12,"power":0,"radius":0,"duration":12,"id":54,"job":2,"branch":1,"starter":false,"level":10,"names":["สายม่วง เดี่ยว · เสริมป้องกัน","Purple Single · Defense Boost","防御强化"]},
+	{"name":"สายม่วง เดี่ยว · วิชาโจมตี","tier":"initial","role":"passive_attack","cost":0,"cooldown":0,"range":12,"power":0,"radius":0,"id":55,"job":2,"branch":1,"starter":false,"level":10,"names":["สายม่วง เดี่ยว · วิชาโจมตี","Purple Single · Attack Mastery","攻击精通"]},
+	{"name":"สายม่วง เดี่ยว · วิชาป้องกัน","tier":"initial","role":"passive_defense","cost":0,"cooldown":0,"range":12,"power":0,"radius":0,"id":56,"job":2,"branch":1,"starter":false,"level":10,"names":["สายม่วง เดี่ยว · วิชาป้องกัน","Purple Single · Defense Mastery","防御精通"]},
+	{"name":"สายม่วง เดี่ยว · วิชาชีวิต","tier":"initial","role":"passive_hp","cost":0,"cooldown":0,"range":12,"power":0,"radius":0,"id":57,"job":2,"branch":1,"starter":false,"level":10,"names":["สายม่วง เดี่ยว · วิชาชีวิต","Purple Single · Life Mastery","生命精通"]},
+	{"name":"สายม่วง เดี่ยว · วิชาพลังงาน","tier":"initial","role":"passive_stamina","cost":0,"cooldown":0,"range":12,"power":0,"radius":0,"id":58,"job":2,"branch":1,"starter":false,"level":10,"names":["สายม่วง เดี่ยว · วิชาพลังงาน","Purple Single · Energy Mastery","能量精通"]},
+	{"name":"สายน้ำเงิน หมู่ · จู่โจม","tier":"initial","role":"aoe","cost":18,"cooldown":4,"range":7,"power":1.8,"radius":4,"id":59,"job":3,"branch":0,"starter":false,"level":10,"names":["สายน้ำเงิน หมู่ · จู่โจม","Blue AoE · Strike","突击"]},
+	{"name":"สายน้ำเงิน หมู่ · โจมตีหนัก","tier":"initial","role":"aoe","cost":22,"cooldown":6,"range":7,"power":2.2,"radius":4,"id":60,"job":3,"branch":0,"starter":false,"level":10,"names":["สายน้ำเงิน หมู่ · โจมตีหนัก","Blue AoE · Heavy Attack","重击"]},
+	{"name":"สายน้ำเงิน หมู่ · ท่าไม้ตาย","tier":"initial","role":"aoe","cost":30,"cooldown":9,"range":7,"power":3,"radius":4,"id":61,"job":3,"branch":0,"starter":false,"level":10,"names":["สายน้ำเงิน หมู่ · ท่าไม้ตาย","Blue AoE · Finisher","终结技"]},
+	{"name":"สายน้ำเงิน หมู่ · จู่โจมเร็ว","tier":"initial","role":"aoe","cost":15,"cooldown":2.8,"range":7,"power":1.6,"radius":4,"id":62,"job":3,"branch":0,"starter":false,"level":10,"names":["สายน้ำเงิน หมู่ · จู่โจมเร็ว","Blue AoE · Quick Attack","快速攻击"]},
+	{"name":"สายน้ำเงิน หมู่ · กวาดล้าง","tier":"initial","role":"aoe","cost":24,"cooldown":5.5,"range":7,"power":2.05,"radius":4,"id":63,"job":3,"branch":0,"starter":false,"level":10,"names":["สายน้ำเงิน หมู่ · กวาดล้าง","Blue AoE · Sweep","横扫"]},
+	{"name":"สายน้ำเงิน หมู่ · พิฆาต","tier":"initial","role":"aoe","cost":35,"cooldown":9.5,"range":7,"power":3.5,"radius":4,"id":64,"job":3,"branch":0,"starter":false,"level":10,"names":["สายน้ำเงิน หมู่ · พิฆาต","Blue AoE · Execution","歼灭"]},
+	{"name":"สายน้ำเงิน หมู่ · ทำลายเกราะ","tier":"initial","role":"aoe","cost":24,"cooldown":7,"range":7,"power":1.85,"radius":4,"id":65,"job":3,"branch":0,"starter":false,"level":10,"names":["สายน้ำเงิน หมู่ · ทำลายเกราะ","Blue AoE · Armor Break","破甲"]},
+	{"name":"สายน้ำเงิน หมู่ · เสริมโจมตี","tier":"initial","role":"buff_attack","cost":19,"cooldown":15,"range":7,"power":0,"radius":0,"duration":12,"id":66,"job":3,"branch":0,"starter":false,"level":10,"names":["สายน้ำเงิน หมู่ · เสริมโจมตี","Blue AoE · Attack Boost","攻击强化"]},
+	{"name":"สายน้ำเงิน หมู่ · เสริมความเร็ว","tier":"initial","role":"buff_speed","cost":17,"cooldown":15,"range":7,"power":0,"radius":0,"duration":12,"id":67,"job":3,"branch":0,"starter":false,"level":10,"names":["สายน้ำเงิน หมู่ · เสริมความเร็ว","Blue AoE · Speed Boost","速度强化"]},
+	{"name":"สายน้ำเงิน หมู่ · เสริมป้องกัน","tier":"initial","role":"buff_defense","cost":19,"cooldown":15,"range":7,"power":0,"radius":0,"duration":12,"id":68,"job":3,"branch":0,"starter":false,"level":10,"names":["สายน้ำเงิน หมู่ · เสริมป้องกัน","Blue AoE · Defense Boost","防御强化"]},
+	{"name":"สายน้ำเงิน หมู่ · วิชาโจมตี","tier":"initial","role":"passive_attack","cost":0,"cooldown":0,"range":7,"power":0,"radius":0,"id":69,"job":3,"branch":0,"starter":false,"level":10,"names":["สายน้ำเงิน หมู่ · วิชาโจมตี","Blue AoE · Attack Mastery","攻击精通"]},
+	{"name":"สายน้ำเงิน หมู่ · วิชาป้องกัน","tier":"initial","role":"passive_defense","cost":0,"cooldown":0,"range":7,"power":0,"radius":0,"id":70,"job":3,"branch":0,"starter":false,"level":10,"names":["สายน้ำเงิน หมู่ · วิชาป้องกัน","Blue AoE · Defense Mastery","防御精通"]},
+	{"name":"สายน้ำเงิน หมู่ · วิชาชีวิต","tier":"initial","role":"passive_hp","cost":0,"cooldown":0,"range":7,"power":0,"radius":0,"id":71,"job":3,"branch":0,"starter":false,"level":10,"names":["สายน้ำเงิน หมู่ · วิชาชีวิต","Blue AoE · Life Mastery","生命精通"]},
+	{"name":"สายน้ำเงิน หมู่ · วิชาพลังงาน","tier":"initial","role":"passive_stamina","cost":0,"cooldown":0,"range":7,"power":0,"radius":0,"id":72,"job":3,"branch":0,"starter":false,"level":10,"names":["สายน้ำเงิน หมู่ · วิชาพลังงาน","Blue AoE · Energy Mastery","能量精通"]},
+	{"name":"สายน้ำเงิน เดี่ยว · จู่โจม","tier":"initial","role":"target","cost":18,"cooldown":4,"range":7,"power":1.8,"radius":0,"id":73,"job":3,"branch":1,"starter":false,"level":10,"names":["สายน้ำเงิน เดี่ยว · จู่โจม","Blue Single · Strike","突击"]},
+	{"name":"สายน้ำเงิน เดี่ยว · โจมตีหนัก","tier":"initial","role":"target","cost":22,"cooldown":6,"range":7,"power":2.2,"radius":0,"id":74,"job":3,"branch":1,"starter":false,"level":10,"names":["สายน้ำเงิน เดี่ยว · โจมตีหนัก","Blue Single · Heavy Attack","重击"]},
+	{"name":"สายน้ำเงิน เดี่ยว · ท่าไม้ตาย","tier":"initial","role":"target","cost":30,"cooldown":9,"range":7,"power":3,"radius":0,"id":75,"job":3,"branch":1,"starter":false,"level":10,"names":["สายน้ำเงิน เดี่ยว · ท่าไม้ตาย","Blue Single · Finisher","终结技"]},
+	{"name":"สายน้ำเงิน เดี่ยว · จู่โจมเร็ว","tier":"initial","role":"target","cost":15,"cooldown":2.8,"range":7,"power":1.6,"radius":0,"id":76,"job":3,"branch":1,"starter":false,"level":10,"names":["สายน้ำเงิน เดี่ยว · จู่โจมเร็ว","Blue Single · Quick Attack","快速攻击"]},
+	{"name":"สายน้ำเงิน เดี่ยว · กวาดล้าง","tier":"initial","role":"target","cost":24,"cooldown":5.5,"range":7,"power":2.05,"radius":0,"id":77,"job":3,"branch":1,"starter":false,"level":10,"names":["สายน้ำเงิน เดี่ยว · กวาดล้าง","Blue Single · Sweep","横扫"]},
+	{"name":"สายน้ำเงิน เดี่ยว · พิฆาต","tier":"initial","role":"target","cost":35,"cooldown":9.5,"range":7,"power":3.5,"radius":0,"id":78,"job":3,"branch":1,"starter":false,"level":10,"names":["สายน้ำเงิน เดี่ยว · พิฆาต","Blue Single · Execution","歼灭"]},
+	{"name":"สายน้ำเงิน เดี่ยว · ทำลายเกราะ","tier":"initial","role":"target","cost":24,"cooldown":7,"range":7,"power":1.85,"radius":0,"id":79,"job":3,"branch":1,"starter":false,"level":10,"names":["สายน้ำเงิน เดี่ยว · ทำลายเกราะ","Blue Single · Armor Break","破甲"]},
+	{"name":"สายน้ำเงิน เดี่ยว · เสริมโจมตี","tier":"initial","role":"buff_attack","cost":19,"cooldown":15,"range":7,"power":0,"radius":0,"duration":12,"id":80,"job":3,"branch":1,"starter":false,"level":10,"names":["สายน้ำเงิน เดี่ยว · เสริมโจมตี","Blue Single · Attack Boost","攻击强化"]},
+	{"name":"สายน้ำเงิน เดี่ยว · เสริมความเร็ว","tier":"initial","role":"buff_speed","cost":17,"cooldown":15,"range":7,"power":0,"radius":0,"duration":12,"id":81,"job":3,"branch":1,"starter":false,"level":10,"names":["สายน้ำเงิน เดี่ยว · เสริมความเร็ว","Blue Single · Speed Boost","速度强化"]},
+	{"name":"สายน้ำเงิน เดี่ยว · เสริมป้องกัน","tier":"initial","role":"buff_defense","cost":19,"cooldown":15,"range":7,"power":0,"radius":0,"duration":12,"id":82,"job":3,"branch":1,"starter":false,"level":10,"names":["สายน้ำเงิน เดี่ยว · เสริมป้องกัน","Blue Single · Defense Boost","防御强化"]},
+	{"name":"สายน้ำเงิน เดี่ยว · วิชาโจมตี","tier":"initial","role":"passive_attack","cost":0,"cooldown":0,"range":7,"power":0,"radius":0,"id":83,"job":3,"branch":1,"starter":false,"level":10,"names":["สายน้ำเงิน เดี่ยว · วิชาโจมตี","Blue Single · Attack Mastery","攻击精通"]},
+	{"name":"สายน้ำเงิน เดี่ยว · วิชาป้องกัน","tier":"initial","role":"passive_defense","cost":0,"cooldown":0,"range":7,"power":0,"radius":0,"id":84,"job":3,"branch":1,"starter":false,"level":10,"names":["สายน้ำเงิน เดี่ยว · วิชาป้องกัน","Blue Single · Defense Mastery","防御精通"]},
+	{"name":"สายน้ำเงิน เดี่ยว · วิชาชีวิต","tier":"initial","role":"passive_hp","cost":0,"cooldown":0,"range":7,"power":0,"radius":0,"id":85,"job":3,"branch":1,"starter":false,"level":10,"names":["สายน้ำเงิน เดี่ยว · วิชาชีวิต","Blue Single · Life Mastery","生命精通"]},
+	{"name":"สายน้ำเงิน เดี่ยว · วิชาพลังงาน","tier":"initial","role":"passive_stamina","cost":0,"cooldown":0,"range":7,"power":0,"radius":0,"id":86,"job":3,"branch":1,"starter":false,"level":10,"names":["สายน้ำเงิน เดี่ยว · วิชาพลังงาน","Blue Single · Energy Mastery","能量精通"]}
 ]
 var fashion := false
 var fashion_equipped := {}
@@ -854,8 +923,7 @@ func set_skill_job(job: int):
 	skill_job = job
 	skill_branch = 0
 	var ids := visible_skill_ids()
-	if not ids.is_empty():
-		skill_selected = ids[0]
+	skill_selected = ids[0] if not ids.is_empty() else -1
 	draw_bag()
 
 func set_skill_branch(branch: int):
@@ -874,7 +942,7 @@ func choose_skill_slot(index: int):
 	draw_bag()
 
 func install_skill():
-	if not bool(SKILLS[skill_selected]["starter"]):
+	if skill_selected<0 or not bool(SKILLS[skill_selected]["starter"]):
 		return
 	for i in range(3):
 		if skill_slots[i]==skill_selected:
@@ -894,70 +962,106 @@ func skill_label(parent: Control, caption: String, pos: Vector2, extent: Vector2
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
 
+func skill_short_name(id: int) -> String:
+	var full := skill_name(id)
+	return full.get_slice(" · ",1) if full.contains(" · ") else full
+
+func skill_group(role: String) -> int:
+	if role.begins_with("passive"):
+		return 2
+	if role.begins_with("buff"):
+		return 1
+	return 0
+
+func weapon_catalog_text() -> String:
+	if skill_job==0 or skill_job==4:
+		return ""
+	var source_job: String = ["","Red","Purple","Blue",""][skill_job]
+	var names: PackedStringArray = []
+	for id in SOURCE_WEAPONS:
+		var weapon: Dictionary = SOURCE_WEAPONS[id]
+		if str(weapon["profession"])==source_job and int(weapon["weapon_type"])==skill_branch+1:
+			names.append(str(weapon["name"]) if bag_lang==0 else str(id).replace("_"," "))
+	return " / ".join(names)
+
 func draw_skills():
-	var item: Dictionary = SKILLS[skill_selected]
+	var item: Dictionary = SKILLS[skill_selected] if skill_selected>=0 else {}
 	var preview_frame := Panel.new()
 	preview_frame.add_theme_stylebox_override("panel",flat(Color(1,1,1,0.44)))
 	at(bag_content,preview_frame,Vector2(18,78),Vector2(455,507))
-	skill_label(bag_content,tr3("ตัวอย่างสกิล","Skill Preview","技能预览"),Vector2(34,83),Vector2(420,36),23)
-	inventory_preview(Vector2(34,125),Vector2(423,260),true)
-	var detail := skill_label(bag_content,skill_name(skill_selected),Vector2(34,390),Vector2(420,38),23)
-	detail.add_theme_color_override("font_color",Color("#302e28"))
-	skill_label(bag_content,str(item["desc"][bag_lang]),Vector2(34,430),Vector2(420,34),16)
-	var range_caption := tr3("รัศมีตัวอย่าง","Preview radius","示例半径") if int(item["branch"])==0 else tr3("ระยะตัวอย่าง","Preview range","示例距离")
-	skill_label(bag_content,range_caption+" : "+str(item["radius"])+" m",Vector2(34,465),Vector2(420,30),16)
-	fixed_button(bag_content,tr3("เล่นท่าตัวอย่าง","Play preview","播放预览"),Vector2(34,511),Vector2(423,56),play_skill_demo)
+	skill_label(bag_content,tr3("ตัวอย่างสกิล","Skill Preview","技能预览"),Vector2(34,83),Vector2(420,32),21)
+	inventory_preview(Vector2(34,118),Vector2(423,218),true)
+	if item.is_empty():
+		skill_label(bag_content,tr3("ยังไม่มีข้อมูลสกิล Specialist ในต้นฉบับ","Specialist skills not defined in source","源项目尚未定义专家技能"),Vector2(34,345),Vector2(423,38),17)
+	else:
+		skill_label(bag_content,skill_name(skill_selected),Vector2(34,339),Vector2(423,30),18)
+		var role := str(item.get("role",""))
+		var group := skill_group(role)
+		var stat_text := tr3("ระยะ","Range","距离")+": "+str(item["range"])+" m   "+tr3("รัศมี","Radius","半径")+": "+str(item["radius"])+" m"
+		skill_label(bag_content,stat_text,Vector2(34,373),Vector2(423,29),16)
+		skill_label(bag_content,tr3("พลัง","Power","倍率")+": ×"+str(item["power"])+"   "+tr3("ใช้พลังงาน","Cost","消耗")+": "+str(item["cost"]),Vector2(34,405),Vector2(423,29),16)
+		skill_label(bag_content,tr3("คูลดาวน์","Cooldown","冷却")+": "+str(item["cooldown"])+" s",Vector2(34,436),Vector2(423,29),16)
+		if item.has("duration"):
+			skill_label(bag_content,tr3("ระยะเวลาบัฟ","Buff duration","持续时间")+": "+str(item["duration"])+" s",Vector2(34,465),Vector2(423,27),15)
+		var play := fixed_button(bag_content,tr3("เล่นท่าตัวอย่าง","Play preview","播放预览"),Vector2(34,500),Vector2(423,52),play_skill_demo)
+		play.disabled = group!=0
+		skill_label(bag_content,tr3("ค่าจาก NexTgenLeo (ทดสอบ)","NexTgenLeo test values","NexTgenLeo 测试数值"),Vector2(34,554),Vector2(423,24),13)
 	for job in range(5):
-		var job_button := fixed_button(bag_content,str(SKILL_JOBS[job][bag_lang]),Vector2(490+job*138,78),Vector2(130,44),func(): set_skill_job(job))
+		var job_button := fixed_button(bag_content,str(SKILL_JOBS[job][bag_lang]),Vector2(490+job*138,78),Vector2(130,40),func(): set_skill_job(job))
 		job_button.add_theme_font_size_override("font_size",17)
 		if skill_job==job:
 			job_button.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
-	var aoe := fixed_button(bag_content,tr3("AOE · โจมตีหมู่","AOE · Area","AOE · 群攻"),Vector2(490,130),Vector2(333,44),func(): set_skill_branch(0))
-	var single := fixed_button(bag_content,tr3("Single · เป้าหมายเดียว","Single · Target","Single · 单体"),Vector2(833,130),Vector2(339,44),func(): set_skill_branch(1))
+	var aoe := fixed_button(bag_content,tr3("AOE · โจมตีหมู่","AOE · Area","AOE · 群攻"),Vector2(490,124),Vector2(333,38),func(): set_skill_branch(0))
+	var single := fixed_button(bag_content,tr3("Single · เป้าหมายเดียว","Single · Target","Single · 单体"),Vector2(833,124),Vector2(339,38),func(): set_skill_branch(1))
 	var active_branch := aoe if skill_branch==0 else single
 	active_branch.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
-	skill_label(bag_content,tr3("สายสกิลและเงื่อนไข","Skill path & requirements","技能路线与条件"),Vector2(490,179),Vector2(682,28),16)
+	skill_label(bag_content,tr3("อาวุธตามแบบล่าสุด: ","Design weapon: ","设计武器：")+str(CLASS_WEAPON_NAMES[skill_job][skill_branch][bag_lang]),Vector2(490,165),Vector2(682,28),17)
+	var weapon_text := weapon_catalog_text()
+	var weapon_line := skill_label(bag_content,tr3("รายการในระบบเดิม: ","Existing items: ","现有物品：")+weapon_text if not weapon_text.is_empty() else tr3("เปลี่ยนอาชีพ Lv.10","Job change Lv.10","10级转职"),Vector2(490,195),Vector2(682,26),13)
+	weapon_line.tooltip_text = weapon_text
 	var ids := visible_skill_ids()
-	for i in range(ids.size()):
-		var id: int = ids[i]
-		var record: Dictionary = SKILLS[id]
-		var x := 490.0+i*232.0
-		if i>0 and skill_job!=0:
-			var line := ColorRect.new()
-			line.color = Color("#928a7a")
-			line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			at(bag_content,line,Vector2(x-23,245),Vector2(23,3))
-		var unlocked: bool = record["starter"]
-		var b := fixed_button(bag_content,skill_name(id),Vector2(x,212),Vector2(218,66),func(): select_skill(id))
-		b.add_theme_font_size_override("font_size",20)
-		b.add_theme_stylebox_override("normal",flat(Color("#b7c9ae") if skill_selected==id else (Color.WHITE if unlocked else Color("#d6d1c8"))))
-		b.tooltip_text = str(record["desc"][bag_lang])
-		var state := tr3("พร้อมใช้","Available","可用") if unlocked else tr3("ยังล็อก","Locked","未解锁")
-		var status := skill_label(bag_content,state,Vector2(x,280),Vector2(218,28),15)
-		status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		status.add_theme_color_override("font_color",Color("#2f6937") if unlocked else Color("#85443c"))
-		var requirement := "Lv."+str(record["level"])
-		if not unlocked:
-			requirement += " / "+tr3("ต้องเปลี่ยนอาชีพ","Job required","需转职") if int(record["level"])==10 else " / "+tr3("สกิลก่อนหน้า","Previous skill","前置技能")
-		var req := skill_label(bag_content,requirement,Vector2(x,310),Vector2(218,34),14)
-		req.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	skill_label(bag_content,tr3("ช่องติดตั้งสกิล (เลือกได้ 3 ช่อง)","Quick slots (3 skills)","快捷技能（3格）"),Vector2(490,354),Vector2(682,38),19)
+	var group_positions := [224,355,421]
+	var group_titles := [tr3("สกิลโจมตี","Attack skills","攻击技能"),tr3("สกิลเสริมพลัง","Buff skills","增益技能"),tr3("สกิลติดตัว","Passive skills","被动技能")]
+	for group in range(3):
+		var entries: Array[int] = []
+		for id in ids:
+			if skill_group(str(SKILLS[id]["role"]))==group:
+				entries.append(id)
+		if entries.is_empty():
+			continue
+		var y: int = group_positions[group]
+		skill_label(bag_content,group_titles[group],Vector2(490,y),Vector2(680,24),15)
+		for i in range(entries.size()):
+			var id: int = entries[i]
+			var x := 490.0+(i%4)*171.0
+			var row := floori(float(i)/4.0)
+			var unlocked := bool(SKILLS[id]["starter"])
+			var caption := skill_short_name(id)
+			var b := fixed_button(bag_content,caption,Vector2(x,y+25+row*45),Vector2(165,40),func(): select_skill(id))
+			b.add_theme_font_size_override("font_size",15)
+			b.add_theme_stylebox_override("normal",flat(Color("#b7c9ae") if skill_selected==id else (Color.WHITE if unlocked else Color("#d6d1c8"))))
+			b.tooltip_text = skill_name(id)+" | "+tr3("ล็อกจนเปลี่ยนอาชีพ","Locked until job change","转职后解锁") if not unlocked else skill_name(id)
+	if skill_job==4:
+		skill_label(bag_content,tr3("ยังไม่มีรายการสกิลใน NexTgenLeo","No Specialist skill catalog in NexTgenLeo","NexTgenLeo 暂无专家技能目录"),Vector2(490,260),Vector2(682,40),19)
+	elif skill_job!=0:
+		skill_label(bag_content,tr3("ดูข้อมูลเท่านั้น • ยังไม่เปลี่ยนอาชีพ","Preview only • job not unlocked","仅预览 • 职业未解锁"),Vector2(490,485),Vector2(682,24),14)
+	skill_label(bag_content,tr3("ช่องสกิลฟรี 3 / 7","Free attack slots 3 / 7","免费攻击槽 3 / 7"),Vector2(490,510),Vector2(682,24),15)
 	for i in range(3):
-		var x := 490.0+i*232.0
+		var x := 490.0+i*171.0
 		var id: int = skill_slots[i]
-		var caption := str(i+1)+"  "+(skill_name(id) if id>=0 else tr3("ว่าง","Empty","空"))
-		var b := fixed_button(bag_content,caption,Vector2(x,400),Vector2(180,68),func(): choose_skill_slot(i))
+		var caption := str(i+1)+" "+(skill_short_name(id) if id>=0 else tr3("ว่าง","Empty","空"))
+		var b := fixed_button(bag_content,caption,Vector2(x,537),Vector2(135,45),func(): choose_skill_slot(i))
+		b.add_theme_font_size_override("font_size",14)
 		b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if skill_slot_selected==i else Color.WHITE))
-		var remove := fixed_button(bag_content,"X",Vector2(x+184,400),Vector2(34,68),func(): remove_skill(i))
+		var remove := fixed_button(bag_content,"X",Vector2(x+138,537),Vector2(27,45),func(): remove_skill(i))
 		remove.disabled = id<0
 		remove.add_theme_stylebox_override("normal",flat(Color("#b94141")))
 		remove.add_theme_color_override("font_color",Color.WHITE)
-	var install := fixed_button(bag_content,tr3("ติดตั้งสกิล","Assign skill","装备技能"),Vector2(490,485),Vector2(682,52),install_skill)
-	install.disabled = not bool(item["starter"])
-	skill_label(bag_content,tr3("สกิลและระยะเป็นตัวอย่างทดสอบ ยังไม่ใช่ระบบต่อสู้จริง","Prototype skills and ranges; combat not implemented","测试技能与距离，尚未实现战斗"),Vector2(490,550),Vector2(682,35),14)
+	var install := fixed_button(bag_content,tr3("ติดตั้ง","Assign","装备"),Vector2(1003,537),Vector2(169,45),install_skill)
+	install.disabled = item.is_empty() or not bool(item.get("starter",false))
 
 func play_skill_demo():
-	if not is_instance_valid(inventory_model):
+	if skill_selected<0 or not is_instance_valid(inventory_model):
 		return
 	if skill_demo_tween != null and skill_demo_tween.is_valid():
 		skill_demo_tween.kill()
@@ -968,6 +1072,8 @@ func play_skill_demo():
 		return
 	var item: Dictionary = SKILLS[skill_selected]
 	var aoe := int(item["branch"])==0
+	if skill_group(str(item["role"]))!=0:
+		return
 	inventory_model.rotation = Vector3(0,0,0)
 	skill_demo_fx = Node3D.new()
 	stage.add_child(skill_demo_fx)
@@ -997,7 +1103,7 @@ func play_skill_demo():
 	skill_demo_tween = inventory_model.create_tween()
 	if aoe:
 		skill_demo_tween.tween_property(inventory_model,"rotation:y",TAU,0.65)
-		skill_demo_tween.parallel().tween_property(effect,"scale",Vector3(2.1,0.15,2.1),0.65)
+		skill_demo_tween.parallel().tween_property(effect,"scale",Vector3(float(item["radius"])*0.5,0.15,float(item["radius"])*0.5),0.65)
 	else:
 		skill_demo_tween.tween_property(inventory_model,"rotation:y",-0.65,0.18)
 		skill_demo_tween.tween_property(inventory_model,"rotation:y",0.65,0.18)
