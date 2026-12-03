@@ -2857,7 +2857,8 @@ func mob_combat_tick(delta: float):
 			mob.set_meta("attack_wait",1.2)
 
 func combat_tick(delta: float):
-	if motion_duration<=0.0:
+	# The boost starts after Dash landing and keeps counting through other skills.
+	if motion_duration<=0.0 or dash_left<=0.0:
 		dash_speed_remaining = maxf(0.0,dash_speed_remaining-delta)
 	dash_left = maxf(0.0,dash_left-delta)
 	for key in player_statuses.keys():
