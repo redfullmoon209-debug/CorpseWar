@@ -66,14 +66,61 @@ jobs:
           EOF
       - name: Import and export
         run: |
-          mkdir -p build
+          set -eu
+          release="v${GITHUB_RUN_NUMBER}"
+          mkdir -p "build/$release"
           godot --headless --editor --import --path .
           godot --headless --path . --script verify_fonts.gd
-          godot --headless --path . --export-release Web build/index.html
-          cp fonts/OFL-Thai.txt fonts/OFL-SC.txt build/
+          godot --headless --path . --check-only --script main.gd
+          cat > verify_skill_ui.gd <<'EOF'
+          extends SceneTree
+          func _initialize():
+              call_deferred("verify")
+          func fail(message: String):
+              push_error(message)
+              quit(1)
+          func verify():
+              var scene = load("res://main.tscn").instantiate()
+              root.add_child(scene)
+              scene.gameplay()
+              scene.bag_tab = 3
+              scene.skill_job = 2
+              scene.skill_branch = 0
+              scene.skill_selected = -1
+              scene.draw_bag()
+              scene.bag.show()
+              var icons := 0
+              for child in scene.bag_content.get_children():
+                  if child is Button and child.icon != null:
+                      if child.text != "" or child.size != Vector2(64,64):
+                          fail("Skill tile must be icon-only, 64x64")
+                          return
+                      icons += 1
+              if icons != 14:
+                  fail("Expected 14 Ranger AOE icons, got " + str(icons))
+                  return
+              var ids = scene.visible_skill_ids()
+              scene.select_skill(ids[0])
+              if scene.skill_selected != ids[0]:
+                  fail("Skill selection failed")
+                  return
+              scene.close_skill_details()
+              if scene.skill_selected != -1:
+                  fail("Skill detail close failed")
+                  return
+              print("PASS: 14 inventory-sized icon-only skill tiles; select and close details")
+              quit(0)
+          EOF
+          godot --headless --path . --script verify_skill_ui.gd
+          godot --headless --path . --export-release Web "build/$release/index.html"
+          cp fonts/OFL-Thai.txt fonts/OFL-SC.txt "build/$release/"
+          printf '%s\n' "$GITHUB_SHA" > "build/$release/version.txt"
           printf '%s\n' "$GITHUB_SHA" > build/version.txt
-          test -s build/index.html
-          test -s build/index.wasm
+          printf '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=./%s/"><title>CorpseWar</title></head><body><a href="./%s/">Open latest CorpseWar</a></body></html>\n' "$release" "$release" > build/index.html
+          touch build/.nojekyll
+          test -s "build/$release/index.html"
+          test -s "build/$release/index.wasm"
+          test -s "build/$release/index.pck"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build
