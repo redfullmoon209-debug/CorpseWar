@@ -624,6 +624,75 @@ jobs:
                   return
               scene.return_to_safe_zone()
               print("PASS: Debug GM self-death and recovery")
+              scene.bag_items = {0:"Starter sword",1:"Survivor shirt",2:scene.REVIVE_SCROLL}
+              scene.trade_other_items = {0:scene.REVIVE_SCROLL,1:"Survivor shirt"}
+              scene.gold = 100
+              scene.trade_other_balance = 200
+              scene.open_trade()
+              if not scene.trade_active or not scene.bag.visible or scene.bag_tab!=4:
+                  fail("Trade must open alongside inventory")
+                  return
+              var old_bag = scene.bag_items.duplicate()
+              var old_other = scene.trade_other_items.duplicate()
+              if not scene.trade_add(0) or not scene.trade_add(0,true) or scene.trade_add(0):
+                  fail("Trade reservation or duplicate-item protection failed")
+                  return
+              scene.trade_set_gold(25)
+              scene.trade_set_gold(40,true)
+              scene.trade_accept()
+              scene.trade_add(1)
+              if scene.trade_ready[0] or scene.trade_review:
+                  fail("Added item must reset both acceptances")
+                  return
+              scene.trade_accept()
+              scene.trade_accept(true)
+              if not scene.trade_review or not is_instance_valid(scene.trade_review_panel):
+                  fail("Both acceptances must open final review")
+                  return
+              if scene.trade_add(2) or scene.trade_confirm() or scene.bag_items!=old_bag or scene.trade_other_items!=old_other or scene.gold!=100:
+                  fail("Items changed before both final confirmations")
+                  return
+              scene.trade_remove(0,true)
+              if scene.trade_active or scene.bag_items!=old_bag or scene.trade_other_items!=old_other or scene.gold!=100 or scene.trade_other_balance!=200:
+                  fail("Other party withdrawal must cancel without asset changes")
+                  return
+              scene.open_trade()
+              scene.trade_add(0)
+              scene.trade_remove(0)
+              if scene.trade_active or scene.bag_items!=old_bag:
+                  fail("Own item withdrawal must cancel")
+                  return
+              scene.open_trade()
+              scene.trade_add(0)
+              scene.trade_add(0,true)
+              scene.trade_set_gold(25)
+              scene.trade_set_gold(40,true)
+              scene.trade_accept()
+              scene.trade_accept(true)
+              scene.trade_confirm()
+              if not scene.trade_confirm(true) or scene.trade_active:
+                  fail("Final bilateral confirmation failed")
+                  return
+              if scene.gold!=115 or scene.trade_other_balance!=185 or scene.bag_items.values().count(scene.REVIVE_SCROLL)!=2 or scene.bag_items.values().has("Starter sword") or not scene.trade_other_items.values().has("Starter sword"):
+                  fail("Trade must transfer exactly the agreed items and gold")
+                  return
+              scene.open_trade()
+              scene.trade_set_gold(10)
+              scene.trade_set_gold(5)
+              if scene.trade_active or scene.gold!=115:
+                  fail("Gold reduction must cancel without transferring")
+                  return
+              scene.open_trade()
+              for i in range(400):
+                  scene.bag_items[i] = "Survivor shirt"
+              scene.trade_add(0,true)
+              scene.trade_accept()
+              scene.trade_accept(true)
+              if scene.trade_review:
+                  fail("Trade must reject insufficient inventory capacity")
+                  return
+              scene.cancel_trade("Test end",false)
+              print("PASS: Trade 50/25/25 inventory, reserved items, edit resets, withdrawal cancellation, bilateral review and atomic gold/item exchange, capacity check")
               quit(0)
           EOF
           godot --headless --path . --script verify_skill_ui.gd
