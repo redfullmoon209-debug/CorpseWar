@@ -1,0 +1,2 @@
+# CorpseWar
+Godot 4 mobile-first prototype. Guest login is local only. Placeholder geometry, 450x450 terrain, 30x30 safe zone, 100 normal mobs, 10 elites and one world boss. Bag has 400 slots and basic equip/unequip. Monsters are static placeholders; combat, persistence and real authentication are not implemented. Web deployment requires GitHub Pages configured for Actions.
