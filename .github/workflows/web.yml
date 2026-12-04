@@ -1456,6 +1456,12 @@ jobs:
                   fail("Portrait must use full viewport and portrait camera framing")
                   return
               var portrait_bounds = Rect2(Vector2.ZERO,Vector2(720,1280))
+              var tracker_rect = scene.hud_tracker.get_global_rect()
+              for tile in scene.hud_buff_tiles:
+                  var buff_rect = tile.get_global_rect()
+                  if buff_rect.position.y<tracker_rect.end.y or buff_rect.position.x<tracker_rect.position.x or buff_rect.end.x>tracker_rect.end.x+1.0:
+                      fail("Portrait buffs must fit directly below the left quest tracker")
+                      return
               for control in [scene.hud_profile_panel,scene.hud_tracker,scene.target_panel,scene.target_minimap,scene.hud_menu_toggle,scene.hud_menu_grid,scene.stick,scene.basic_button,scene.bag,scene.hud_menu_panel,scene.death_panel]:
                   if not portrait_bounds.encloses(control.get_global_rect()):
                       fail("Portrait control outside viewport: "+str(control.name)+" "+str(control.get_global_rect()))
