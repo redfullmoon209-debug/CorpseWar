@@ -169,7 +169,11 @@ const EQUIPMENT_STATS := {"Starter sword":{"ATK":10.0},"Survivor shirt":{"DEF":5
 const CORE_LEVELS := [1,3,5,7,9,13,15,17,19,20,22,25]
 const CORE_MULTIPLIERS := [2.0,2.1,2.2,2.3,2.4,2.5,2.6,2.7,2.8,2.9,3.0,3.25]
 const CORE_PATCH_MAX := 9
-const CORE_REQUIRED_LEVEL := 44
+const CORE_REQUIRED_LEVEL := 35
+const CORE_SKILL_ID := -3
+const CORE_SKILL_LEVELS := [35,40,45,50,55]
+const CORE_SKILL_BONUS_FACTORS := [0.6,0.7,0.8,0.9,1.0]
+var core_skill_rank := 0
 const CORE_JOB_NAMES := ["Survivor","Striker","Ranger","Catalyst","Specialist"]
 const CORE_PRICES := {1:500,3:2500,5:10000}
 const CORE_ELITE_CHANCE := 0.01
@@ -716,6 +720,35 @@ func core_multiplier(tier: int) -> float:
 	var index := CORE_LEVELS.find(tier)
 	return float(CORE_MULTIPLIERS[index]) if index>=0 else 1.0
 
+func core_skill_effective_rank() -> int:
+	var unlocked := 0
+	for level in CORE_SKILL_LEVELS:
+		if character_level>=int(level):
+			unlocked += 1
+	return mini(core_skill_rank,unlocked) if character_job>0 else 0
+
+func core_effective_multiplier(tier: int, rank: int = -1) -> float:
+	var lv := core_skill_effective_rank() if rank<0 else clampi(rank,0,5)
+	if lv==0:
+		return 1.0
+	return 1.0+(core_multiplier(tier)-1.0)*float(CORE_SKILL_BONUS_FACTORS[lv-1])
+
+func can_upgrade_core_skill() -> bool:
+	return character_job>0 and core_skill_rank<5 and support_sp>0 and character_level>=int(CORE_SKILL_LEVELS[core_skill_rank])
+
+func upgrade_core_skill() -> bool:
+	if not can_upgrade_core_skill():
+		return false
+	core_skill_rank += 1
+	support_sp -= 1
+	core_combo = 0
+	if not progression_debug_override:
+		save_support_progress()
+	refresh_core_hud()
+	if is_instance_valid(bag) and bag.visible:
+		draw_bag()
+	return true
+
 func core_access() -> bool:
 	return active and not player_dead and is_instance_valid(player) and in_safe_zone(player.position) and not trade_active
 
@@ -729,7 +762,7 @@ func equipped_core_tier() -> int:
 
 func next_core_multiplier() -> float:
 	var tier := equipped_core_tier()
-	if tier==0:
+	if tier==0 or core_skill_effective_rank()==0:
 		core_combo = 0
 		refresh_core_hud()
 		return 1.0
@@ -737,7 +770,7 @@ func next_core_multiplier() -> float:
 	if core_combo>=4:
 		core_combo = 0
 		refresh_core_hud()
-		return core_multiplier(tier)
+		return core_effective_multiplier(tier)
 	refresh_core_hud()
 	return 1.0
 
@@ -745,7 +778,7 @@ func refresh_core_hud():
 	if is_instance_valid(core_hud_label):
 		var tier := equipped_core_tier()
 		core_hud_label.visible = tier>0
-		core_hud_label.text = "CORE "+str(tier)+"  •  "+str(core_combo)+"/3"+("  ⚡" if core_combo==3 else "")
+		core_hud_label.text = "CORE "+str(tier)+"  •  "+(str(core_combo)+"/3"+("  ⚡" if core_combo==3 else "") if core_skill_effective_rank()>0 else tr3("ยังไม่เรียน","Unlearned","未学习"))
 
 func core_feedback(message: String):
 	core_status = message
@@ -1207,7 +1240,7 @@ func draw_bag():
 
 func draw_core_shop():
 	label_at(bag_content,tr3("แกนพลังต่อสู้ · แพตช์ Lv.1–100","Combat Core · Lv.1–100 patch","战斗核心 · 1–100级版本"),Vector2(24,78),Vector2(1120,40))
-	label_at(bag_content,tr3("สวมใส่ Lv.44 · ตีปกติ 3 ครั้ง ครั้งที่ 4 ปลดปล่อยพลัง","Equip Lv.44 · 3 normal hits, empowered fourth hit","44级装备 · 三次普攻后第四次强化"),Vector2(24,120),Vector2(1120,35))
+	label_at(bag_content,tr3("สวมใส่ Lv.35 · ตีปกติ 3 ครั้ง ครั้งที่ 4 ปลดปล่อยพลัง","Equip Lv.35 · 3 normal hits, empowered fourth hit","35级装备 · 三次普攻后第四次强化"),Vector2(24,120),Vector2(1120,35))
 	var access := core_access()
 	if not access:
 		label_at(bag_content,tr3("กลับเซฟโซนเพื่อใช้ร้านและรับรางวัล","Return to safe zone to shop and claim","返回安全区购买和领取"),Vector2(24,160),Vector2(1120,30))
@@ -1222,7 +1255,7 @@ func draw_core_shop():
 			var tier := int(CORE_LEVELS[i])
 			var x := 24.0+i*230.0
 			label_at(bag_content,core_item_name(character_job,tier),Vector2(x,242),Vector2(225,35))
-			label_at(bag_content,str(roundi(core_multiplier(tier)*100.0))+"%",Vector2(x,280),Vector2(220,35))
+			label_at(bag_content,str(roundi(core_multiplier(tier)*100.0))+"% MAX",Vector2(x,280),Vector2(220,35))
 			if CORE_PRICES.has(tier):
 				var b := fixed_button(bag_content,tr3("ซื้อ ","Buy ","购买 ")+str(CORE_PRICES[tier]),Vector2(x,322),Vector2(212,52),func(): buy_core(tier))
 				b.disabled = not access or character_level<CORE_REQUIRED_LEVEL or gold<int(CORE_PRICES[tier])
@@ -1627,6 +1660,8 @@ func skill_name(id: int) -> String:
 	return str(SKILLS[id]["names"][bag_lang])
 
 func skill_point_type(id: int) -> String:
+	if id==CORE_SKILL_ID:
+		return "SP"
 	if id<0 or id>=SKILLS.size():
 		return ""
 	var record: Dictionary = SKILLS[id]
@@ -1806,6 +1841,8 @@ func draw_skills():
 	inventory_preview(Vector2(34,118),Vector2(423,218),true)
 	if skill_selected==DASH_DETAIL_ID:
 		draw_dash_details()
+	elif skill_selected==CORE_SKILL_ID:
+		draw_core_skill_details()
 	elif item.is_empty():
 		var hint := tr3("เลือกช่องสกิลเพื่อดูรายละเอียด","Select a skill slot for details","选择技能查看详情")
 		skill_label(bag_content,hint,Vector2(34,345),Vector2(423,38),17)
@@ -1888,6 +1925,8 @@ func draw_skills():
 			var row := floori(float(i)/9.0)
 			skill_icon_slot(id,Vector2(x,y+24+row*68),skill_selected==id,func(): select_skill(id))
 	draw_dash_skill_icon()
+	if point_tab==0 and character_job>0 and skill_job==character_job and not support_catalog:
+		draw_core_skill_icon()
 	if support_catalog:
 		skill_label(bag_content,tr3("บัฟทีม 10 นาที • PP ทดสอบ: ","Team buffs 10 min • Test PP: ","团队增益10分钟 • 测试PP：")+str(skill_pp),Vector2(490,488),Vector2(682,20),14)
 	elif skill_job!=0:
@@ -1904,6 +1943,33 @@ func draw_skills():
 		remove.add_theme_color_override("font_color",Color.WHITE)
 	var install := fixed_button(bag_content,tr3("ติดตั้ง","Assign","装备"),Vector2(1003,532),Vector2(169,64),install_skill)
 	install.disabled = item.is_empty() or skill_group(str(item.get("role","")) )!=0
+
+func draw_core_skill_icon():
+	var b := fixed_button(bag_content,"",Vector2(830,423),Vector2(64,64),func(): select_skill(CORE_SKILL_ID))
+	b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if skill_selected==CORE_SKILL_ID else Color.WHITE))
+	var img := Image.new()
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><rect width="48" height="48" rx="6" fill="#354651"/><path d="M24 4L42 15V33L24 44L6 33V15Z" fill="#b88b43" stroke="#ffe39a" stroke-width="2"/><path d="M27 10L15 26H24L21 38L35 21H26Z" fill="#fff6d3"/></svg>'
+	if img.load_svg_from_string(svg)==OK:
+		b.icon = ImageTexture.create_from_image(img)
+	b.add_theme_constant_override("icon_max_width",44)
+	b.tooltip_text = "Combat Core SP "+str(core_skill_effective_rank())+"/5"
+	skill_label(bag_content,str(core_skill_effective_rank())+"/5",Vector2(900,443),Vector2(48,26),14)
+
+func draw_core_skill_details():
+	var close := fixed_button(bag_content,"X",Vector2(426,86),Vector2(34,34),close_skill_details)
+	close.add_theme_stylebox_override("normal",flat(Color("#b94141")))
+	close.add_theme_color_override("font_color",Color.WHITE)
+	skill_label(bag_content,"Combat Core  "+str(core_skill_effective_rank())+"/5  |  SP "+str(support_sp),Vector2(34,339),Vector2(423,30),18)
+	skill_label(bag_content,tr3("สกิลติดตัว · ตีปกติครั้งที่ 4","Passive · Every fourth normal hit","被动 · 每第四次普攻"),Vector2(34,373),Vector2(423,28),16)
+	var tier := equipped_core_tier()
+	var current := roundi(core_effective_multiplier(tier if tier>0 else 1)*100.0)
+	skill_label(bag_content,tr3("พลังปัจจุบัน: ","Current power: ","当前倍率：")+str(current)+"%"+(" · Core "+str(tier) if tier>0 else " · Core 1"),Vector2(34,405),Vector2(423,28),16)
+	var next := mini(4,core_skill_rank)
+	skill_label(bag_content,tr3("ขั้น 1–5: Lv.35 / 40 / 45 / 50 / 55","Ranks 1–5: Lv.35 / 40 / 45 / 50 / 55","1–5阶：35 / 40 / 45 / 50 / 55级"),Vector2(34,436),Vector2(423,27),14)
+	skill_label(bag_content,tr3("เรียนเต็มที่ Lv.55","Max rank at Lv.55","55级可满阶") if core_skill_rank>=5 else tr3("ขั้นถัดไป Lv.","Next rank Lv.","下一阶等级 ")+str(CORE_SKILL_LEVELS[next]),Vector2(34,465),Vector2(423,27),15)
+	var up := fixed_button(bag_content,tr3("อัป +1 (1 SP)","Upgrade +1 (1 SP)","升级 +1 (1 SP)"),Vector2(34,500),Vector2(423,52),upgrade_core_skill)
+	up.disabled = not can_upgrade_core_skill()
+	skill_label(bag_content,tr3("ต้องสวม Core ตรงอาชีพ · ไม่ใช้ช่องโจมตี","Requires matching Core · No active slot","需装备对应核心 · 不占主动槽"),Vector2(34,554),Vector2(423,24),13)
 
 func draw_dash_skill_icon():
 	dash_skill_icon = fixed_button(bag_content,"",Vector2(1098,414),Vector2(64,64),func(): select_skill(DASH_DETAIL_ID))
@@ -2536,7 +2602,7 @@ func equip_selected():
 	var item := item_name(bag_items[selected])
 	var is_core := not core_item_data(item).is_empty()
 	if is_core and not can_equip_core(item):
-		core_feedback(tr3("ต้อง Lv.44 และตรงอาชีพ","Requires Lv.44 and matching class","需要44级及对应职业"))
+		core_feedback(tr3("ต้อง Lv.35 และตรงอาชีพ","Requires Lv.35 and matching class","需要35级及对应职业"))
 		return
 	var key := "Combat Core" if is_core else ("Right weapon" if item.contains("sword") else "Shirt")
 	if equipped.has(key):
@@ -2720,6 +2786,7 @@ func support_progress_key() -> String:
 	return (current_account+"|"+character_name).sha256_text()
 
 func load_support_progress():
+	core_skill_rank = 0
 	support_levels.clear()
 	support_sp = SUPPORT_TEST_SP
 	skill_pp = TEST_PP
@@ -2727,6 +2794,7 @@ func load_support_progress():
 	if cfg.load("user://corpsewar_support.cfg")!=OK:
 		return
 	var key := support_progress_key()
+	core_skill_rank = clampi(int(cfg.get_value(key,"core_skill_rank",0)),0,5)
 	var saved: Variant = cfg.get_value(key,"levels",{})
 	if saved is Dictionary:
 		for id in range(SKILLS.size()):
@@ -2743,6 +2811,7 @@ func save_support_progress():
 	cfg.load("user://corpsewar_support.cfg")
 	var key := support_progress_key()
 	cfg.set_value(key,"levels",support_levels)
+	cfg.set_value(key,"core_skill_rank",core_skill_rank)
 	cfg.set_value(key,"sp",support_sp)
 	cfg.set_value(key,"pp",skill_pp)
 	cfg.save("user://corpsewar_support.cfg")
@@ -2751,11 +2820,15 @@ func points_available(id: int) -> int:
 	return support_sp if skill_point_type(id)=="SP" else skill_pp
 
 func can_upgrade_skill(id: int) -> bool:
+	if id==CORE_SKILL_ID:
+		return can_upgrade_core_skill()
 	if id<0 or id>=SKILLS.size():
 		return false
 	return points_available(id)>0 and support_level(id)<support_max_level(id) and (not SKILLS[id].get("special",false) or support_test_level>=(support_level(id)+1)*20)
 
 func upgrade_support_skill(id: int) -> bool:
+	if id==CORE_SKILL_ID:
+		return upgrade_core_skill()
 	if not can_upgrade_skill(id):
 		return false
 	support_levels[id] = support_level(id)+1
