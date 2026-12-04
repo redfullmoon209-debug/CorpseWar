@@ -163,6 +163,10 @@ const EXP_TABLE := [
 	1618333480, 1636330690, 1654464325, 1672734920, 1691143035, 1709689205, 1728373430, 1747196805, 1766159880, 1785262645,
 	1804506200, 1823890540, 1843417305, 1863085400, 1882896465, 1902850500, 1922948595, 1943190750, 1963577510,
 ]
+# Growth rows: beginner, Striker, Ranger, Catalyst, Specialist (STR, STA, INT, DEX, AGI).
+const ATTRIBUTE_GROWTH := [[0.55,0.55,0.55,0.35,0.35],[1.2,1.1,0.25,0.4,0.35],[0.85,0.45,0.35,1.1,0.8],[0.25,0.55,1.2,0.55,0.45],[0.65,0.85,1.0,0.4,0.35]]
+const EQUIPMENT_STATS := {"Starter sword":{"ATK":10.0},"Survivor shirt":{"DEF":5.0}}
+var character_job := 0
 var character_level := 1
 var character_exp := 0
 var exp_bar: ProgressBar
@@ -478,6 +482,7 @@ func refresh_profile_preview():
 
 func load_character(record: Dictionary):
 	character_level = clampi(int(record.get("level",1)),1,MAX_CHARACTER_LEVEL)
+	character_job = clampi(int(record.get("job",0)),0,4) if character_level>=10 else 0
 	character_exp = clampi(int(record.get("exp",0)),0,maxi(0,required_exp(character_level)-1)) if character_level<OPEN_LEVEL_CAP else 0
 	progression_debug_override = false
 	character_name = str(record.get("name","Survivor"))
@@ -618,7 +623,7 @@ func confirm_creation():
 	if not validate_creation_name():
 		return
 	var records := account_characters().duplicate()
-	records.append({"name":creation_name.text.strip_edges(),"gender":gender,"hair":hair,"face":face,"skin":skin,"height":stature,"level":1,"exp":0})
+	records.append({"name":creation_name.text.strip_edges(),"gender":gender,"hair":hair,"face":face,"skin":skin,"height":stature,"level":1,"exp":0,"job":0})
 	var next_accounts := local_accounts.duplicate()
 	next_accounts[current_account] = records
 	var config := ConfigFile.new()
@@ -654,6 +659,7 @@ func save_character_progress() -> bool:
 			continue
 		record["level"] = character_level
 		record["exp"] = character_exp
+		record["job"] = character_job
 		records[i] = record
 		var next_accounts := local_accounts.duplicate()
 		next_accounts[current_account] = records
@@ -667,12 +673,17 @@ func grant_exp(amount: int) -> int:
 	if amount <= 0 or character_level >= OPEN_LEVEL_CAP:
 		return 0
 	var old_level := character_level
+	var old_hp_max := max_health()
+	var old_mp_max := max_mana()
 	character_exp += amount
 	while character_level < OPEN_LEVEL_CAP and character_exp >= required_exp(character_level):
 		character_exp -= required_exp(character_level)
 		character_level += 1
 	if character_level >= OPEN_LEVEL_CAP:
 		character_exp = 0
+	if character_level>old_level:
+		combat_health = minf(max_health(),combat_health+maxf(0.0,max_health()-old_hp_max))
+		combat_energy = minf(max_mana(),combat_energy+maxf(0.0,max_mana()-old_mp_max))
 	var saved := save_character_progress()
 	refresh_exp_ui()
 	if is_instance_valid(exp_notice):
@@ -779,7 +790,8 @@ func gameplay():
 	revive_remaining = 0.0
 	revive_target = null
 	revive_item.clear()
-	combat_health = 100.0
+	combat_health = max_health()
+	combat_energy = max_mana()
 	player_dead = false
 	death_remaining = 0.0
 	mob_tick_accumulator = 0.0
@@ -889,7 +901,7 @@ func spawn_mob(pos: Vector3, kind: int, size_factor: float, practice := false):
 
 func hud():
 	var name_label := Label.new()
-	name_label.text = character_name+"  |  Lv."+str(character_level)+"  |  HP 100/100"
+	name_label.text = character_name+"  |  Lv."+str(character_level)+"  |  HP "+str(roundi(combat_health))+"/"+str(roundi(max_health()))
 	name_label.position = Vector2(20,15)
 	ui.add_child(name_label)
 	combat_health_label = name_label
@@ -1284,18 +1296,76 @@ func draw_inventory():
 	fixed_button(bag_content,tr3("จัดเรียง","Sort","整理"),Vector2(830,512),Vector2(162,52),sort_bag)
 	fixed_button(bag_content,tr3("ปิด","Close","关闭"),Vector2(1000,512),Vector2(162,52),toggle_bag)
 
+func equipment_stat(key: String) -> float:
+	var total := 0.0
+	for item in equipped.values():
+		var stats: Dictionary = EQUIPMENT_STATS.get(item_name(item),{})
+		total += float(stats.get(key,0.0))
+	return total
+
+func core_attribute(key: String, level: int = -1, job: int = -1) -> float:
+	var index := ["STR","STA","INT","DEX","AGI"].find(key)
+	if index<0:
+		return 0.0
+	var lv := clampi(character_level if level<0 else level,1,MAX_CHARACTER_LEVEL)
+	var cls := clampi(character_job if job<0 else job,0,4)
+	var early := mini(lv-1,9)
+	var later := maxi(0,lv-10)
+	return 10.0+floorf(float(early)*float(ATTRIBUTE_GROWTH[0][index])+float(later)*float(ATTRIBUTE_GROWTH[cls][index]))
+
+func total_attribute(key: String) -> float:
+	return core_attribute(key)+equipment_stat(key)+support_value(key)
+
 func base_damage() -> int:
-	var raw := 5+(10 if equipped.get("Right weapon","")=="Starter sword" else 0)+roundi(support_value("STR")*0.2)
-	return roundi(float(raw)*(1.0+support_value("DMG")/100.0)*(1.0+support_value("POWER SURGE")/100.0))
+	var raw := 5+roundi(equipment_stat("ATK"))+roundi((total_attribute("STR")-10.0)*0.2)
+	return maxi(1,roundi(float(raw)*(1.0+support_value("DMG")/100.0)*(1.0+support_value("POWER SURGE")/100.0)))
+
+func chemical_damage() -> int:
+	var raw := 5+roundi(equipment_stat("CHEM_ATK"))+roundi((total_attribute("INT")-10.0)*0.2)
+	return maxi(1,roundi(float(raw)*(1.0+support_value("DMG")/100.0)*(1.0+support_value("POWER SURGE")/100.0)))
 
 func skill_damage(power: float, job: int = 0) -> int:
-	var damage := float(base_damage())+(support_value("INT")*0.2 if job==3 else 0.0)
-	return maxi(1,roundi(damage*power))
+	return maxi(1,roundi(float(chemical_damage() if job==3 else base_damage())*power))
+
+func critical_rate() -> float:
+	# Attribute growth has diminishing impact; equipment can reach the hard cap.
+	var extra := maxf(0.0,core_attribute("DEX")-10.0+equipment_stat("DEX"))
+	return clampf(5.0+25.0*extra/(100.0+extra)+support_value("DEX")*0.5+equipment_stat("CRIT_RATE"),0.0,60.0)
+
+func critical_multiplier() -> float:
+	return clampf(150.0+support_value("CRIT DMG")+equipment_stat("CRIT_DMG"),100.0,300.0)/100.0
+
+func penetration_flat(chemical: bool = false) -> float:
+	return maxf(0.0,equipment_stat("CHEM_PEN_FLAT" if chemical else "PEN_FLAT"))
+
+func penetration_percent(chemical: bool = false) -> float:
+	return clampf(equipment_stat("CHEM_PEN_PCT" if chemical else "PEN_PCT"),0.0,60.0)
+
+func block_rate() -> float:
+	return clampf(equipment_stat("BLOCK_RATE"),0.0,40.0)
+
+func block_reduction() -> float:
+	return clampf(30.0+equipment_stat("BLOCK_REDUCTION"),0.0,50.0)
+
+func status_resistance() -> float:
+	return clampf(equipment_stat("RESISTANCE"),0.0,50.0)
+
+func attack_speed_bonus() -> float:
+	var extra := maxf(0.0,core_attribute("AGI")-10.0+equipment_stat("AGI"))
+	return clampf(50.0*extra/(100.0+extra)+support_value("AGI")+equipment_stat("ATK_SPEED"),0.0,100.0)
+
+func chemical_defense() -> float:
+	return maxf(0.0,(equipment_stat("CHEM_DEF")+floorf((total_attribute("INT")-10.0)*0.15))*(1.0+support_value("DEF")/100.0))
+
+# Shared deterministic damage formula. Rolls are provided by the caller, not by the UI.
+func calculate_damage(raw: float, defense: float, flat_pen: float = 0.0, pct_pen: float = 0.0, variance: float = 1.0, crit_mult: float = 1.0, block_pct: float = 0.0) -> int:
+	if raw<=0.0:
+		return 0
+	var effective := maxf(0.0,maxf(0.0,defense)*(1.0-clampf(pct_pen,0.0,60.0)/100.0)-maxf(0.0,flat_pen))
+	return maxi(1,roundi(raw*clampf(variance,0.95,1.05)*clampf(crit_mult,1.0,3.0)*100.0/(100.0+effective)*(1.0-clampf(block_pct,0.0,50.0)/100.0)))
 
 func character_stat_values() -> Dictionary:
-	# Prototype values only; combat and stat panel share the same base damage.
-	var armor_def := roundi(float(5 if equipped.get("Shirt","")=="Survivor shirt" else 0)*(1.0+support_value("DEF")/100.0))
-	return {"HP":str(roundi(combat_health))+" / "+str(roundi(max_health())),"MP":str(roundi(combat_energy))+" / "+str(roundi(max_mana())),"ATK":str(base_damage()),"DMG":str(base_damage()),"DEF":str(armor_def),"Chem DMG":str(roundi(support_value("INT")*0.2)),"Chem DEF":"0","Crit Rate":str(support_value("DEX")*0.5)+"%","Crit DMG":str(150+roundi(support_value("CRIT DMG")))+"%","ATK Speed":str(snappedf(1.0+support_value("AGI")/100.0,0.01))+" / s","Penetration":"0","Block":"0%","HP Regen":str(support_value("REGEN"))+" / s","MP Regen":str(6.0+support_mana_regen())+" / s","Walk Speed":str(snappedf(2.5*(1.0+support_value("SPEED")/100.0),0.1))+" m/s","Run Speed":str(snappedf(7.0*(1.0+run_speed_bonus()/100.0),0.1))+" m/s","Range":"—","Resistance":"0%"}
+	return {"HP":str(roundi(combat_health))+" / "+str(roundi(max_health())),"MP":str(roundi(combat_energy))+" / "+str(roundi(max_mana())),"ATK":str(base_damage()),"DMG":str(base_damage()),"DEF":str(roundi(player_defense())),"Chem DMG":str(chemical_damage()),"Chem DEF":str(roundi(chemical_defense())),"Crit Rate":str(snappedf(critical_rate(),0.1))+"%","Crit DMG":str(roundi(critical_multiplier()*100.0))+"%","ATK Speed":str(snappedf((1.0+attack_speed_bonus()/100.0)/float(SOURCE_BASIC_ATTACK["cooldown"]),0.01))+" / s","Penetration":str(roundi(penetration_flat()))+" + "+str(roundi(penetration_percent()))+"%","Block":str(roundi(block_rate()))+"%","HP Regen":str(support_value("REGEN"))+" / s","MP Regen":str(6.0+support_mana_regen())+" / s","Walk Speed":str(snappedf(2.5*(1.0+support_value("SPEED")/100.0),0.1))+" m/s","Run Speed":str(snappedf(7.0*(1.0+run_speed_bonus()/100.0),0.1))+" m/s","Range":str(SOURCE_BASIC_ATTACK["range"])+" m","Resistance":str(roundi(status_resistance()))+"%"}
 
 func stat_card(title: String, rows: Array, pos: Vector2):
 	var panel := Panel.new()
@@ -1367,7 +1437,8 @@ func draw_character_info():
 		[tr3("ระยะโจมตี","Attack Range","攻击距离"),stats["Range"]],
 		[tr3("เจาะเกราะ","Penetration","护甲穿透"),stats["Penetration"]]
 	],Vector2(807,330))
-	var note := label_at(bag_content,tr3("ค่าสถานะทดสอบ รวมผลบัฟที่ทำงาน","Prototype stats including active buffs","测试属性，含生效增益"),Vector2(438,574),Vector2(726,25))
+	var attributes := "STR %d   STA %d   INT %d   DEX %d   AGI %d" % [roundi(total_attribute("STR")),roundi(total_attribute("STA")),roundi(total_attribute("INT")),roundi(total_attribute("DEX")),roundi(total_attribute("AGI"))]
+	var note := label_at(bag_content,attributes,Vector2(438,574),Vector2(726,25))
 	note.add_theme_font_size_override("font_size",13)
 
 func skill_name(id: int) -> String:
@@ -2422,10 +2493,16 @@ func support_mana_regen(unit: Node3D = null) -> float:
 	return float(support_buffs(unit).get("REGEN",{}).get("mp_regen",0.0))
 
 func max_health(unit: Node3D = null) -> float:
-	return (100.0+support_value("STA",unit)*2.0)*(1.0+support_value("HP",unit)/100.0)
+	var base := 100.0
+	if unit==null or unit==player:
+		base += (core_attribute("STA")-10.0)*4.0+equipment_stat("HP")+equipment_stat("STA")*4.0
+	return (base+support_value("STA",unit)*2.0)*(1.0+support_value("HP",unit)/100.0)
 
 func max_mana(unit: Node3D = null) -> float:
-	return 100.0*(1.0+support_value("MP",unit)/100.0)
+	var base := 100.0
+	if unit==null or unit==player:
+		base += (core_attribute("INT")-10.0)*3.0+equipment_stat("MP")+equipment_stat("INT")*3.0
+	return base*(1.0+support_value("MP",unit)/100.0)
 
 func support_max_level(id: int) -> int:
 	return 5 if id>=0 and id<SKILLS.size() and SKILLS[id].get("special",false) else SUPPORT_MAX_LEVEL
@@ -3238,7 +3315,7 @@ func basic_attack():
 		return
 	var attack_range := float(SOURCE_BASIC_ATTACK["range"])
 	if perform_combat_attack(attack_range,0.0,float(SOURCE_BASIC_ATTACK["power"]),-1):
-		basic_cooldown = float(SOURCE_BASIC_ATTACK["cooldown"])/(1.0+support_value("AGI")/100.0)
+		basic_cooldown = float(SOURCE_BASIC_ATTACK["cooldown"])/(1.0+attack_speed_bonus()/100.0)
 
 func cast_skill_slot(index: int):
 	if player_dead or not active or bag.visible or revive_remaining>0.0 or motion_duration>0.0 or index<0 or index>=skill_slots.size():
@@ -3307,9 +3384,8 @@ func perform_combat_attack(reach: float, radius: float, power: float, id: int) -
 
 func resolve_area_hit(center: Vector3, radius: float, power: float, id: int, single: bool):
 	attack_pose = 0.30
-	var damage := skill_damage(power,int(SKILLS[id]["job"]))
-	if support_value("DEX")>0.0 and randf()<support_value("DEX")*0.005:
-		damage = roundi(float(damage)*(1.5+support_value("CRIT DMG")/100.0))
+	var job := int(SKILLS[id]["job"])
+	var damage := skill_damage(power,job)
 	var hits := 0
 	var closest: Node3D
 	var closest_distance := radius+0.001
@@ -3324,13 +3400,13 @@ func resolve_area_hit(center: Vector3, radius: float, power: float, id: int, sin
 				closest = mob
 				closest_distance = d
 		else:
-			damage_mob(mob,damage)
+			attack_mob(mob,damage,job==3)
 			hits += 1
 	if single and is_instance_valid(closest):
-		damage_mob(closest,damage)
+		attack_mob(closest,damage,job==3)
 		hits = 1
 	combat_effect(center,radius,id)
-	combat_message(tr3("พลาดเป้าหมาย","Miss","未命中") if hits==0 else tr3("ความเสียหาย ","Damage ","伤害 ")+str(damage)+" × "+str(hits))
+	combat_message(tr3("พลาดเป้าหมาย","Miss","未命中") if hits==0 else tr3("พลังโจมตี ","Attack power ","攻击力 ")+str(damage)+" × "+str(hits))
 
 func resolve_combat_hit(target: Node3D, radius: float, power: float, id: int):
 	if not is_live_mob(target):
@@ -3341,19 +3417,17 @@ func resolve_combat_hit(target: Node3D, radius: float, power: float, id: int):
 	attack_pose = 0.30
 	var job := int(SKILLS[id]["job"]) if id>=0 else 0
 	var damage := skill_damage(power,job)
-	if support_value("DEX")>0.0 and randf()<support_value("DEX")*0.005:
-		damage = roundi(float(damage)*(1.5+support_value("CRIT DMG")/100.0))
 	var hits := 0
 	if radius>0.0:
 		for mob in combat_mobs:
 			if is_live_mob(mob) and mob.position.distance_to(center)<=radius and (absf(mob.position.x)>15.0 or absf(mob.position.z)>15.0):
-				damage_mob(mob,damage)
+				attack_mob(mob,damage,job==3)
 				hits += 1
 	else:
-		damage_mob(target,damage)
+		attack_mob(target,damage,job==3)
 		hits = 1
 	combat_effect(center,radius,id)
-	combat_message(tr3("ความเสียหาย ","Damage ","伤害 ")+str(damage)+"  × "+str(hits)+tr3(" เป้าหมาย"," targets"," 目标"))
+	combat_message(tr3("พลังโจมตี ","Attack power ","攻击力 ")+str(damage)+"  × "+str(hits)+tr3(" เป้าหมาย"," targets"," 目标"))
 
 func boss_armor_break(mob: Node3D) -> float:
 	var effect: Dictionary = mob.get_meta("armor_break",{})
@@ -3362,10 +3436,22 @@ func boss_armor_break(mob: Node3D) -> float:
 func effective_mob_def(mob: Node3D) -> float:
 	return float(mob.get_meta("base_def",0.0))*(1.0-boss_armor_break(mob)/100.0)
 
+func attack_mob(mob: Node3D, damage: int, chemical: bool = false):
+	if not is_live_mob(mob) or damage<=0:
+		return
+	var critical := randf()*100.0<critical_rate()
+	var defense := float(mob.get_meta("chem_def",mob.get_meta("base_def",0.0)))*(1.0-boss_armor_break(mob)/100.0) if chemical else effective_mob_def(mob)
+	var actual := calculate_damage(float(damage),defense,penetration_flat(chemical),penetration_percent(chemical),randf_range(0.95,1.05),critical_multiplier() if critical else 1.0)
+	apply_mob_damage(mob,actual)
+
 func damage_mob(mob: Node3D, damage: int):
 	if not is_live_mob(mob) or damage<=0:
 		return
-	var actual := maxi(1,roundi(float(damage)*100.0/(100.0+effective_mob_def(mob))))
+	apply_mob_damage(mob,calculate_damage(float(damage),effective_mob_def(mob)))
+
+func apply_mob_damage(mob: Node3D, actual: int):
+	if not is_live_mob(mob) or actual<=0:
+		return
 	var hp := maxi(0,int(mob.get_meta("hp",0))-actual)
 	mob.set_meta("hp",hp)
 	var label := mob.get_node_or_null("CombatHP") as Label3D
@@ -3663,12 +3749,12 @@ func update_death_ui():
 	death_notice.text = tr3("ไม่มีใบชุบในกระเป๋า","No revive scroll in bag","背包内没有复活券") if count<=0 else tr3("ใช้ใบชุบ 1 ใบเพื่อฟื้นที่เดิม","Consumes 1 scroll to revive here","消耗1张复活券原地复活")
 
 func player_defense() -> float:
-	return float(5 if equipped.get("Shirt","")=="Survivor shirt" else 0)*(1.0+support_value("DEF")/100.0)
+	return maxf(0.0,(equipment_stat("DEF")+floorf((total_attribute("STA")-10.0)*0.2))*(1.0+support_value("DEF")/100.0))
 
 func in_safe_zone(pos: Vector3) -> bool:
 	return absf(pos.x)<=15.0 and absf(pos.z)<=15.0
 
-func receive_player_damage(raw_damage: float, attacker: String, source_type: String = "monster", statuses: Dictionary = {}) -> int:
+func receive_player_damage(raw_damage: float, attacker: String, source_type: String = "monster", statuses: Dictionary = {}, chemical: bool = false, flat_pen: float = 0.0, pct_pen: float = 0.0) -> int:
 	if not active or player_dead or in_safe_zone(player.position) or (raw_damage<=0.0 and statuses.is_empty()):
 		return 0
 	if dash_left>0.0:
@@ -3676,10 +3762,11 @@ func receive_player_damage(raw_damage: float, attacker: String, source_type: Str
 		combat_message(tr3("หลบสมบูรณ์!","PERFECT DODGE!","完美闪避！"))
 		return 0
 	for key in statuses:
-		player_statuses[key] = maxf(float(player_statuses.get(key,0.0)),float(statuses[key]))
+		player_statuses[key] = maxf(float(player_statuses.get(key,0.0)),float(statuses[key])*(1.0-status_resistance()/100.0))
 	if raw_damage<=0.0:
 		return 0
-	var damage := maxi(1,roundi(raw_damage*100.0/(100.0+player_defense())))
+	var blocked := randf()*100.0<block_rate()
+	var damage := calculate_damage(raw_damage,chemical_defense() if chemical else player_defense(),flat_pen,pct_pen,1.0,1.0,block_reduction() if blocked else 0.0)
 	combat_health = maxf(0.0,combat_health-float(damage))
 	if combat_health<=0.0:
 		enter_player_death(attacker,source_type,damage)
