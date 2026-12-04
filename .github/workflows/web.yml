@@ -1589,6 +1589,17 @@ jobs:
                   fail("Critical number must be larger")
                   return
               print("PASS: Quest category tracker, focus switching, floating damage color and critical sizing")
+              var mitigation = scene.damage_breakdown(100.0,100.0,0.0,0.0,1.0,1.0,30.0)
+              if mitigation["actual"]!=35 or mitigation["armor"]!=50 or mitigation["blocked"]!=15:
+                  fail("Defense and block damage breakdown incorrect")
+                  return
+              scene.show_damage_breakdown(scene.player,35,0,false,50,30.0,true)
+              var last_numbers = scene.floating_numbers.slice(-3)
+              if last_numbers.size()!=3 or last_numbers[0].text!="-35" or last_numbers[1].text!="BLOCK 30%" or last_numbers[2].text!="ARMOR 50":
+                  fail("Damage, block percentage and armor amount must display separately")
+                  return
+              print("PASS: BLOCK percentage and ARMOR mitigation display with unchanged damage formula")
+
 
 
               print("PASS: Portrait and landscape full-screen HUD bounds, menu, fitted bag, bottom anchored controls and preserved character state")
