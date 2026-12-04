@@ -166,6 +166,18 @@ const EXP_TABLE := [
 # Growth rows: beginner, Striker, Ranger, Catalyst, Specialist (STR, STA, INT, DEX, AGI).
 const ATTRIBUTE_GROWTH := [[0.55,0.55,0.55,0.35,0.35],[1.2,1.1,0.25,0.4,0.35],[0.85,0.45,0.35,1.1,0.8],[0.25,0.55,1.2,0.55,0.45],[0.65,0.85,1.0,0.4,0.35]]
 const EQUIPMENT_STATS := {"Starter sword":{"ATK":10.0},"Survivor shirt":{"DEF":5.0}}
+# One inventory item represents a complete two-handed or paired weapon set.
+const TEST_WEAPONS := {
+	"Test greatsword":{"job":1,"branch":0,"ATK":18.0,"range":3.0,"radius":2.4,"cooldown":0.85,"names":["ดาบใหญ่","Greatsword","巨剑"]},
+	"Test dual swords":{"job":1,"branch":1,"ATK":16.0,"range":3.0,"radius":0.0,"cooldown":0.55,"names":["ดาบคู่","Dual swords","双剑"]},
+	"Test explosive gun":{"job":2,"branch":0,"ATK":16.0,"range":12.0,"radius":2.2,"cooldown":0.95,"names":["ปืนระเบิด","Explosive gun","爆破枪"]},
+	"Test sniper gun":{"job":2,"branch":1,"ATK":24.0,"range":14.0,"radius":0.0,"cooldown":0.95,"names":["สไนเปอร์","Sniper","狙击枪"]},
+	"Test chemical weapon":{"job":3,"branch":0,"CHEM_ATK":17.0,"range":7.0,"radius":2.8,"cooldown":0.85,"names":["ระเบิดเคมี","Chem bomb","化学炸弹"]},
+	"Test dual chemical weapon":{"job":3,"branch":1,"CHEM_ATK":19.0,"range":7.0,"radius":0.0,"cooldown":0.65,"names":["ลูกบอลเคมีคู่","Chem orbs","双化学球"]},
+	"Test energy hammer":{"job":4,"branch":0,"ATK":16.0,"range":3.2,"radius":2.4,"cooldown":0.9,"names":["ค้อนพลังงาน","Hammer","能量锤"]},
+	"Test mechanical gauntlets":{"job":4,"branch":1,"ATK":15.0,"range":2.7,"radius":0.0,"cooldown":0.55,"names":["ถุงมือจักรกล","Gauntlets","机械拳套"]}
+}
+var test_weapons_claimed := false
 const CORE_LEVELS := [1,3,5,7,9,13,15,17,19,20,22,25]
 const CORE_MULTIPLIERS := [2.0,2.1,2.2,2.3,2.4,2.5,2.6,2.7,2.8,2.9,3.0,3.25]
 const CORE_PATCH_MAX := 9
@@ -518,6 +530,7 @@ func load_character(record: Dictionary):
 	stored_gold = maxi(0,int(record.get("stored_gold",0)))
 	core_quest_kills = clampi(int(record.get("core_quest_kills",0)),0,CORE_QUEST_KILLS)
 	core_quest_claimed = bool(record.get("core_quest_claimed",false))
+	test_weapons_claimed = bool(record.get("test_weapons_claimed",false))
 	core_combo = 0
 	core_status = ""
 
@@ -696,6 +709,7 @@ func save_character_progress() -> bool:
 		record["stored_gold"] = stored_gold
 		record["core_quest_kills"] = core_quest_kills
 		record["core_quest_claimed"] = core_quest_claimed
+		record["test_weapons_claimed"] = test_weapons_claimed
 		records[i] = record
 		var next_accounts := local_accounts.duplicate()
 		next_accounts[current_account] = records
@@ -791,6 +805,33 @@ func core_feedback(message: String):
 	if is_instance_valid(bag) and bag.visible and bag_tab==5:
 		draw_bag()
 
+func claim_test_weapons() -> bool:
+	if not core_access() or character_level<10 or character_job==0 or test_weapons_claimed:
+		return false
+	var next_bag := bag_items.duplicate(true)
+	for item in TEST_WEAPONS:
+		if int(TEST_WEAPONS[item]["job"])==character_job and not add_item_count(next_bag,item,1):
+			core_feedback(tr3("กระเป๋าเต็ม","Bag full","背包已满"))
+			return false
+	bag_items = next_bag
+	test_weapons_claimed = true
+	save_character_progress()
+	core_feedback(tr3("รับอาวุธทดลอง 2 ชนิดแล้ว","Two test weapons received","已领取两种测试武器"))
+	return true
+
+func can_equip_weapon(item: String) -> bool:
+	return item=="Starter sword" or (TEST_WEAPONS.has(item) and character_level>=10 and int(TEST_WEAPONS[item]["job"])==character_job)
+
+func active_weapon() -> Dictionary:
+	var item := item_name(equipped.get("Right weapon",""))
+	return TEST_WEAPONS[item] if TEST_WEAPONS.has(item) and can_equip_weapon(item) else {}
+
+func normal_attack_range() -> float:
+	return float(active_weapon().get("range",SOURCE_BASIC_ATTACK["range"]))
+
+func normal_attack_cooldown() -> float:
+	return float(active_weapon().get("cooldown",SOURCE_BASIC_ATTACK["cooldown"]))/(1.0+attack_speed_bonus()/100.0)
+
 func choose_character_job(job: int) -> bool:
 	if not core_access() or character_level<10 or character_job!=0 or job<1 or job>4:
 		return false
@@ -799,6 +840,7 @@ func choose_character_job(job: int) -> bool:
 	combat_health = minf(combat_health,max_health())
 	combat_energy = minf(combat_energy,max_mana())
 	save_character_progress()
+	claim_test_weapons()
 	core_feedback(tr3("เลือกอาชีพแล้ว: ","Class selected: ","已选择职业：")+str(CORE_JOB_NAMES[job]))
 	return true
 
@@ -911,6 +953,44 @@ func mesh(parent: Node3D, size: Vector3, pos: Vector3, color: Color, sphere := f
 	m.position = pos
 	return m
 
+func refresh_weapon_model():
+	if not is_instance_valid(player) or arms.size()<2:
+		return
+	for arm in arms:
+		var old := arm.get_node_or_null("HeldWeapon")
+		if old!=null:
+			arm.remove_child(old)
+			old.queue_free()
+	var item := item_name(equipped.get("Right weapon",""))
+	if item.is_empty() or not can_equip_weapon(item):
+		return
+	var data := active_weapon()
+	var job := int(data.get("job",0))
+	var branch := int(data.get("branch",1))
+	var color: Color = [Color("#c4d0d8"),Color("#d64b48"),Color("#9867d9"),Color("#46b5ea"),Color("#57bc80")][job]
+	var paired := job>0 and branch==1 and job!=2
+	for i in range(2 if paired else 1):
+		var holder := Node3D.new()
+		holder.name = "HeldWeapon"
+		arms[i].add_child(holder)
+		holder.position = Vector3(0,-0.56,0.09)
+		if job<=1:
+			mesh(holder,Vector3(0.12,0.16,0.13),Vector3.ZERO,Color("#41464a"))
+			mesh(holder,Vector3(0.32,0.07,0.13),Vector3(0,0,0.14),color)
+			mesh(holder,Vector3(0.12 if branch==1 else 0.23,0.08,0.75 if branch==1 else 1.15),Vector3(0,0,0.56 if branch==1 else 0.73),Color("#d1d8db"))
+		elif job==2:
+			mesh(holder,Vector3(0.20,0.22,0.68),Vector3(0,0.05,0.36),Color("#32343c"))
+			mesh(holder,Vector3(0.12,0.12,0.48 if branch==1 else 0.25),Vector3(0,0.05,0.82),color)
+			mesh(holder,Vector3(0.13,0.14,0.16),Vector3(0,0.23,0.34),color)
+		elif job==3:
+			mesh(holder,Vector3(0.30,0.30,0.30),Vector3(0,0,0.08),color,true)
+			mesh(holder,Vector3(0.10,0.13,0.10),Vector3(0,0.18,0.08),Color("#343b42"))
+		elif branch==0:
+			mesh(holder,Vector3(0.10,0.10,0.75),Vector3(0,0,0.36),Color("#434950"))
+			mesh(holder,Vector3(0.49,0.29,0.27),Vector3(0,0,0.79),color)
+		else:
+			mesh(holder,Vector3(0.27,0.27,0.29),Vector3(0,0,0),color)
+
 func human(parent: Node3D, track_animation := true):
 	var body_color := Color("#455e70") if gender == 0 else Color("#795772")
 	var skin_color: Color = [Color("#f4c9a7"),Color("#c99168"),Color("#805338")][skin]
@@ -1017,6 +1097,7 @@ func gameplay():
 	player = Node3D.new()
 	world.add_child(player)
 	human(player)
+	refresh_weapon_model()
 	spawn_support_ally("Test ally",Vector3(4,0,3),45.0)
 	spawn_support_ally("Fallen test ally",Vector3(-4,0,3),0.0)
 	rig = Node3D.new()
@@ -1258,7 +1339,11 @@ func draw_core_shop():
 			var b := fixed_button(bag_content,str(CORE_JOB_NAMES[job]),Vector2(24+(job-1)*282,255),Vector2(270,68),func(): choose_character_job(job))
 			b.disabled = not access or character_level<10
 	else:
-		label_at(bag_content,tr3("อาชีพ: ","Class: ","职业：")+str(CORE_JOB_NAMES[character_job]),Vector2(24,200),Vector2(1100,32))
+		label_at(bag_content,tr3("อาชีพ: ","Class: ","职业：")+str(CORE_JOB_NAMES[character_job]),Vector2(24,200),Vector2(630,32))
+		var weapons := fixed_button(bag_content,tr3("รับอาวุธทดลองฟรี 2 ชนิด","Claim 2 free test weapons","领取两种免费测试武器"),Vector2(690,190),Vector2(470,42),claim_test_weapons)
+		weapons.disabled = not access or character_level<10 or test_weapons_claimed
+		if test_weapons_claimed:
+			weapons.text = tr3("รับอาวุธทดลองแล้ว","Test weapons claimed","已领取测试武器")
 		for i in range(5):
 			var tier := int(CORE_LEVELS[i])
 			var x := 24.0+i*230.0
@@ -1288,7 +1373,7 @@ func item_stackable(entry: Variant) -> bool:
 	if entry is Dictionary and entry.has("stackable"):
 		return bool(entry["stackable"])
 	var name := item_name(entry).to_lower()
-	if not core_item_data(item_name(entry)).is_empty():
+	if TEST_WEAPONS.has(item_name(entry)) or not core_item_data(item_name(entry)).is_empty():
 		return false
 	return not name.is_empty() and not (name.contains("sword") or name.contains("shirt") or name.contains("armor") or name.contains("helmet") or name.contains("gloves") or name.contains("boots") or name.contains("pants") or name.contains("weapon") or name.contains("fashion") or name.contains("cloak") or name.contains("mask") or name.contains("ring") or name.contains("bow") or name.contains("gun") or name.contains("hammer") or name.contains("gauntlet"))
 
@@ -1365,6 +1450,8 @@ func item_symbol(item: String) -> String:
 		return ""
 	if item==REVIVE_SCROLL:
 		return tr3("ใบชุบ","Revive","复活券")
+	if TEST_WEAPONS.has(item):
+		return str(TEST_WEAPONS[item]["names"][bag_lang])
 	var data := core_item_data(item)
 	if not data.is_empty():
 		return str(CORE_JOB_NAMES[int(data["job"])]).left(1)+" Core "+str(data["tier"])
@@ -1522,7 +1609,10 @@ func draw_inventory():
 func equipment_stat(key: String) -> float:
 	var total := 0.0
 	for item in equipped.values():
-		var stats: Dictionary = EQUIPMENT_STATS.get(item_name(item),{})
+		var name := item_name(item)
+		var stats: Dictionary = EQUIPMENT_STATS.get(name,{})
+		if TEST_WEAPONS.has(name) and can_equip_weapon(name):
+			stats = TEST_WEAPONS[name]
 		total += float(stats.get(key,0.0))
 	return total
 
@@ -1588,7 +1678,7 @@ func calculate_damage(raw: float, defense: float, flat_pen: float = 0.0, pct_pen
 	return maxi(1,roundi(raw*clampf(variance,0.95,1.05)*clampf(crit_mult,1.0,3.0)*100.0/(100.0+effective)*(1.0-clampf(block_pct,0.0,50.0)/100.0)))
 
 func character_stat_values() -> Dictionary:
-	return {"HP":str(roundi(combat_health))+" / "+str(roundi(max_health())),"MP":str(roundi(combat_energy))+" / "+str(roundi(max_mana())),"ATK":str(base_damage()),"DMG":str(base_damage()),"DEF":str(roundi(player_defense())),"Chem DMG":str(chemical_damage()),"Chem DEF":str(roundi(chemical_defense())),"Crit Rate":str(snappedf(critical_rate(),0.1))+"%","Crit DMG":str(roundi(critical_multiplier()*100.0))+"%","ATK Speed":str(snappedf((1.0+attack_speed_bonus()/100.0)/float(SOURCE_BASIC_ATTACK["cooldown"]),0.01))+" / s","Penetration":str(roundi(penetration_flat()))+" + "+str(roundi(penetration_percent()))+"%","Block":str(roundi(block_rate()))+"%","HP Regen":str(support_value("REGEN"))+" / s","MP Regen":str(6.0+support_mana_regen())+" / s","Walk Speed":str(snappedf(2.5*(1.0+support_value("SPEED")/100.0),0.1))+" m/s","Run Speed":str(snappedf(7.0*(1.0+run_speed_bonus()/100.0),0.1))+" m/s","Range":str(SOURCE_BASIC_ATTACK["range"])+" m","Resistance":str(roundi(status_resistance()))+"%"}
+	return {"HP":str(roundi(combat_health))+" / "+str(roundi(max_health())),"MP":str(roundi(combat_energy))+" / "+str(roundi(max_mana())),"ATK":str(base_damage()),"DMG":str(base_damage()),"DEF":str(roundi(player_defense())),"Chem DMG":str(chemical_damage()),"Chem DEF":str(roundi(chemical_defense())),"Crit Rate":str(snappedf(critical_rate(),0.1))+"%","Crit DMG":str(roundi(critical_multiplier()*100.0))+"%","ATK Speed":str(snappedf(1.0/normal_attack_cooldown(),0.01))+" / s","Penetration":str(roundi(penetration_flat()))+" + "+str(roundi(penetration_percent()))+"%","Block":str(roundi(block_rate()))+"%","HP Regen":str(support_value("REGEN"))+" / s","MP Regen":str(6.0+support_mana_regen())+" / s","Walk Speed":str(snappedf(2.5*(1.0+support_value("SPEED")/100.0),0.1))+" m/s","Run Speed":str(snappedf(7.0*(1.0+run_speed_bonus()/100.0),0.1))+" m/s","Range":str(normal_attack_range())+" m","Resistance":str(roundi(status_resistance()))+"%"}
 
 func stat_card(title: String, rows: Array, pos: Vector2):
 	var panel := Panel.new()
@@ -2612,15 +2702,26 @@ func equip_selected():
 		return
 	var item := item_name(bag_items[selected])
 	var is_core := not core_item_data(item).is_empty()
+	var is_weapon := item=="Starter sword" or TEST_WEAPONS.has(item)
+	if is_weapon and not can_equip_weapon(item):
+		core_feedback(tr3("อาวุธต้องตรงอาชีพและเลเวล","Weapon requires matching class and level","武器需要对应职业和等级"))
+		return
 	if is_core and not can_equip_core(item):
 		var required_rank := int(core_item_data(item).get("tier",0))
 		core_feedback(tr3("ต้อง Lv.35 อาชีพตรงกัน และสกิล Core ขั้น ","Requires Lv.35, matching class and Core rank ","需要35级、对应职业及核心技能等级 ")+str(required_rank))
 		return
-	var key := "Combat Core" if is_core else ("Right weapon" if item.contains("sword") else "Shirt")
+	var key := "Combat Core" if is_core else ("Right weapon" if is_weapon else "Shirt")
 	if equipped.has(key):
-		return
+		if not is_weapon:
+			return
+		bag_items[selected] = equipped[key]
+	else:
+		bag_items.erase(selected)
 	equipped[key] = item
-	bag_items.erase(selected)
+	if is_weapon:
+		core_combo = 0
+		refresh_weapon_model()
+		refresh_core_hud()
 	selected = -1
 	if is_core:
 		core_combo = 0
@@ -2635,6 +2736,10 @@ func unequip(key: String):
 		if not bag_items.has(i):
 			bag_items[i] = equipped[key]
 			equipped.erase(key)
+			if key=="Right weapon":
+				core_combo = 0
+				refresh_weapon_model()
+				refresh_core_hud()
 			if key=="Combat Core":
 				core_combo = 0
 				refresh_core_hud()
@@ -3614,9 +3719,9 @@ func start_dash(direction: Vector2):
 func basic_attack():
 	if player_dead or not active or bag.visible or basic_cooldown>0.0 or motion_duration>0.0 or revive_remaining>0.0:
 		return
-	var attack_range := float(SOURCE_BASIC_ATTACK["range"])
-	if perform_combat_attack(attack_range,0.0,float(SOURCE_BASIC_ATTACK["power"]),-1):
-		basic_cooldown = float(SOURCE_BASIC_ATTACK["cooldown"])/(1.0+attack_speed_bonus()/100.0)
+	var attack_range := normal_attack_range()
+	if perform_combat_attack(attack_range,float(active_weapon().get("radius",0.0)),float(SOURCE_BASIC_ATTACK["power"]),-1):
+		basic_cooldown = normal_attack_cooldown()
 
 func cast_skill_slot(index: int):
 	if player_dead or not active or bag.visible or revive_remaining>0.0 or motion_duration>0.0 or index<0 or index>=skill_slots.size():
@@ -3716,7 +3821,7 @@ func resolve_combat_hit(target: Node3D, radius: float, power: float, id: int):
 	if id>=0 and radius>0.0 and SKILLS[id].get("center","target")=="self":
 		center = player.position
 	attack_pose = 0.30
-	var job := int(SKILLS[id]["job"]) if id>=0 else 0
+	var job := int(SKILLS[id]["job"]) if id>=0 else int(active_weapon().get("job",0))
 	var damage := skill_damage(power,job)
 	var core_mult := next_core_multiplier() if id<0 and not in_safe_zone(target.position) else 1.0
 	var hits := 0
@@ -3728,7 +3833,7 @@ func resolve_combat_hit(target: Node3D, radius: float, power: float, id: int):
 	else:
 		attack_mob(target,damage,job==3,core_mult)
 		hits = 1
-	combat_effect(center,radius,id,character_job if core_mult>1.0 else -1)
+	combat_effect(center,radius,id,character_job if core_mult>1.0 else (job if id<0 else -1))
 	combat_message("CORE "+str(roundi(core_mult*100.0))+"%" if core_mult>1.0 else tr3("พลังโจมตี ","Attack power ","攻击力 ")+str(damage)+"  × "+str(hits)+tr3(" เป้าหมาย"," targets"," 目标"))
 
 func boss_armor_break(mob: Node3D) -> float:
