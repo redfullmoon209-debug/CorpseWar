@@ -87,6 +87,58 @@ jobs:
               var scene = load("res://main.tscn").instantiate()
               root.add_child(scene)
               scene.gameplay()
+              if scene.EXP_TABLE.size()!=399 or scene.MAX_CHARACTER_LEVEL!=400 or scene.OPEN_LEVEL_CAP!=100:
+                  fail("Expected full Lv400 EXP table with launch cap Lv100")
+                  return
+              for lv in range(1,399):
+                  if scene.required_exp(lv)<=0 or scene.required_exp(lv+1)<=scene.required_exp(lv):
+                      fail("EXP curve must increase at every level")
+                      return
+              if scene.required_exp(400)!=0:
+                  fail("Lv400 must have no next level")
+                  return
+              scene.progression_debug_override = true
+              scene.character_level = 1
+              scene.character_exp = 0
+              var first_cost = scene.required_exp(1)
+              if scene.grant_exp(first_cost-1)!=0 or scene.character_level!=1 or scene.character_exp!=first_cost-1:
+                  fail("EXP accumulation incorrect")
+                  return
+              if scene.grant_exp(2)!=1 or scene.character_level!=2 or scene.character_exp!=1:
+                  fail("Level up or EXP carry incorrect")
+                  return
+              scene.character_level = 99
+              scene.character_exp = 0
+              scene.grant_exp(scene.required_exp(99)+scene.required_exp(100))
+              if scene.character_level!=100 or scene.character_exp!=0 or scene.grant_exp(999999)!=0:
+                  fail("Patch cap must stop progression at Lv100")
+                  return
+              scene.character_level = 1
+              scene.character_exp = 0
+              var practice = null
+              var ordinary = null
+              for mob in scene.combat_mobs:
+                  if bool(mob.get_meta("practice",false)):
+                      practice = mob
+                  elif ordinary==null and not bool(mob.get_meta("is_elite",false)) and not bool(mob.get_meta("is_boss",false)):
+                      ordinary = mob
+              if practice==null or ordinary==null or scene.mob_exp_reward(practice)!=0 or scene.mob_exp_reward(ordinary)<=0:
+                  fail("Training dummy must not grant EXP; normal mob must grant EXP")
+                  return
+              var reward = scene.mob_exp_reward(ordinary)
+              scene.damage_mob(ordinary,999999)
+              var earned = scene.character_exp
+              scene.damage_mob(ordinary,999999)
+              if earned!=reward or scene.character_exp!=earned:
+                  fail("A monster must grant EXP only once per defeat")
+                  return
+              ordinary.set_meta("hp",ordinary.get_meta("max_hp"))
+              ordinary.show()
+              scene.character_level = 1
+              scene.character_exp = 0
+              scene.progression_debug_override = false
+              scene.refresh_exp_ui()
+              print("PASS: EXP table Lv400, patch cap Lv100, EXP carry, one reward per defeat, no training EXP")
               scene.bag_tab = 3
               scene.skill_job = 2
               scene.skill_branch = 0
