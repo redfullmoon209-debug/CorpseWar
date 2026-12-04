@@ -84,6 +84,19 @@ var target_scroll_label: Label
 var target_shop: ConfirmationDialog
 var target_whisper: ConfirmationDialog
 var target_friend_names: Array[String] = []
+var blocked_names: Array[String] = []
+var incoming_friends: Array[String] = []
+var outgoing_friends: Array[String] = []
+var party_invites: Array[String] = []
+var social_selected := ""
+var friend_filter := 0
+var party_filter := 0
+var guild_filter := 0
+var party_leader := ""
+var party_options := {"loot":0,"exp":0,"invite":false,"requests":true,"map":true}
+var local_guild: Dictionary = {}
+var social_status := ""
+
 var target_party_names: Array[String] = []
 var target_whispers: Array[String] = []
 var target_touch_start := {}
@@ -613,6 +626,11 @@ func load_character(record: Dictionary):
 	test_weapons_claimed = bool(record.get("test_weapons_claimed",false))
 	core_combo = 0
 	core_status = ""
+	target_friend_names.assign(record.get("friends",[]))
+	blocked_names.assign(record.get("blocked",[]))
+	incoming_friends.assign(record.get("incoming_friends",[]))
+	outgoing_friends.assign(record.get("outgoing_friends",[]))
+	local_guild = record.get("guild",{}).duplicate(true)
 
 func character_selection(index: int = -1):
 	var bg := profile_screen(tr3("เลือกตัวละคร","Character Selection","选择角色"))
@@ -790,6 +808,11 @@ func save_character_progress() -> bool:
 		record["core_quest_kills"] = core_quest_kills
 		record["core_quest_claimed"] = core_quest_claimed
 		record["test_weapons_claimed"] = test_weapons_claimed
+		record["friends"] = target_friend_names.duplicate()
+		record["blocked"] = blocked_names.duplicate()
+		record["incoming_friends"] = incoming_friends.duplicate()
+		record["outgoing_friends"] = outgoing_friends.duplicate()
+		record["guild"] = local_guild.duplicate(true)
 		records[i] = record
 		var next_accounts := local_accounts.duplicate()
 		next_accounts[current_account] = records
@@ -1131,7 +1154,12 @@ func gameplay():
 	locked_player = null
 	follow_player = null
 	target_touch_start.clear()
-	target_friend_names.clear()
+	party_leader = character_name
+	party_invites.clear()
+	social_selected = ""
+	friend_filter = 0
+	party_filter = 0
+	guild_filter = 0
 	target_party_names.clear()
 	target_whispers.clear()
 	combat_energy = 100.0
@@ -1316,8 +1344,8 @@ func refresh_hud_tracker():
 	match hud_tracker_tab:
 		0: hud_tracker_text.text = quest_summary()
 		1: hud_tracker_text.text = str(target_party_names.size()+1)+"/5  ·  "+character_name+"\n"+roster_text(target_party_names,tr3("ยังไม่มีสมาชิกเพิ่ม","No other members","暂无其他队员"))
-		2: hud_tracker_text.text = tr3("ยังไม่มีกิลด์ (ระบบกิลด์ยังไม่เปิด)","No guild (not yet enabled)","暂无公会（尚未开放）")
-		3: hud_tracker_text.text = roster_text(target_friend_names,tr3("ยังไม่มีเพื่อน","No friends yet","暂无好友"))
+		2: hud_tracker_text.text = str(local_guild.get("name",tr3("ยังไม่มีกิลด์","No guild","暂无公会")))
+		3: hud_tracker_text.text = str(social_online_count())+"/"+str(target_friend_names.size())+" "+tr3("ออนไลน์","Online","在线")+"\n"+roster_text(target_friend_names,tr3("ยังไม่มีเพื่อน","No friends yet","暂无好友"))
 
 func set_hud_tracker(tab: int):
 	hud_tracker_tab = clampi(tab,0,3)
@@ -1905,27 +1933,7 @@ func draw_hud_quest():
 	label_at(p,core_status if not core_status.is_empty() else tr3("รับรางวัลในเซฟโซน","Claim rewards in safe zone","安全区领取奖励"),Vector2(16,346),Vector2(680,40))
 
 func draw_hud_social():
-	var p := hud_menu_content
-	for i in range(2):
-		var b := fixed_button(p,tr3("เพื่อน","Friends","好友") if i==0 else tr3("กิลด์","Guild","公会"),Vector2(16+i*344,57),Vector2(336,42),func(): hud_social_tab=i; draw_hud_menu())
-		if i==hud_social_tab:
-			b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
-	var scroll := ScrollContainer.new()
-	at(p,scroll,Vector2(16,112),Vector2(688,270))
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	var list := VBoxContainer.new()
-	list.custom_minimum_size.x = 660
-	scroll.add_child(list)
-	if hud_social_tab==0:
-		var l := Label.new()
-		l.text = roster_text(target_friend_names,tr3("ยังไม่มีเพื่อน · เพิ่มจากผู้เล่นเป้าหมาย","No friends yet · Add from selected player","暂无好友 · 从选中玩家添加"))
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		list.add_child(l)
-	else:
-		var l := Label.new()
-		l.text = tr3("ยังไม่มีกิลด์ · ระบบกิลด์ออนไลน์ยังไม่เปิด","No guild · Online guild system not yet enabled","暂无公会 · 在线公会系统尚未开放")
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		list.add_child(l)
+	draw_social_page()
 
 const INVENTORY_SLOT := 64.0
 
@@ -2774,6 +2782,8 @@ func update_trade_request_label():
 
 # Receiver-side entry point; network delivery will call this with the verified sender.
 func receive_trade_request(partner: Node3D) -> bool:
+	if is_instance_valid(partner) and blocked_names.has(str(partner.get_meta("title",""))):
+		return false
 	if not active or player_dead or trade_active or trade_request_seconds>0.0 or not target_is_player(partner) or float(partner.get_meta("hp",0.0))<=0.0:
 		return false
 	clear_trade_request()
@@ -2833,6 +2843,8 @@ func gm_test_incoming_trade():
 			return
 
 func request_trade(partner: Node3D) -> bool:
+	if is_instance_valid(partner) and blocked_names.has(str(partner.get_meta("title",""))):
+		return false
 	if not active or player_dead or trade_active or bag.visible or hud_menu_open() or trade_request_seconds>0.0 or not target_is_player(partner) or locked_player!=partner or float(partner.get_meta("hp",0.0))<=0.0:
 		return false
 	clear_trade_request()
@@ -4419,15 +4431,13 @@ func target_social_action(action: int):
 	if player_dead or not target_is_player(locked_player) or bag.visible or hud_menu_open():
 		return
 	var name := str(locked_player.get_meta("title"))
+	if blocked_names.has(name):
+		return
 	match action:
 		0:
-			if not target_friend_names.has(name):
-				target_friend_names.append(name)
-			combat_message(tr3("เพิ่มเพื่อน (ทดสอบ): ","Friend added (test): ","好友（测试）：")+name)
+			social_friend_request(name)
 		1:
-			if not target_party_names.has(name) and target_party_names.size()<4:
-				target_party_names.append(name)
-			combat_message(tr3("ปาร์ตี้ทดสอบ: ","Test party: ","测试队伍：")+str(target_party_names.size()+1)+"/5")
+			social_party_request(name)
 		2:
 			open_target_whisper(name)
 		3:
@@ -5560,3 +5570,340 @@ func layout_split_bag():
 		var base_y := 104.0 if top else 640.0
 		c.position=Vector2((704.0-source_width*factor)*0.5+(pos.x-source_x)*factor,base_y+(pos.y-64.0)*factor)
 		c.scale=Vector2.ONE*factor
+
+func social_unit(name: String) -> Node3D:
+	for unit in support_allies:
+		if is_instance_valid(unit) and str(unit.get_meta("title",""))==name:
+			return unit
+	return null
+
+func social_online_count() -> int:
+	var count := 0
+	for name in target_friend_names:
+		if is_instance_valid(social_unit(name)):
+			count += 1
+	return count
+
+func social_update(message := ""):
+	social_status = message
+	save_character_progress()
+	refresh_hud_tracker()
+	if hud_menu_open() and hud_menu_kind==2:
+		draw_hud_menu()
+	if not message.is_empty():
+		combat_message(message)
+
+func social_friend_request(name: String) -> bool:
+	if name.is_empty() or name==character_name or blocked_names.has(name) or target_friend_names.has(name) or outgoing_friends.has(name):
+		return false
+	if incoming_friends.has(name):
+		return social_friend_accept(name)
+	outgoing_friends.append(name)
+	social_update(tr3("ส่งคำขอแล้ว (จำลอง)","Request sent (simulated)","请求已发送（模拟）"))
+	return true
+
+func social_friend_accept(name: String) -> bool:
+	if blocked_names.has(name) or not incoming_friends.has(name):
+		return false
+	incoming_friends.erase(name)
+	outgoing_friends.erase(name)
+	if not target_friend_names.has(name):
+		target_friend_names.append(name)
+	social_update()
+	return true
+
+func social_block(name: String):
+	if name==character_name:
+		return
+	if not blocked_names.has(name):
+		blocked_names.append(name)
+	target_friend_names.erase(name)
+	incoming_friends.erase(name)
+	outgoing_friends.erase(name)
+	party_invites.erase(name)
+	if follow_player==social_unit(name):
+		follow_player=null
+	social_selected=""
+	social_update()
+
+func social_party_request(name: String) -> bool:
+	if name.is_empty() or name==character_name or blocked_names.has(name) or target_party_names.has(name) or party_invites.has(name) or target_party_names.size()>=4:
+		return false
+	if party_leader!=character_name and not bool(party_options["invite"]):
+		return false
+	party_invites.append(name)
+	social_update(tr3("ส่งคำเชิญ (จำลอง)","Invite sent (simulated)","邀请已发送（模拟）"))
+	return true
+
+func social_party_accept(name: String):
+	if party_invites.has(name) and target_party_names.size()<4 and not blocked_names.has(name):
+		party_invites.erase(name)
+		target_party_names.append(name)
+		social_update()
+
+func social_button(parent: Node, caption: String, action: Callable, disabled := false) -> Button:
+	var b := Button.new()
+	b.text=caption
+	b.custom_minimum_size.y=42
+	b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	b.clip_text=true
+	b.disabled=disabled
+	b.pressed.connect(action)
+	parent.add_child(b)
+	return b
+
+func social_label(parent: Node, caption: String) -> Label:
+	var l := Label.new()
+	l.text=caption
+	l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	parent.add_child(l)
+	return l
+
+func social_tabs(parent: Node, captions: Array, current: int, change: Callable):
+	var row := HBoxContainer.new()
+	parent.add_child(row)
+	for i in range(captions.size()):
+		var b := social_button(row,str(captions[i]),func(): change.call(i))
+		if current==i:
+			b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
+
+func social_confirm(title: String, action: Callable):
+	var d := ConfirmationDialog.new()
+	d.title=title
+	d.dialog_text=title
+	d.confirmed.connect(func(): action.call(); d.queue_free())
+	d.canceled.connect(d.queue_free)
+	ui.add_child(d)
+	d.popup_centered(Vector2i(400,145))
+
+func consume_named_item(name: String) -> bool:
+	for index in bag_items.keys():
+		if item_name(bag_items[index])==name and take_item_count(bag_items,int(index),1):
+			return true
+	return false
+
+func social_travel(name: String, mode: int):
+	var unit := social_unit(name)
+	if not is_instance_valid(unit) or blocked_names.has(name) or player_dead:
+		return
+	if mode==2:
+		if not consume_named_item("Friend warp scroll"):
+			return
+		player.position=unit.position+Vector3(1,0,0)
+		save_character_progress()
+	close_hud_menu()
+	select_world_target(unit)
+	if mode==0:
+		follow_player=unit
+	elif mode==1:
+		pointer_destination=unit.position+Vector3(1,0,0)
+		pointer_move_active=true
+
+func social_actions(parent: Node, name: String):
+	var unit := social_unit(name)
+	var online := is_instance_valid(unit)
+	var grid := GridContainer.new()
+	grid.columns=3
+	parent.add_child(grid)
+	social_button(grid,tr3("เพิ่มเพื่อน","Add friend","加好友"),func(): social_friend_request(name),target_friend_names.has(name) or outgoing_friends.has(name))
+	social_button(grid,tr3("กระซิบ","Whisper","私聊"),func(): open_target_whisper(name),not online or blocked_names.has(name))
+	social_button(grid,tr3("ชวนตี้","Party","组队"),func(): social_party_request(name),not online)
+	social_button(grid,tr3("ชวนกิลด์","Guild invite","公会邀请"),func(): social_guild_invite(name),not online or not social_guild_leader())
+	social_button(grid,tr3("แลกเปลี่ยน","Trade","交易"),func(): close_hud_menu(); request_trade(unit),not online)
+	social_button(grid,tr3("เดินตาม","Follow","跟随"),func(): social_travel(name,0),not online)
+	social_button(grid,tr3("วิ่งไปหา","Run to","前往"),func(): social_travel(name,1),not online)
+	social_button(grid,tr3("วาร์ป","Warp","传送")+" ("+str(item_total(bag_items,"Friend warp scroll"))+")",func(): social_confirm(tr3("ใช้ใบวาร์ป 1 ชิ้น","Use one warp scroll","使用1张传送券"),func(): social_travel(name,2)),not online or item_total(bag_items,"Friend warp scroll")==0)
+	social_button(grid,tr3("ลบเพื่อน","Remove","删除好友"),func(): social_confirm(tr3("ลบเพื่อน ","Remove friend ","删除好友 ")+name,func(): target_friend_names.erase(name); social_update()),not target_friend_names.has(name))
+	social_button(grid,tr3("บล็อก","Block","屏蔽"),func(): social_confirm(tr3("บล็อก ","Block ","屏蔽 ")+name,func(): social_block(name)))
+	if hud_social_tab==1 and party_leader==character_name and target_party_names.has(name):
+		social_button(grid,tr3("เตะออก","Kick","踢出"),func(): social_confirm(tr3("เตะออก ","Kick ","踢出 ")+name,func(): target_party_names.erase(name); social_update()))
+		social_button(grid,tr3("โอนหัวหน้า","Transfer leader","转让队长"),func(): social_confirm(tr3("โอนหัวหน้า ","Transfer leader ","转让队长 ")+name,func(): party_leader=name; social_update()))
+	if hud_social_tab==2 and social_guild_leader() and local_guild.get("members",{}).has(name):
+		social_button(grid,tr3("เตะออก","Kick","踢出"),func(): social_confirm(tr3("เตะออก ","Kick ","踢出 ")+name,func(): local_guild["members"].erase(name); social_update()))
+		social_button(grid,tr3("ตำแหน่ง","Role","职位"),func(): local_guild["members"][name]=1+int(local_guild["members"][name])%3; social_update())
+		social_button(grid,tr3("โอนหัวหน้า","Transfer leader","转让会长"),func(): social_confirm(tr3("โอนหัวหน้า ","Transfer leader ","转让会长 ")+name,func(): local_guild["members"][character_name]=1; local_guild["members"][name]=0; local_guild["leader"]=name; social_update()))
+
+func social_row(parent: Node, name: String, suffix := ""):
+	var online := is_instance_valid(social_unit(name)) or name==character_name
+	var b := social_button(parent,name+" · "+(tr3("ออนไลน์ (จำลอง)","Online (simulated)","在线（模拟）") if online else tr3("ออฟไลน์","Offline","离线"))+" "+suffix,func(): social_selected="" if social_selected==name else name; draw_hud_menu(),name==character_name)
+	b.add_theme_color_override("font_color",Color("#316a40") if online else Color("#555555"))
+	if social_selected==name and name!=character_name:
+		social_actions(parent,name)
+
+func draw_social_page():
+	var p := hud_menu_content
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	at(p,scroll,Vector2(12,57),Vector2(p.size.x-24,p.size.y-69))
+	var list := VBoxContainer.new()
+	list.custom_minimum_size.x=p.size.x-48
+	list.add_theme_constant_override("separation",6)
+	scroll.add_child(list)
+	social_tabs(list,[tr3("เพื่อน","Friends","好友"),tr3("ปาร์ตี้","Party","队伍"),tr3("กิลด์","Guild","公会")],hud_social_tab,func(i): hud_social_tab=i; social_selected=""; draw_hud_menu())
+	social_label(list,tr3("ทดสอบในเครื่อง · ยังไม่มีเซิร์ฟเวอร์ออนไลน์","Local test · no online server","本地测试 · 暂无在线服务器"))
+	if not social_status.is_empty():
+		social_label(list,social_status)
+	if hud_social_tab==0:
+		draw_friend_list(list)
+	elif hud_social_tab==1:
+		draw_party_list(list)
+	else:
+		draw_guild_list(list)
+
+func draw_friend_list(list: VBoxContainer):
+	social_tabs(list,[tr3("ทั้งหมด","All","全部")+" "+str(target_friend_names.size()),tr3("ออนไลน์","Online","在线")+" "+str(social_online_count()),tr3("ออฟไลน์","Offline","离线"),tr3("คำขอ","Requests","请求")+" "+str(incoming_friends.size()),tr3("บล็อก","Blocked","屏蔽")],friend_filter,func(i): friend_filter=i; social_selected=""; draw_hud_menu())
+	if friend_filter==4:
+		for name in blocked_names.duplicate():
+			var n := str(name)
+			social_button(list,n+" · "+tr3("ปลดบล็อก","Unblock","解除屏蔽"),func(): blocked_names.erase(n); social_update())
+		return
+	if friend_filter==3:
+		for name in incoming_friends.duplicate():
+			var n := str(name)
+			var row := HBoxContainer.new()
+			list.add_child(row)
+			social_label(row,n)
+			social_button(row,tr3("รับ","Accept","接受"),func(): social_friend_accept(n))
+			social_button(row,tr3("ปฏิเสธ","Reject","拒绝"),func(): incoming_friends.erase(n); social_update())
+		for name in outgoing_friends.duplicate():
+			var n := str(name)
+			social_label(list,n+" · "+tr3("รอตอบรับ","Pending","待确认"))
+			social_button(list,tr3("ยกเลิก","Cancel","取消"),func(): outgoing_friends.erase(n); social_update())
+			if gm_test_enabled():
+				social_button(list,tr3("จำลองตอบรับ","Simulate accept","模拟接受"),func(): incoming_friends.append(n); social_friend_accept(n))
+		if gm_test_enabled():
+			social_button(list,tr3("จำลองคำขอเข้า","Simulate incoming","模拟收到请求"),func():
+				for unit in support_allies:
+					var n := str(unit.get_meta("title"))
+					if not target_friend_names.has(n) and not blocked_names.has(n) and not incoming_friends.has(n):
+						incoming_friends.append(n)
+						break
+				social_update())
+		return
+	var field := LineEdit.new()
+	field.placeholder_text=tr3("ชื่อตัวละคร","Character name","角色名")
+	field.custom_minimum_size.y=42
+	list.add_child(field)
+	social_button(list,tr3("ส่งคำขอเป็นเพื่อน","Send friend request","发送好友请求"),func(): social_friend_request(field.text.strip_edges()))
+	for name in target_friend_names:
+		var online := is_instance_valid(social_unit(name))
+		if friend_filter==1 and not online or friend_filter==2 and online:
+			continue
+		social_row(list,name)
+	if target_friend_names.is_empty():
+		social_label(list,tr3("ยังไม่มีเพื่อน","No friends yet","暂无好友"))
+
+func draw_party_list(list: VBoxContainer):
+	social_tabs(list,[tr3("สมาชิก","Members","成员")+" "+str(target_party_names.size()+1)+"/5",tr3("คำเชิญ","Invites","邀请"),tr3("ตั้งค่า","Settings","设置")],party_filter,func(i): party_filter=i; social_selected=""; draw_hud_menu())
+	if party_filter==0:
+		social_row(list,character_name,tr3("หัวหน้า","Leader","队长") if party_leader==character_name else "")
+		for name in target_party_names:
+			var unit := social_unit(name)
+			var suffix := tr3("หัวหน้า","Leader","队长") if party_leader==name else ""
+			if is_instance_valid(unit):
+				suffix+=" HP "+str(roundi(float(unit.get_meta("hp",0))))+" MP "+str(roundi(float(unit.get_meta("mp",0))))
+			social_row(list,name,suffix)
+		social_label(list,tr3("ครบ 5 คน: EXP +10% / Drop +5% (ยังไม่ใช้จริง)","Full party: EXP +10% / Drop +5% (not yet active)","满5人：经验+10% / 掉落+5%（未启用）"))
+		social_button(list,tr3("ออกจากปาร์ตี้","Leave","离队"),func(): social_confirm(tr3("ออกจากปาร์ตี้","Leave party","离队"),func(): target_party_names.clear(); party_invites.clear(); party_leader=character_name; social_update()))
+	elif party_filter==1:
+		var field := LineEdit.new()
+		field.placeholder_text=tr3("ชื่อตัวละคร","Character name","角色名")
+		list.add_child(field)
+		social_button(list,tr3("ส่งคำเชิญ","Invite","邀请"),func(): social_party_request(field.text.strip_edges()))
+		for name in party_invites.duplicate():
+			var n := str(name)
+			social_label(list,n+" · "+tr3("รอตอบรับ","Pending","待确认"))
+			social_button(list,tr3("ยกเลิก","Cancel","取消"),func(): party_invites.erase(n); social_update())
+			if gm_test_enabled():
+				social_button(list,tr3("จำลองตอบรับ","Simulate accept","模拟接受"),func(): social_party_accept(n))
+	else:
+		var leader := party_leader==character_name
+		for key in ["loot","exp"]:
+			social_label(list,tr3("แบ่งไอเทม","Loot","物品分配") if key=="loot" else "EXP")
+			var option := OptionButton.new()
+			var captions := [tr3("เจ้าของดรอป","Drop owner","掉落归属"),tr3("สุ่ม","Random","随机"),tr3("ผลัดกัน","Round robin","轮流"),tr3("หัวหน้าจัดสรร","Leader assigns","队长分配")] if key=="loot" else [tr3("แบ่ง EXP","Shared EXP","共享经验"),tr3("ส่วนบุคคล","Individual","个人")]
+			for n in captions:
+				option.add_item(n)
+			option.select(int(party_options[key]))
+			option.disabled=not leader
+			option.item_selected.connect(func(i): party_options[key]=i)
+			list.add_child(option)
+		for key in ["invite","requests","map"]:
+			var check := CheckBox.new()
+			check.text={"invite":tr3("สมาชิกเชิญได้","Members can invite","成员可邀请"),"requests":tr3("เปิดรับคำขอ","Allow requests","允许申请"),"map":tr3("แสดงตำแหน่งสมาชิก","Show member positions","显示队友位置")}[key]
+			check.button_pressed=bool(party_options[key])
+			check.disabled=not leader
+			check.toggled.connect(func(on): party_options[key]=on)
+			list.add_child(check)
+		social_label(list,tr3("กฎแบ่งของ / EXP เป็นตัวเลือกทดสอบ ยังไม่เปลี่ยนกฎดรอป","Loot / EXP settings are prototype only","分配设置仅测试"))
+		social_button(list,tr3("ยุบปาร์ตี้","Disband","解散"),func(): social_confirm(tr3("ยุบปาร์ตี้","Disband","解散"),func(): target_party_names.clear(); party_invites.clear(); social_update()),not leader)
+
+func social_guild_leader() -> bool:
+	return not local_guild.is_empty() and str(local_guild.get("leader",""))==character_name
+
+func social_guild_invite(name: String):
+	if not social_guild_leader() or name.is_empty() or blocked_names.has(name) or local_guild.get("members",{}).has(name):
+		return
+	var invites: Array = local_guild.get("invites",[])
+	if not invites.has(name):
+		invites.append(name)
+	local_guild["invites"]=invites
+	social_update()
+
+func social_create_guild(name: String) -> bool:
+	var clean := name.strip_edges()
+	if not local_guild.is_empty() or character_level<30 or gold<100000 or clean.length()<2 or clean.length()>20:
+		return false
+	gold-=100000
+	local_guild={"name":clean,"leader":character_name,"members":{character_name:0},"notice":"","invites":[],"open":true}
+	social_update()
+	return true
+
+func draw_guild_list(list: VBoxContainer):
+	if local_guild.is_empty():
+		social_label(list,tr3("สร้างกิลด์ Lv.30 / 100,000 Gold (ค่าทดสอบ)","Create guild Lv.30 / 100,000 Gold (test)","创建公会 30级/100000金币（测试）"))
+		var field := LineEdit.new()
+		field.placeholder_text=tr3("ชื่อกิลด์","Guild name","公会名称")
+		field.max_length=20
+		list.add_child(field)
+		social_button(list,tr3("สร้างกิลด์","Create guild","创建公会"),func(): social_create_guild(field.text),character_level<30 or gold<100000)
+		social_label(list,tr3("ค้นหากิลด์จริงต้องใช้เซิร์ฟเวอร์","Guild search requires server","公会搜索需要服务器"))
+		return
+	var members: Dictionary=local_guild["members"]
+	social_label(list,str(local_guild["name"])+" · Lv.1 · "+str(members.size())+"/30")
+	social_tabs(list,[tr3("สมาชิก","Members","成员"),tr3("คำขอ","Requests","申请"),tr3("ประกาศ","Notice","公告"),tr3("จัดการ","Manage","管理")],guild_filter,func(i): guild_filter=i; social_selected=""; draw_hud_menu())
+	if guild_filter==0:
+		for name in members:
+			var roles := [tr3("หัวหน้า","Leader","会长"),tr3("รอง","Deputy","副会长"),tr3("เจ้าหน้าที่","Officer","官员"),tr3("สมาชิก","Member","成员")]
+			social_row(list,str(name),roles[clampi(int(members[name]),0,3)])
+	elif guild_filter==1:
+		var field := LineEdit.new()
+		field.placeholder_text=tr3("ชื่อผู้เล่น","Player name","玩家名")
+		list.add_child(field)
+		social_button(list,tr3("เชิญกิลด์","Invite","邀请"),func(): social_guild_invite(field.text.strip_edges()),not social_guild_leader())
+		for name in local_guild.get("invites",[]).duplicate():
+			var n := str(name)
+			social_label(list,n+" · "+tr3("รอตอบรับ","Pending","待确认"))
+			social_button(list,tr3("ยกเลิก","Cancel","取消"),func(): local_guild["invites"].erase(n); social_update(),not social_guild_leader())
+			if gm_test_enabled():
+				social_button(list,tr3("จำลองตอบรับ","Simulate accept","模拟接受"),func():
+					if social_guild_leader() and members.size()<30 and not blocked_names.has(n):
+						members[n]=3
+						local_guild["invites"].erase(n)
+						social_update())
+	elif guild_filter==2:
+		var field := TextEdit.new()
+		field.text=str(local_guild.get("notice",""))
+		field.custom_minimum_size.y=120
+		field.editable=social_guild_leader()
+		list.add_child(field)
+		social_button(list,tr3("บันทึกประกาศ","Save notice","保存公告"),func(): local_guild["notice"]=field.text.left(500); social_update(),not social_guild_leader())
+	else:
+		var check := CheckBox.new()
+		check.text=tr3("เปิดรับสมาชิก","Recruiting","开放招募")
+		check.button_pressed=bool(local_guild.get("open",true))
+		check.disabled=not social_guild_leader()
+		check.toggled.connect(func(on): local_guild["open"]=on; save_character_progress())
+		list.add_child(check)
+		social_button(list,tr3("ยุบกิลด์","Disband","解散公会"),func(): social_confirm(tr3("ยุบกิลด์","Disband guild","解散公会"),func(): local_guild.clear(); social_update()),not social_guild_leader())
+		social_button(list,tr3("ออกจากกิลด์","Leave","退出公会"),func(): social_confirm(tr3("ออกจากกิลด์","Leave guild","退出公会"),func(): local_guild.clear(); social_update()),social_guild_leader())
