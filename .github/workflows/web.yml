@@ -1153,6 +1153,107 @@ jobs:
               if scene.pick_world_target(screen_pos)!=target_living:
                   fail("Direct projected player selection failed")
                   return
+              var saved_living_pos = target_living.position
+              var saved_mob_pos = first_mob.position
+              var saved_player_pos = scene.player.position
+              var saved_yaw = scene.yaw
+              var saved_pitch = scene.pitch
+              var saved_distance = scene.distance
+              scene.player.position = Vector3.ZERO
+              scene.yaw = 0.0
+              scene.pitch = 0.45
+              scene.distance = 12.0
+              target_living.position = Vector3(2,0,-3)
+              first_mob.position = Vector3(-2,0,-3)
+              scene.locked_player = null
+              scene.combat_target = null
+              scene.refresh_target_panel()
+              scene.update_camera()
+              var mob_screen = scene.camera.unproject_position(first_mob.global_position+Vector3(0,1.0,0))
+              var ally_screen = scene.camera.unproject_position(target_living.global_position+Vector3(0,1.0,0))
+              if scene.target_ui_at(mob_screen) or scene.pick_world_target(mob_screen)!=first_mob or scene.pick_world_target(ally_screen)!=target_living:
+                  fail("Direct projected mob/player screen positions invalid")
+                  return
+              var mouse_click = InputEventMouseButton.new()
+              mouse_click.button_index = MOUSE_BUTTON_LEFT
+              mouse_click.position = mob_screen
+              mouse_click.pressed = true
+              scene._input(mouse_click)
+              mouse_click.pressed = false
+              scene._input(mouse_click)
+              if scene.combat_target!=first_mob or not scene.target_marker.visible:
+                  fail("Mouse click must select a monster and show target ring")
+                  return
+              mouse_click.pressed = true
+              scene._input(mouse_click)
+              mouse_click.pressed = false
+              scene._input(mouse_click)
+              if scene.pointer_attack_target!=first_mob:
+                  fail("Repeated PC click must request attack approach")
+                  return
+              scene.cancel_pointer_move()
+              var tap = InputEventScreenTouch.new()
+              tap.index = 6
+              tap.position = ally_screen
+              tap.pressed = true
+              scene._input(tap)
+              tap.pressed = false
+              scene._input(tap)
+              if scene.locked_player!=target_living or scene.combat_target!=null:
+                  fail("Mobile direct tap did not select player")
+                  return
+              tap.position = mob_screen
+              tap.pressed = true
+              scene._input(tap)
+              var drag_target = InputEventScreenDrag.new()
+              drag_target.index = 6
+              drag_target.position = mob_screen+Vector2(40,0)
+              drag_target.relative = Vector2(40,0)
+              var yaw_before_pointer_drag = scene.yaw
+              scene._input(drag_target)
+              tap.position = drag_target.position
+              tap.pressed = false
+              scene._input(tap)
+              if scene.yaw==yaw_before_pointer_drag or scene.locked_player!=target_living:
+                  fail("Camera drag must not select a monster")
+                  return
+              scene.yaw = 0.0
+              scene.update_camera()
+              tap.position = Vector2(450,360)
+              tap.pressed = true
+              scene._input(tap)
+              var second_tap = InputEventScreenTouch.new()
+              second_tap.index = 7
+              second_tap.position = Vector2(780,360)
+              second_tap.pressed = true
+              scene._input(second_tap)
+              var before_pinch_distance = scene.distance
+              drag_target.index = 7
+              drag_target.position = Vector2(830,360)
+              drag_target.relative = Vector2(50,0)
+              scene._input(drag_target)
+              second_tap.position = drag_target.position
+              second_tap.pressed = false
+              scene._input(second_tap)
+              tap.pressed = false
+              scene._input(tap)
+              if scene.distance>=before_pinch_distance or scene.locked_player!=target_living:
+                  fail("Two-finger zoom must not change selected target")
+                  return
+              scene.update_camera()
+              scene.click_world(scene.camera.unproject_position(Vector3(0,0,-8)),true)
+              if not scene.pointer_move_active or scene.pointer_destination.distance_to(Vector3(0,0,-8))>0.1:
+                  fail("PC ground click did not set movement destination")
+                  return
+              scene.cancel_pointer_move()
+              target_living.position = saved_living_pos
+              first_mob.position = saved_mob_pos
+              scene.player.position = saved_player_pos
+              scene.yaw = saved_yaw
+              scene.pitch = saved_pitch
+              scene.distance = saved_distance
+              scene.update_camera()
+              print("PASS: Direct PC mouse and mobile tap targeting, selected ring, repeated click attack, ground movement, orbit and pinch isolation")
               print("PASS: Separate nearest/random target locks, target HP and type, social actions, named trade, follow, direct picking, revive scroll purchase and consumption")
               var map_rect = scene.target_minimap.get_global_rect()
               var bag_rect = scene.hud_bag_button.get_global_rect()
