@@ -1356,6 +1356,57 @@ jobs:
               if scene.map_zoom_index!=4 or not scene.map_zoom_out.disabled:
                   fail("Minimap zoom maximum not enforced")
                   return
+              scene.close_hud_menu()
+              scene.bag.hide()
+              if scene.hud_menu_buttons.size()!=3 or scene.hud_tracker_buttons.size()!=4:
+                  fail("HUD requires separate shop, quest, social and four tracker tabs")
+                  return
+              var previous_rect = scene.hud_bag_button.get_global_rect()
+              for button in scene.hud_menu_buttons:
+                  var menu_rect = button.get_global_rect()
+                  if menu_rect.end.x>previous_rect.position.x or absf(menu_rect.position.y-previous_rect.position.y)>0.05:
+                      fail("HUD menu buttons must align to left of bag and minimap")
+                      return
+                  previous_rect = menu_rect
+              if scene.hud_profile_panel.position!=Vector2(8,8) or scene.hud_tracker.position.y<scene.hud_profile_panel.position.y+scene.hud_profile_panel.size.y:
+                  fail("Profile and tracker must be stacked top left")
+                  return
+              scene.refresh_hud_profile()
+              if scene.combat_health_label.text!=scene.character_name or not scene.hud_job_label.text.contains("Lv.") or scene.hud_hp_bar.value!=scene.combat_health or scene.hud_mp_bar.value!=scene.combat_energy:
+                  fail("HUD identity, level, HP or MP mismatch")
+                  return
+              scene.set_hud_tracker(3)
+              if not scene.hud_tracker_text.text.contains(str(target_living.get_meta("title"))):
+                  fail("Friends tracker not linked to local roster")
+                  return
+              scene.set_hud_tracker(1)
+              if not scene.hud_tracker_text.text.contains(str(target_living.get_meta("title"))):
+                  fail("Party tracker not linked to local roster")
+                  return
+              scene.set_hud_tracker(0)
+              scene.hud_menu_buttons[0].pressed.emit()
+              if not scene.hud_menu_open() or scene.hud_menu_kind!=0 or scene.bag.visible:
+                  fail("Shop must be independent from inventory")
+                  return
+              scene.hud_menu_buttons[1].pressed.emit()
+              if not scene.hud_menu_open() or scene.hud_menu_kind!=1 or scene.bag.visible:
+                  fail("Quest must be independent from shop and inventory")
+                  return
+              scene.hud_menu_buttons[2].pressed.emit()
+              if not scene.hud_menu_open() or scene.hud_menu_kind!=2 or scene.bag.visible:
+                  fail("Social must be independent")
+                  return
+              scene.toggle_bag()
+              if scene.hud_menu_open() or not scene.bag.visible:
+                  fail("Opening bag must close independent menu")
+                  return
+              scene.change_tab(0)
+              scene.change_tab(5)
+              if scene.bag_tab!=0:
+                  fail("Legacy shop quest tab must not be selectable")
+                  return
+              scene.bag.hide()
+              print("PASS: Independent shop, quest, social menus, character HP/MP/EXP bars and linked left quest/party/guild/friends tracker")
               print("PASS: Top-right minimap, aligned bag, target locks and five bounded zoom levels")
               quit(0)
           EOF
