@@ -1111,7 +1111,14 @@ jobs:
               scene.select_world_target(target_living)
               scene.target_social_action(0)
               scene.target_social_action(1)
-              if not scene.target_friend_names.has(str(target_living.get_meta("title"))) or scene.target_party_names.size()!=1:
+              var friend_name = str(target_living.get_meta("title"))
+              if not scene.outgoing_friends.has(friend_name) or scene.target_friend_names.has(friend_name) or not scene.party_invites.has(friend_name):
+                  fail("Friend and party requests must remain pending")
+                  return
+              scene.incoming_friends.append(friend_name)
+              scene.social_friend_accept(friend_name)
+              scene.social_party_accept(friend_name)
+              if not scene.target_friend_names.has(friend_name) or scene.target_party_names.size()!=1:
                   fail("Friend/party local actions did not work")
                   return
               scene.target_social_action(4)
