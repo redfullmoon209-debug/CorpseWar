@@ -164,13 +164,30 @@ jobs:
               if not scene.choose_character_job(1) or scene.choose_character_job(2):
                   fail("Class selection must be one-time and start at Lv10")
                   return
-              scene.character_level = 43
+              scene.character_level = 34
               scene.gold = 20000
+              scene.support_sp = 20
+              scene.core_skill_rank = 0
               scene.core_quest_kills = scene.CORE_QUEST_KILLS
-              if scene.CORE_REQUIRED_LEVEL!=44 or scene.can_equip_core("Striker Core 1") or scene.buy_core(1) or scene.claim_core_quest():
-                  fail("Combat Core must remain locked until Lv44")
+              if scene.CORE_REQUIRED_LEVEL!=35 or scene.can_equip_core("Striker Core 1") or scene.buy_core(1) or scene.claim_core_quest() or scene.upgrade_core_skill():
+                  fail("Combat Core must remain locked until Lv35")
                   return
-              scene.character_level = 44
+              scene.character_level = 35
+              if not scene.upgrade_core_skill() or scene.upgrade_core_skill() or scene.support_sp!=19 or scene.core_skill_effective_rank()!=1 or absf(scene.core_effective_multiplier(1)-1.6)>0.001:
+                  fail("Core rank 1 must unlock at Lv35 for one SP")
+                  return
+              for rank in range(2,6):
+                  scene.character_level = int(scene.CORE_SKILL_LEVELS[rank-1])-1
+                  if scene.upgrade_core_skill():
+                      fail("Core rank upgraded before level requirement")
+                      return
+                  scene.character_level += 1
+                  if not scene.upgrade_core_skill() or scene.core_skill_effective_rank()!=rank:
+                      fail("Core skill rank unlock failed")
+                      return
+              if scene.character_level!=55 or scene.support_sp!=15 or scene.upgrade_core_skill() or absf(scene.core_effective_multiplier(9)-2.4)>0.001:
+                  fail("Core mastery must cap at rank 5 at Lv55")
+                  return
               if not scene.claim_core_quest() or scene.claim_core_quest():
                   fail("Core 1 quest must reward once")
                   return
@@ -217,6 +234,8 @@ jobs:
               scene.character_level = 1
               scene.character_exp = 0
               scene.core_combo = 0
+              scene.core_skill_rank = 0
+              scene.support_sp = 20
               scene.core_quest_kills = 0
               scene.core_quest_claimed = false
               scene.gold = 0
@@ -228,7 +247,7 @@ jobs:
               scene.progression_debug_override = false
               scene.refresh_core_hud()
               scene.refresh_exp_ui()
-              print("PASS: Combat Core shop and one-time quest, class and patch locks, fourth-hit damage, Elite/Boss drop rules")
+              print("PASS: Combat Core SP rank gates Lv35–55, shop and quest, class and patch locks, fourth-hit damage, Elite/Boss drops")
               print("PASS: Starter attributes, class progression, defense, crit, penetration, damage variance, block limits")
               print("PASS: EXP table Lv400, patch cap Lv100, EXP carry, one reward per defeat, no training EXP")
               scene.bag_tab = 3
