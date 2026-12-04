@@ -96,6 +96,22 @@ var party_leader := ""
 var party_options := {"loot":0,"exp":0,"invite":false,"requests":true,"map":true}
 var local_guild: Dictionary = {}
 var social_status := ""
+var shop_mode := -1
+var city_choice := -1
+var city_destination := -1
+var vip_test := false
+var storage_remote := false
+var recent_combat := 0.0
+var market_tab := 0
+var market_price := 100
+var market_qty := 1
+var market_hours := 24
+var market_listings: Array = []
+var market_receipts: Array = []
+var market_history: Array = []
+const CITY_WARP := "City warp scroll"
+const STORAGE_PASS := "Storage access scroll"
+const CITY_POS := [Vector3(-10,0,-10),Vector3(-5,0,-10),Vector3(0,0,-10),Vector3(5,0,-10),Vector3(10,0,-10),Vector3(10,0,-4)]
 
 var target_party_names: Array[String] = []
 var target_whispers: Array[String] = []
@@ -631,6 +647,11 @@ func load_character(record: Dictionary):
 	incoming_friends.assign(record.get("incoming_friends",[]))
 	outgoing_friends.assign(record.get("outgoing_friends",[]))
 	local_guild = record.get("guild",{}).duplicate(true)
+	market_listings = record.get("market_listings",[]).duplicate(true)
+	market_receipts = record.get("market_receipts",[]).duplicate(true)
+	market_history = record.get("market_history",[]).duplicate(true)
+	vip_test=false
+	storage_remote=false
 
 func character_selection(index: int = -1):
 	var bg := profile_screen(tr3("เลือกตัวละคร","Character Selection","选择角色"))
@@ -813,6 +834,9 @@ func save_character_progress() -> bool:
 		record["incoming_friends"] = incoming_friends.duplicate()
 		record["outgoing_friends"] = outgoing_friends.duplicate()
 		record["guild"] = local_guild.duplicate(true)
+		record["market_listings"] = market_listings.duplicate(true)
+		record["market_receipts"] = market_receipts.duplicate(true)
+		record["market_history"] = market_history.duplicate(true)
 		records[i] = record
 		var next_accounts := local_accounts.duplicate()
 		next_accounts[current_account] = records
@@ -1154,6 +1178,11 @@ func gameplay():
 	locked_player = null
 	follow_player = null
 	target_touch_start.clear()
+	shop_mode=-1
+	city_destination=-1
+	city_choice=-1
+	storage_remote=false
+	recent_combat=0.0
 	party_leader = character_name
 	party_invites.clear()
 	social_selected = ""
@@ -1229,6 +1258,7 @@ func gameplay():
 	refresh_weapon_model()
 	spawn_support_ally("Test ally",Vector3(4,0,3),45.0)
 	spawn_support_ally("Fallen test ally",Vector3(-4,0,3),0.0)
+	spawn_city_shops()
 	rig = Node3D.new()
 	world.add_child(rig)
 	camera = Camera3D.new()
@@ -1613,6 +1643,10 @@ func label_at(parent: Control, text: String, pos: Vector2, extent: Vector2) -> L
 func change_tab(tab: int):
 	if tab<0 or tab>3:
 		return
+	if tab==1 and not can_open_storage():
+		open_city_picker(4)
+		return
+	shop_mode=-1
 	bag_tab = tab
 	selected = -1
 	selected_equip = ""
@@ -1653,6 +1687,10 @@ func draw_bag():
 	at(bag,bag_content,Vector2.ZERO,bag.size)
 	if trade_active:
 		draw_trade()
+		layout_split_bag()
+		return
+	if shop_mode>=0:
+		draw_city_service()
 		layout_split_bag()
 		return
 	var tabs := [tr3("กระเป๋า","Bag","背包"),tr3("คลังเก็บของ","Storage","仓库"),tr3("ข้อมูลตัวละคร","Character","角色"),tr3("สกิล","Skills","技能")]
@@ -1856,7 +1894,7 @@ func draw_hud_menu():
 	close.add_theme_stylebox_override("normal",flat(Color("#b94141")))
 	close.add_theme_color_override("font_color",Color.WHITE)
 	match hud_menu_kind:
-		0: draw_hud_shop()
+		0: draw_city_picker(hud_menu_content)
 		1: draw_hud_quest()
 		2: draw_hud_social()
 		3: draw_hud_world_map()
@@ -2179,7 +2217,7 @@ func draw_inventory():
 	fixed_button(bag_content,tr3("สวมใส่","Equip","穿戴"),Vector2(490,512),Vector2(162,52),equip_selected)
 	fixed_button(bag_content,tr3("ถอดชุดที่เลือก","Unequip","卸下"),Vector2(660,512),Vector2(162,52),func(): unequip(selected_equip))
 	fixed_button(bag_content,tr3("จัดเรียง","Sort","整理"),Vector2(830,512),Vector2(162,52),sort_bag)
-	fixed_button(bag_content,tr3("ปิด","Close","关闭"),Vector2(1000,512),Vector2(162,52),toggle_bag)
+	fixed_button(bag_content,tr3("ร้านค้า","Shop","商店"),Vector2(1000,512),Vector2(162,52),func(): open_city_picker())
 
 func equipment_stat(key: String) -> float:
 	var total := 0.0
@@ -2905,6 +2943,7 @@ func tick_trade_request(delta: float):
 		update_trade_request_label()
 
 func _open_trade_session(partner_name: String = "Test ally", partner: Node3D = null):
+	shop_mode=-1
 	set_hud_menu_expanded(false)
 	close_hud_menu()
 	cancel_pointer_move()
@@ -3385,6 +3424,8 @@ func storage_turn(side: int, step: int):
 	draw_bag()
 
 func transfer_item(withdraw: bool):
+	if not can_open_storage():
+		return
 	var source := storage_items if withdraw else bag_items
 	var target := bag_items if withdraw else storage_items
 	var index := storage_selected if withdraw else selected
@@ -3415,6 +3456,8 @@ func money_dialog():
 	dialog.popup_centered(Vector2i(360,160))
 
 func transfer_gold(amount: int, withdraw: bool):
+	if amount<=0 or not can_open_storage():
+		return
 	if withdraw and stored_gold >= amount:
 		stored_gold -= amount
 		gold += amount
@@ -3439,6 +3482,14 @@ func toggle_bag():
 	if player_dead:
 		return
 	bag.visible = not bag.visible
+	shop_mode=-1
+	if bag.visible:
+		if bag_tab==1 and not can_open_storage():
+			bag_tab=0
+		page=clampi(page,0,9)
+		draw_bag()
+	else:
+		storage_remote=false
 	if bag.visible:
 		cancel_revive()
 		if is_instance_valid(gm_panel):
@@ -4200,6 +4251,7 @@ func joystick_at(pos: Vector2) -> bool:
 	return is_instance_valid(stick) and stick.get_global_rect().grow(20.0*stick.scale.x).has_point(pos)
 
 func cancel_pointer_move():
+	city_destination=-1
 	pointer_move_active = false
 	pointer_attack_target = null
 
@@ -4592,6 +4644,8 @@ func start_dash(direction: Vector2):
 	combat_message(tr3("หลบหลีก","Dodge","闪避"))
 
 func basic_attack():
+	if active and not player_dead and not in_safe_zone(player.position):
+		recent_combat=10.0
 	if player_dead or not active or bag.visible or hud_menu_open() or basic_cooldown>0.0 or motion_duration>0.0 or revive_remaining>0.0:
 		return
 	var attack_range := normal_attack_range()
@@ -4599,6 +4653,8 @@ func basic_attack():
 		basic_cooldown = normal_attack_cooldown()
 
 func cast_skill_slot(index: int):
+	if active and not player_dead and not in_safe_zone(player.position):
+		recent_combat=10.0
 	if player_dead or not active or bag.visible or hud_menu_open() or revive_remaining>0.0 or motion_duration>0.0 or index<0 or index>=skill_slots.size():
 		return
 	var id: int = skill_slots[index]
@@ -5141,6 +5197,7 @@ func in_safe_zone(pos: Vector3) -> bool:
 	return absf(pos.x)<=15.0 and absf(pos.z)<=15.0
 
 func receive_player_damage(raw_damage: float, attacker: String, source_type: String = "monster", statuses: Dictionary = {}, chemical: bool = false, flat_pen: float = 0.0, pct_pen: float = 0.0) -> int:
+	recent_combat=10.0
 	if not active or player_dead or in_safe_zone(player.position) or (raw_damage<=0.0 and statuses.is_empty()):
 		return 0
 	if dash_left>0.0:
@@ -5477,6 +5534,7 @@ func _process(delta):
 		death_tick(delta)
 		update_camera()
 		return
+	recent_combat=maxf(0.0,recent_combat-delta)
 	mob_combat_tick(delta)
 	if player_dead:
 		return
@@ -5497,6 +5555,11 @@ func _process(delta):
 		if offset.length()>2.0:
 			var local := offset.normalized().rotated(Vector3.UP,-yaw)
 			axis = Vector2(local.x,local.z)*minf(1.0,(offset.length()-2.0)/maxf(delta*7.0,0.01))
+	if city_destination>=0 and player.position.distance_to(CITY_POS[city_destination])<=2.0:
+		var arrival := city_destination
+		cancel_pointer_move()
+		open_city_service(arrival)
+		axis=Vector2.ZERO
 	combat_tick(delta)
 	var direction := Vector3(axis.x,0,axis.y).rotated(Vector3.UP,yaw)
 	if motion_duration>0.0:
@@ -5550,23 +5613,23 @@ func layout_split_bag():
 			if pos.x>=895.0:
 				c.position=Vector2(480+(pos.x-895)*0.72,8)
 				c.scale=Vector2.ONE*0.72
-			elif not trade_active:
+			elif not trade_active and shop_mode<0:
 				c.position=Vector2(8+(pos.x-18)*0.98,48)
 				c.scale=Vector2.ONE*0.98
 			else:
 				c.position=Vector2(8+pos.x*0.5,8 if pos.x<350 else 44)
 				c.scale=Vector2.ONE*0.5
 			continue
-		if pos.y>=600.0 and not trade_active:
+		if pos.y>=600.0 and not trade_active and shop_mode<0:
 			c.position=Vector2(12,1160)
 			c.scale=Vector2.ONE*0.78
 			continue
-		var left_width := 596.0 if trade_active or bag_tab==1 else (432.0 if bag_tab==2 else 480.0)
+		var left_width := 596.0 if trade_active or bag_tab==1 or shop_mode>=0 else (432.0 if bag_tab==2 else 480.0)
 		var left := pos.x<left_width
 		var top := not left if trade_active else left
 		var source_width := left_width if left else 1192.0-left_width
 		var source_x := 0.0 if left else left_width
-		var factor := minf(684.0/source_width,526.0/(576.0 if trade_active else 536.0))
+		var factor := minf(684.0/source_width,526.0/(576.0 if trade_active or shop_mode>=0 else 536.0))
 		var base_y := 104.0 if top else 640.0
 		c.position=Vector2((704.0-source_width*factor)*0.5+(pos.x-source_x)*factor,base_y+(pos.y-64.0)*factor)
 		c.scale=Vector2.ONE*factor
@@ -5907,3 +5970,340 @@ func draw_guild_list(list: VBoxContainer):
 		list.add_child(check)
 		social_button(list,tr3("ยุบกิลด์","Disband","解散公会"),func(): social_confirm(tr3("ยุบกิลด์","Disband guild","解散公会"),func(): local_guild.clear(); social_update()),not social_guild_leader())
 		social_button(list,tr3("ออกจากกิลด์","Leave","退出公会"),func(): social_confirm(tr3("ออกจากกิลด์","Leave guild","退出公会"),func(): local_guild.clear(); social_update()),social_guild_leader())
+
+func city_names() -> Array:
+	return [tr3("ร้านอาวุธ","Weapons","武器店"),tr3("ร้านชุด","Armor","防具店"),tr3("ร้านยา","Potions","药店"),tr3("ร้านทั่วไป","General","杂货店"),tr3("คลัง","Storage","仓库"),tr3("ตลาดโลก","Market","市场")]
+
+func spawn_city_shops():
+	for id in range(CITY_POS.size()):
+		var unit := Node3D.new()
+		world.add_child(unit)
+		unit.position=CITY_POS[id]
+		mesh(unit,Vector3(1.1,1.6,0.8),Vector3(0,0.8,0),Color.from_hsv(float(id)/6.0,0.45,0.8))
+		mesh(unit,Vector3(0.65,0.65,0.65),Vector3(0,1.9,0),Color("#cbb39a"),true)
+		var l := Label3D.new()
+		l.text=str(city_names()[id])
+		l.position=Vector3(0,2.6,0)
+		l.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+		l.font_size=32
+		unit.add_child(l)
+
+func near_city_shop(id: int) -> bool:
+	return active and is_instance_valid(player) and id>=0 and id<CITY_POS.size() and player.position.distance_to(CITY_POS[id])<=3.0
+
+func can_open_storage() -> bool:
+	return active and not player_dead and not trade_active and recent_combat<=0.0 and (vip_test or storage_remote or near_city_shop(4))
+
+func open_city_picker(id := -1):
+	if player_dead or trade_active:
+		return
+	bag.hide()
+	shop_mode=-1
+	city_choice=id
+	if vip_test and id<0:
+		open_city_service(0)
+		return
+	if id==4 and can_open_storage():
+		open_city_service(4)
+		return
+	hud_menu_kind=0
+	hud_menu_panel.show()
+	draw_hud_menu()
+
+func draw_city_picker(p: Control):
+	if vip_test:
+		fixed_button(p,tr3("เปิดร้านค้ารวม VIP","Open VIP shop","打开VIP商店"),Vector2(16,60),Vector2(688,50),func(): open_city_service(0))
+		if gm_test_enabled():
+			fixed_button(p,tr3("ปิด VIP ทดสอบ","Disable test VIP","关闭测试VIP"),Vector2(16,120),Vector2(688,50),func(): vip_test=false; draw_hud_menu())
+		return
+	var names := city_names()
+	for id in range(6):
+		var b := fixed_button(p,str(names[id]),Vector2(16+(id%3)*230,60+floori(float(id)/3)*52),Vector2(224,48),func(): city_choice=id; draw_hud_menu())
+		if city_choice==id:
+			b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
+	var id := city_choice
+	label_at(p,tr3("เลือกร้านแล้วเดินทางไป NPC","Choose a merchant and travel","选择商店并前往NPC"),Vector2(16,168),Vector2(688,34))
+	fixed_button(p,tr3("วิ่งไปหา ฟรี","Run · free","自动前往 · 免费"),Vector2(16,206),Vector2(336,54),func(): city_travel(id,false)).disabled=id<0
+	fixed_button(p,tr3("วาร์ป 1 ใบ","Warp 1 scroll","传送1张券")+" ("+str(item_total(bag_items,CITY_WARP))+")",Vector2(360,206),Vector2(336,54),func(): city_travel(id,true)).disabled=id<0 or item_total(bag_items,CITY_WARP)<1
+	if id==4:
+		fixed_button(p,tr3("ใช้ใบเปิดคลัง","Use storage scroll","使用仓库券")+" ("+str(item_total(bag_items,STORAGE_PASS))+")",Vector2(16,270),Vector2(680,48),func():
+			if recent_combat<=0.0 and consume_named_item(STORAGE_PASS):
+				storage_remote=true
+				save_character_progress()
+				open_city_service(4)).disabled=item_total(bag_items,STORAGE_PASS)<1 or recent_combat>0.0
+	if gm_test_enabled():
+		fixed_button(p,tr3("ทดสอบ VIP + ใบวาร์ป","Test VIP + scrolls","测试VIP和传送券"),Vector2(16,326),Vector2(680,48),func():
+			vip_test=true
+			for item in [CITY_WARP,"Friend warp scroll",STORAGE_PASS]:
+				add_item_count(bag_items,item,5)
+			draw_hud_menu())
+
+func city_travel(id: int, warp: bool):
+	if id<0 or id>=CITY_POS.size() or player_dead:
+		return
+	if near_city_shop(id):
+		open_city_service(id)
+		return
+	if warp:
+		if recent_combat>0.0 or not consume_named_item(CITY_WARP):
+			return
+		player.position=CITY_POS[id]+Vector3(0,0,1.5)
+		save_character_progress()
+		open_city_service(id)
+		return
+	close_hud_menu()
+	bag.hide()
+	follow_player=null
+	cancel_pointer_move()
+	city_destination=id
+	pointer_destination=CITY_POS[id]
+	pointer_move_active=true
+
+func open_city_service(id: int):
+	if id<0 or id>=6 or player_dead or trade_active or (not vip_test and not near_city_shop(id) and not (id==4 and storage_remote)):
+		return
+	if id==4 and not can_open_storage():
+		combat_message(tr3("เปิดคลังไม่ได้ขณะต่อสู้","Storage unavailable in combat","战斗中无法打开仓库"))
+		return
+	if id==5 and character_level<10:
+		combat_message(tr3("ตลาดโลกเปิด Lv.10","Market unlocks Lv.10","10级开放市场"))
+		return
+	close_hud_menu()
+	cancel_pointer_move()
+	shop_mode=-1 if id==4 else id
+	bag_tab=1 if id==4 else 0
+	selected=-1
+	page=clampi(page,0,9)
+	bag.show()
+	draw_bag()
+
+func city_access() -> bool:
+	return active and not player_dead and not trade_active and shop_mode>=0 and (vip_test or near_city_shop(shop_mode))
+
+func city_stock(id: int) -> Array:
+	var out: Array=[]
+	if id==0:
+		for item in TEST_WEAPONS:
+			out.append([item,500])
+	elif id==1:
+		out.append(["Survivor shirt",100])
+	elif id==2:
+		out.append(["HP potion",20])
+		out.append(["MP potion",20])
+	elif id==3:
+		for item in [CITY_WARP,"Friend warp scroll",STORAGE_PASS]:
+			out.append([item,500])
+		if character_job>0 and character_level>=CORE_REQUIRED_LEVEL:
+			for tier in [1,3,5]:
+				out.append([core_item_name(character_job,tier),int(CORE_PRICES[tier])])
+	return out
+
+func city_buy(item: String, price: int, amount: int) -> bool:
+	if not city_access() or amount<1 or price<1 or gold<price*amount:
+		return false
+	if not add_item_count(bag_items,item,amount):
+		return false
+	gold-=price*amount
+	save_character_progress()
+	draw_bag()
+	return true
+
+func city_sell(index: int, amount: int) -> bool:
+	if not city_access() or shop_mode==5 or not bag_items.has(index) or item_bound(bag_items[index]) or amount<1:
+		return false
+	var price := 1
+	for row in city_stock(shop_mode):
+		if item_name(bag_items[index])==str(row[0]):
+			price=maxi(1,floori(float(row[1])/4.0))
+	if not take_item_count(bag_items,index,amount):
+		return false
+	gold+=price*amount
+	save_character_progress()
+	draw_bag()
+	return true
+
+func quantity_popup(title: String, maximum: int, action: Callable):
+	if maximum<1:
+		return
+	var d := ConfirmationDialog.new()
+	d.title=title
+	var qty := SpinBox.new()
+	qty.min_value=1
+	qty.max_value=maximum
+	qty.value=1
+	d.add_child(qty)
+	d.confirmed.connect(func(): action.call(int(qty.value)); d.queue_free())
+	d.canceled.connect(d.queue_free)
+	ui.add_child(d)
+	d.popup_centered(Vector2i(400,150))
+
+func market_expire():
+	var changed := false
+	for i in range(market_listings.size()-1,-1,-1):
+		var row: Dictionary=market_listings[i]
+		if int(row["expires"])<=int(Time.get_unix_time_from_system()):
+			market_receipts.append({"item":row["item"],"gold":0})
+			market_listings.remove_at(i)
+			market_history.append("Expired: "+item_name(row["item"]))
+			changed=true
+	if changed:
+		save_character_progress()
+
+func market_list_item(index: int, amount: int, price: int, hours: int) -> bool:
+	if shop_mode!=5 or not city_access() or character_level<10 or not bag_items.has(index) or item_bound(bag_items[index]) or amount<1 or amount>item_count(bag_items[index]) or price<1 or price>1000000000 or not [24,48,72].has(hours) or market_listings.size()>=10:
+		return false
+	var entry: Variant=item_with_count(bag_items[index],amount)
+	if not take_item_count(bag_items,index,amount):
+		return false
+	market_listings.append({"item":entry,"price":price,"expires":int(Time.get_unix_time_from_system())+hours*3600})
+	market_history.append("Listed: "+item_name(entry)+" ×"+str(amount))
+	selected=-1
+	save_character_progress()
+	draw_bag()
+	return true
+
+func market_cancel(index: int):
+	if shop_mode!=5 or not city_access() or index<0 or index>=market_listings.size():
+		return
+	market_receipts.append({"item":market_listings[index]["item"],"gold":0})
+	market_history.append("Cancelled: "+item_name(market_listings[index]["item"]))
+	market_listings.remove_at(index)
+	save_character_progress()
+	draw_bag()
+
+func market_simulate_sale(index: int):
+	if not gm_test_enabled() or not city_access() or shop_mode!=5 or index<0 or index>=market_listings.size():
+		return
+	var row: Dictionary=market_listings[index]
+	var total := int(row["price"])*item_count(row["item"])
+	var net := total-floori(total*0.05)
+	market_receipts.append({"item":"","gold":net})
+	market_history.append("Test sale: "+item_name(row["item"])+" +"+str(net)+" G")
+	market_listings.remove_at(index)
+	save_character_progress()
+	draw_bag()
+
+func market_claim(index: int):
+	if shop_mode!=5 or not city_access() or index<0 or index>=market_receipts.size():
+		return
+	var row: Dictionary=market_receipts[index]
+	if not item_name(row["item"]).is_empty() and not add_item_count(bag_items,row["item"],item_count(row["item"])):
+		combat_message(tr3("กระเป๋าเต็ม","Bag full","背包已满"))
+		return
+	gold+=int(row["gold"])
+	market_receipts.remove_at(index)
+	save_character_progress()
+	draw_bag()
+
+func draw_city_service():
+	var p := bag_content
+	label_at(p,str(city_names()[shop_mode])+" · "+tr3("ทดสอบในเครื่อง","Local test","本地测试"),Vector2(12,8),Vector2(650,45))
+	for i in range(3):
+		fixed_button(p,["TH","EN","CN"][i],Vector2(895+i*65,14),Vector2(58,40),func(): change_lang(i))
+	var close := fixed_button(p,"X",Vector2(1102,14),Vector2(70,40),toggle_bag)
+	close.add_theme_stylebox_override("normal",flat(Color("#b94141")))
+	close.add_theme_color_override("font_color",Color.WHITE)
+	for side in range(2):
+		var panel := Panel.new()
+		panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		panel.add_theme_stylebox_override("panel",flat(Color(0.99,0.97,0.91,0.65)))
+		at(p,panel,Vector2(side*596,64),Vector2(596,576))
+	label_at(p,tr3("กระเป๋าของฉัน","My bag","我的背包")+"  "+str(bag_items.size())+"/400",Vector2(608,76),Vector2(570,32))
+	for i in range(40):
+		var idx := page*40+i
+		var entry: Variant=bag_items.get(idx,"")
+		inventory_slot(p,item_name(entry),Vector2(615+(i%8)*68,116+floori(float(i)/8)*68),selected==idx,func(): selected=idx; market_qty=1; draw_bag(),item_count(entry) if item_stackable(entry) else 0)
+	fixed_button(p,"‹",Vector2(615,468),Vector2(65,40),func(): page=maxi(0,page-1); selected=-1; draw_bag())
+	label_at(p,str(page+1)+"/10",Vector2(710,468),Vector2(160,40))
+	fixed_button(p,"›",Vector2(900,468),Vector2(65,40),func(): page=mini(9,page+1); selected=-1; draw_bag())
+	label_at(p,item_name(bag_items.get(selected,"")),Vector2(615,515),Vector2(560,36))
+	fixed_button(p,tr3("จัดเรียง","Sort","整理"),Vector2(615,554),Vector2(200,44),sort_bag)
+	var act := fixed_button(p,tr3("วางขาย","List item","上架") if shop_mode==5 else tr3("ขายให้ร้าน","Sell to NPC","出售给商店"),Vector2(830,554),Vector2(340,44),func():
+		if shop_mode==5:
+			market_tab=1
+			draw_bag()
+		elif bag_items.has(selected):
+			var idx := selected
+			quantity_popup(tr3("ขายให้ NPC","Sell to NPC","出售给NPC"),item_count(bag_items[idx]),func(q): city_sell(idx,q)))
+	act.disabled=not bag_items.has(selected) or item_bound(bag_items.get(selected,""))
+	label_at(p,"Gold: "+str(gold),Vector2(615,604),Vector2(560,30))
+	var list := VBoxContainer.new()
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	at(p,scroll,Vector2(10,76),Vector2(576,550))
+	list.custom_minimum_size.x=550
+	scroll.add_child(list)
+	if vip_test:
+		social_tabs(list,city_names(),shop_mode,func(id): open_city_service(id))
+	if shop_mode==5:
+		draw_world_market(list)
+	else:
+		for row in city_stock(shop_mode):
+			var item := str(row[0])
+			var price := int(row[1])
+			social_button(list,item+" · "+str(price)+" G",func(): quantity_popup(item+" · "+str(price)+" G",mini(999,floori(float(gold)/price)) if item_stackable(item) else mini(1,floori(float(gold)/price)),func(q): city_buy(item,price,q)),gold<price)
+		social_label(list,tr3("ราคาสินค้าเป็นค่าทดสอบ","Prototype prices","测试价格"))
+
+func draw_world_market(list: VBoxContainer):
+	market_expire()
+	social_tabs(list,[tr3("ซื้อ","Buy","购买"),tr3("วางขาย","List","上架"),tr3("กำลังขาย","Active","出售中"),tr3("รับของ","Items","领取物品"),tr3("รับเงิน","Gold","领取金币"),tr3("ประวัติ","History","记录")],market_tab,func(id): market_tab=id; draw_bag())
+	if market_tab==0:
+		var field := LineEdit.new()
+		field.placeholder_text=tr3("ค้นหาไอเทม","Search items","搜索物品")
+		list.add_child(field)
+		social_label(list,tr3("ยังไม่มีตลาดออนไลน์ · ต้องมีเซิร์ฟเวอร์กลาง","No online listings · server required","暂无在线商品 · 需要服务器"))
+		if gm_test_enabled():
+			social_button(list,tr3("ซื้อจำลอง ยา HP 10 ชิ้น · 100 G","Test buy HP potion ×10 · 100 G","模拟购买HP药水×10 · 100金币"),func():
+				if city_access() and gold>=100:
+					gold-=100
+					market_receipts.append({"item":item_with_count("HP potion",10),"gold":0})
+					market_history.append("TEST BUY HP potion ×10 -100 G")
+					save_character_progress()
+					draw_bag(),gold<100)
+	elif market_tab==1:
+		social_label(list,item_name(bag_items.get(selected,"")) if bag_items.has(selected) else tr3("เลือกไอเทมจากกระเป๋า","Select inventory item","从背包选择物品"))
+		var qty := SpinBox.new()
+		qty.min_value=1
+		qty.max_value=maxi(1,item_count(bag_items.get(selected,"")))
+		qty.value=clampi(market_qty,1,int(qty.max_value))
+		qty.value_changed.connect(func(v): market_qty=int(v))
+		list.add_child(qty)
+		social_label(list,tr3("ราคาต่อชิ้น (Gold)","Price per item (Gold)","单价（金币）"))
+		var price := SpinBox.new()
+		price.min_value=1
+		price.max_value=1000000000
+		price.value=market_price
+		price.value_changed.connect(func(v): market_price=int(v))
+		list.add_child(price)
+		var duration := OptionButton.new()
+		for h in [24,48,72]:
+			duration.add_item(str(h)+" h",h)
+		duration.select([24,48,72].find(market_hours))
+		duration.item_selected.connect(func(i): market_hours=duration.get_item_id(i))
+		list.add_child(duration)
+		social_label(list,tr3("ภาษีขายสำเร็จ 5% · 10 รายการสูงสุด","5% sale tax · 10 listings max","成交税5% · 最多10项"))
+		var net := social_label(list,"")
+		var update_net := func(): net.text=str(int(qty.value)*int(price.value))+" G → "+str(int(qty.value)*int(price.value)-floori(qty.value*price.value*0.05))+" G"
+		qty.value_changed.connect(func(_v): update_net.call())
+		price.value_changed.connect(func(_v): update_net.call())
+		update_net.call()
+		social_button(list,tr3("ยืนยันวางขาย","Confirm listing","确认上架"),func(): market_list_item(selected,int(qty.value),int(price.value),market_hours),not bag_items.has(selected) or item_bound(bag_items.get(selected,"")) or market_listings.size()>=10)
+	elif market_tab==2:
+		social_label(list,str(market_listings.size())+"/10")
+		for i in range(market_listings.size()):
+			var row: Dictionary=market_listings[i]
+			social_label(list,item_name(row["item"])+" ×"+str(item_count(row["item"]))+" · "+str(row["price"])+" G · "+str(ceili(maxf(0.0,float(row["expires"])-Time.get_unix_time_from_system())/3600.0))+" h")
+			social_button(list,tr3("ยกเลิกขาย","Cancel listing","取消上架"),func(): market_cancel(i))
+			if gm_test_enabled():
+				social_button(list,tr3("จำลองขายสำเร็จ","Simulate sale","模拟成交"),func(): market_simulate_sale(i))
+	elif market_tab==3 or market_tab==4:
+		for i in range(market_receipts.size()):
+			var row: Dictionary=market_receipts[i]
+			var is_gold := int(row["gold"])>0
+			if is_gold!=(market_tab==4):
+				continue
+			social_label(list,str(row["gold"])+" G" if is_gold else item_name(row["item"])+" ×"+str(item_count(row["item"])))
+			social_button(list,tr3("รับ","Claim","领取"),func(): market_claim(i))
+	else:
+		for row in market_history:
+			social_label(list,str(row))
