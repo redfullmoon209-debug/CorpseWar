@@ -166,6 +166,20 @@ const EXP_TABLE := [
 # Growth rows: beginner, Striker, Ranger, Catalyst, Specialist (STR, STA, INT, DEX, AGI).
 const ATTRIBUTE_GROWTH := [[0.55,0.55,0.55,0.35,0.35],[1.2,1.1,0.25,0.4,0.35],[0.85,0.45,0.35,1.1,0.8],[0.25,0.55,1.2,0.55,0.45],[0.65,0.85,1.0,0.4,0.35]]
 const EQUIPMENT_STATS := {"Starter sword":{"ATK":10.0},"Survivor shirt":{"DEF":5.0}}
+const CORE_LEVELS := [1,3,5,7,9,13,15,17,19,20,22,25]
+const CORE_MULTIPLIERS := [2.0,2.1,2.2,2.3,2.4,2.5,2.6,2.7,2.8,2.9,3.0,3.25]
+const CORE_PATCH_MAX := 9
+const CORE_REQUIRED_LEVEL := 35
+const CORE_JOB_NAMES := ["Survivor","Striker","Ranger","Catalyst","Specialist"]
+const CORE_PRICES := {1:500,3:2500,5:10000}
+const CORE_ELITE_CHANCE := 0.01
+const CORE_BOSS_CHANCE := 0.02
+const CORE_QUEST_KILLS := 10
+var core_quest_kills := 0
+var core_quest_claimed := false
+var core_combo := 0
+var core_hud_label: Label
+var core_status := ""
 var character_job := 0
 var character_level := 1
 var character_exp := 0
@@ -296,7 +310,8 @@ var bag_labels := {
 	"Boots":["รองเท้า","Boots","靴子"],
 	"Buff pet":["สัตว์บัฟ","Buff pet","增益宠物"],
 	"Mount":["สัตว์ขี่","Mount","坐骑"],
-	"Other buff":["บัฟอื่นๆ","Buff","其他增益"]
+	"Other buff":["บัฟอื่นๆ","Buff","其他增益"],
+	"Combat Core":["แกนพลัง","Core","核心"]
 }
 var bag_items := {0:"Starter sword",1:"Survivor shirt",2:{"item":REVIVE_SCROLL,"count":3,"stackable":true}}
 var equipped := {}
@@ -491,6 +506,15 @@ func load_character(record: Dictionary):
 	face = clampi(int(record.get("face",0)),0,2)
 	skin = clampi(int(record.get("skin",0)),0,2)
 	stature = clampf(float(record.get("height",1.0)),0.85,1.15)
+	bag_items = record.get("bag",{0:"Starter sword",1:"Survivor shirt",2:{"item":REVIVE_SCROLL,"count":3,"stackable":true}}).duplicate(true)
+	equipped = record.get("equipment",{}).duplicate(true)
+	storage_items = record.get("storage",{}).duplicate(true)
+	gold = maxi(0,int(record.get("gold",0)))
+	stored_gold = maxi(0,int(record.get("stored_gold",0)))
+	core_quest_kills = clampi(int(record.get("core_quest_kills",0)),0,CORE_QUEST_KILLS)
+	core_quest_claimed = bool(record.get("core_quest_claimed",false))
+	core_combo = 0
+	core_status = ""
 
 func character_selection(index: int = -1):
 	var bg := profile_screen(tr3("เลือกตัวละคร","Character Selection","选择角色"))
@@ -660,6 +684,13 @@ func save_character_progress() -> bool:
 		record["level"] = character_level
 		record["exp"] = character_exp
 		record["job"] = character_job
+		record["bag"] = bag_items.duplicate(true)
+		record["equipment"] = equipped.duplicate(true)
+		record["storage"] = storage_items.duplicate(true)
+		record["gold"] = gold
+		record["stored_gold"] = stored_gold
+		record["core_quest_kills"] = core_quest_kills
+		record["core_quest_claimed"] = core_quest_claimed
 		records[i] = record
 		var next_accounts := local_accounts.duplicate()
 		next_accounts[current_account] = records
@@ -668,6 +699,117 @@ func save_character_progress() -> bool:
 		local_accounts = next_accounts
 		return config.save(PROFILE_PATH) == OK
 	return true
+
+func core_item_name(job: int, tier: int) -> String:
+	if job<1 or job>4 or not CORE_LEVELS.has(tier):
+		return ""
+	return str(CORE_JOB_NAMES[job])+" Core "+str(tier)+(" MAX" if tier==25 else "")
+
+func core_item_data(item: String) -> Dictionary:
+	for job in range(1,5):
+		for tier in CORE_LEVELS:
+			if item==core_item_name(job,int(tier)):
+				return {"job":job,"tier":int(tier)}
+	return {}
+
+func core_multiplier(tier: int) -> float:
+	var index := CORE_LEVELS.find(tier)
+	return float(CORE_MULTIPLIERS[index]) if index>=0 else 1.0
+
+func core_access() -> bool:
+	return active and not player_dead and is_instance_valid(player) and in_safe_zone(player.position) and not trade_active
+
+func can_equip_core(item: String) -> bool:
+	var data := core_item_data(item)
+	return not data.is_empty() and character_level>=CORE_REQUIRED_LEVEL and character_job==int(data.get("job",0)) and int(data.get("tier",99))<=CORE_PATCH_MAX
+
+func equipped_core_tier() -> int:
+	var item := item_name(equipped.get("Combat Core",""))
+	return int(core_item_data(item).get("tier",0)) if can_equip_core(item) else 0
+
+func next_core_multiplier() -> float:
+	var tier := equipped_core_tier()
+	if tier==0:
+		core_combo = 0
+		refresh_core_hud()
+		return 1.0
+	core_combo += 1
+	if core_combo>=4:
+		core_combo = 0
+		refresh_core_hud()
+		return core_multiplier(tier)
+	refresh_core_hud()
+	return 1.0
+
+func refresh_core_hud():
+	if is_instance_valid(core_hud_label):
+		var tier := equipped_core_tier()
+		core_hud_label.visible = tier>0
+		core_hud_label.text = "CORE "+str(tier)+"  •  "+str(core_combo)+"/3"+("  ⚡" if core_combo==3 else "")
+
+func core_feedback(message: String):
+	core_status = message
+	combat_message(message)
+	if is_instance_valid(bag) and bag.visible and bag_tab==5:
+		draw_bag()
+
+func choose_character_job(job: int) -> bool:
+	if not core_access() or character_level<10 or character_job!=0 or job<1 or job>4:
+		return false
+	character_job = job
+	core_combo = 0
+	combat_health = minf(combat_health,max_health())
+	combat_energy = minf(combat_energy,max_mana())
+	save_character_progress()
+	core_feedback(tr3("เลือกอาชีพแล้ว: ","Class selected: ","已选择职业：")+str(CORE_JOB_NAMES[job]))
+	return true
+
+func buy_core(tier: int) -> bool:
+	if not core_access() or character_level<CORE_REQUIRED_LEVEL or character_job==0 or not CORE_PRICES.has(tier) or tier>CORE_PATCH_MAX:
+		return false
+	var price := int(CORE_PRICES[tier])
+	if gold<price or not add_item_count(bag_items,core_item_name(character_job,tier),1):
+		core_feedback(tr3("เงินไม่พอหรือกระเป๋าเต็ม","Not enough gold or bag full","金币不足或背包已满"))
+		return false
+	gold -= price
+	save_character_progress()
+	core_feedback(tr3("ซื้อสำเร็จ","Purchase complete","购买成功"))
+	return true
+
+func claim_core_quest() -> bool:
+	if not core_access() or character_level<CORE_REQUIRED_LEVEL or character_job==0 or core_quest_claimed or core_quest_kills<CORE_QUEST_KILLS:
+		return false
+	if not add_item_count(bag_items,core_item_name(character_job,1),1):
+		core_feedback(tr3("กระเป๋าเต็ม","Bag full","背包已满"))
+		return false
+	core_quest_claimed = true
+	save_character_progress()
+	core_feedback(tr3("รับ Core 1 แล้ว","Core 1 received","已领取核心 1"))
+	return true
+
+func core_drop_tier(mob: Node3D, roll: float) -> int:
+	if not is_instance_valid(mob) or bool(mob.get_meta("practice",false)) or int(mob.get_meta("level",0))<CORE_REQUIRED_LEVEL:
+		return 0
+	if bool(mob.get_meta("is_boss",false)):
+		return 9 if roll<CORE_BOSS_CHANCE else 0
+	if bool(mob.get_meta("is_elite",false)):
+		return 7 if roll<CORE_ELITE_CHANCE else 0
+	return 0
+
+func core_kill_rewards(mob: Node3D):
+	if bool(mob.get_meta("practice",false)):
+		return
+	var level := int(mob.get_meta("level",1))
+	gold += 10+2*level
+	if character_level>=CORE_REQUIRED_LEVEL and character_job>0 and not core_quest_claimed and not bool(mob.get_meta("is_boss",false)) and not bool(mob.get_meta("is_elite",false)):
+		core_quest_kills = mini(CORE_QUEST_KILLS,core_quest_kills+1)
+	var tier := core_drop_tier(mob,randf())
+	if tier>0:
+		var item := core_item_name(randi_range(1,4),tier)
+		if add_item_count(bag_items,item,1):
+			core_feedback(tr3("ได้รับ ","Received ","获得 ")+item)
+		else:
+			core_feedback(tr3("กระเป๋าเต็ม: ไม่ได้รับ ","Bag full: missed ","背包已满：未获得 ")+item)
 
 func grant_exp(amount: int) -> int:
 	if amount <= 0 or character_level >= OPEN_LEVEL_CAP:
@@ -762,6 +904,7 @@ func gameplay():
 	trade_other_balance = 100
 	if bag_tab==4:
 		bag_tab = 0
+	core_combo = 0
 	combat_mobs.clear()
 	combat_target = null
 	locked_player = null
@@ -1040,6 +1183,9 @@ func draw_bag():
 		var b := fixed_button(bag_content,tabs[i],Vector2(18+i*170,14),Vector2(164,46),func(): change_tab(i))
 		if bag_tab == i:
 			b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
+	var core_tab := fixed_button(bag_content,tr3("ร้าน / เควส Core","Core shop / quest","核心商店/任务"),Vector2(704,14),Vector2(184,46),func(): change_tab(5))
+	if bag_tab==5:
+		core_tab.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
 	for i in range(3):
 		var b := fixed_button(bag_content,["TH","EN","CN"][i],Vector2(895+i*65,14),Vector2(58,46),func(): change_lang(i))
 		if bag_lang == i:
@@ -1053,9 +1199,40 @@ func draw_bag():
 		draw_storage()
 	elif bag_tab == 2:
 		draw_character_info()
+	elif bag_tab == 5:
+		draw_core_shop()
 	else:
 		draw_skills()
 	label_at(bag_content,tr3("เงิน: ","Gold: ","金币: ")+str(gold)+"     Cash (Test): "+str(test_cash)+"     Bonus Cash: 0",Vector2(22,600),Vector2(850,38))
+
+func draw_core_shop():
+	label_at(bag_content,tr3("แกนพลังต่อสู้ · แพตช์ Lv.1–100","Combat Core · Lv.1–100 patch","战斗核心 · 1–100级版本"),Vector2(24,78),Vector2(1120,40))
+	label_at(bag_content,tr3("สวมใส่ Lv.35 · ตีปกติ 3 ครั้ง ครั้งที่ 4 ปลดปล่อยพลัง","Equip Lv.35 · 3 normal hits, empowered fourth hit","35级装备 · 三次普攻后第四次强化"),Vector2(24,120),Vector2(1120,35))
+	var access := core_access()
+	if not access:
+		label_at(bag_content,tr3("กลับเซฟโซนเพื่อใช้ร้านและรับรางวัล","Return to safe zone to shop and claim","返回安全区购买和领取"),Vector2(24,160),Vector2(1120,30))
+	if character_job==0:
+		label_at(bag_content,tr3("เลือกอาชีพเมื่อ Lv.10 (เลือกได้ครั้งเดียว)","Choose a class at Lv.10 (one time)","10级选择职业（仅一次）"),Vector2(24,205),Vector2(1100,40))
+		for job in range(1,5):
+			var b := fixed_button(bag_content,str(CORE_JOB_NAMES[job]),Vector2(24+(job-1)*282,255),Vector2(270,68),func(): choose_character_job(job))
+			b.disabled = not access or character_level<10
+	else:
+		label_at(bag_content,tr3("อาชีพ: ","Class: ","职业：")+str(CORE_JOB_NAMES[character_job]),Vector2(24,200),Vector2(1100,32))
+		for i in range(5):
+			var tier := int(CORE_LEVELS[i])
+			var x := 24.0+i*230.0
+			label_at(bag_content,core_item_name(character_job,tier),Vector2(x,242),Vector2(225,35))
+			label_at(bag_content,str(roundi(core_multiplier(tier)*100.0))+"%",Vector2(x,280),Vector2(220,35))
+			if CORE_PRICES.has(tier):
+				var b := fixed_button(bag_content,tr3("ซื้อ ","Buy ","购买 ")+str(CORE_PRICES[tier]),Vector2(x,322),Vector2(212,52),func(): buy_core(tier))
+				b.disabled = not access or character_level<CORE_REQUIRED_LEVEL or gold<int(CORE_PRICES[tier])
+			else:
+				label_at(bag_content,tr3("ดรอป Elite","Elite drop","精英掉落") if tier==7 else tr3("ดรอป World Boss","World Boss drop","世界首领掉落"),Vector2(x,322),Vector2(220,48))
+		label_at(bag_content,tr3("เควส Core 1: กำจัดมอนสเตอร์ปกติ ","Core 1 quest: defeat normal monsters ","核心1任务：击败普通怪物 ")+str(core_quest_kills)+"/"+str(CORE_QUEST_KILLS),Vector2(24,405),Vector2(1100,42))
+		var claim := fixed_button(bag_content,tr3("รับแล้ว","Claimed","已领取") if core_quest_claimed else tr3("รับ Core 1","Claim Core 1","领取核心1"),Vector2(24,451),Vector2(300,52),func(): claim_core_quest())
+		claim.disabled = not access or character_level<CORE_REQUIRED_LEVEL or core_quest_claimed or core_quest_kills<CORE_QUEST_KILLS
+	label_at(bag_content,tr3("ขั้น 13–25 ยังไม่เปิด · ไม่มีระบบคราฟในแพตช์นี้","Tiers 13–25 locked · No crafting this patch","13–25阶未开放 · 本版本无合成"),Vector2(24,520),Vector2(1100,35))
+	label_at(bag_content,core_status,Vector2(24,560),Vector2(1100,30))
 
 const INVENTORY_SLOT := 64.0
 
@@ -1070,6 +1247,8 @@ func item_stackable(entry: Variant) -> bool:
 	if entry is Dictionary and entry.has("stackable"):
 		return bool(entry["stackable"])
 	var name := item_name(entry).to_lower()
+	if not core_item_data(item_name(entry)).is_empty():
+		return false
 	return not name.is_empty() and not (name.contains("sword") or name.contains("shirt") or name.contains("armor") or name.contains("helmet") or name.contains("gloves") or name.contains("boots") or name.contains("pants") or name.contains("weapon") or name.contains("fashion") or name.contains("cloak") or name.contains("mask") or name.contains("ring") or name.contains("bow") or name.contains("gun") or name.contains("hammer") or name.contains("gauntlet"))
 
 func item_bound(entry: Variant) -> bool:
@@ -1145,6 +1324,9 @@ func item_symbol(item: String) -> String:
 		return ""
 	if item==REVIVE_SCROLL:
 		return tr3("ใบชุบ","Revive","复活券")
+	var data := core_item_data(item)
+	if not data.is_empty():
+		return str(CORE_JOB_NAMES[int(data["job"])]).left(1)+" Core "+str(data["tier"])
 	if item.contains("sword"):
 		return tr3("ดาบ","Sword","剑")
 	if item.contains("shirt"):
@@ -1274,9 +1456,9 @@ func draw_inventory():
 		equip_slot(left_keys[i],Vector2(30,140+i*86),eq)
 		equip_slot(right_keys[i],Vector2(380,140+i*86),eq)
 	if not fashion:
-		var extra_keys := ["Buff pet","Mount","Other buff"]
-		for i in range(3):
-			equip_slot(extra_keys[i],Vector2(112+i*86,494),eq)
+		var extra_keys := ["Buff pet","Mount","Other buff","Combat Core"]
+		for i in range(4):
+			equip_slot(extra_keys[i],Vector2(92+i*72,494),eq)
 	for i in range(40):
 		var index := page*40+i
 		var entry: Variant = bag_items.get(index,"")
@@ -1403,7 +1585,7 @@ func draw_character_info():
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	heading.add_theme_font_size_override("font_size",25)
 	heading.clip_text = true
-	var meta := label_at(bag_content,"Lv."+str(character_level)+"   |   "+(tr3("ชาย","Male","男性") if gender==0 else tr3("หญิง","Female","女性"))+"   |   "+tr3("ผู้เล่นทั่วไป","Survivor","幸存者"),Vector2(30,132),Vector2(384,32))
+	var meta := label_at(bag_content,"Lv."+str(character_level)+"   |   "+(tr3("ชาย","Male","男性") if gender==0 else tr3("หญิง","Female","女性"))+"   |   "+(tr3("ผู้เล่นทั่วไป","Survivor","幸存者") if character_job==0 else str(CORE_JOB_NAMES[character_job])),Vector2(30,132),Vector2(384,32))
 	meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	meta.add_theme_font_size_override("font_size",17)
 	inventory_preview(Vector2(34,171),Vector2(376,340))
@@ -2058,6 +2240,7 @@ func trade_confirm(other := false) -> bool:
 	if target_is_player(trade_partner_unit):
 		trade_partner_unit.set_meta("trade_items",trade_other_items.duplicate(true))
 		trade_partner_unit.set_meta("trade_gold",trade_other_balance)
+	save_character_progress()
 	finish_trade(tr3("แลกเปลี่ยนสำเร็จ","Trade completed","交易成功"))
 	return true
 
@@ -2296,6 +2479,7 @@ func transfer_item(withdraw: bool):
 	var entry: Variant = source[index]
 	if add_item_count(target,entry,item_count(entry)):
 		source.erase(index)
+		save_character_progress()
 	selected = -1
 	storage_selected = -1
 	draw_bag()
@@ -2323,6 +2507,7 @@ func transfer_gold(amount: int, withdraw: bool):
 	elif not withdraw and gold >= amount:
 		gold -= amount
 		stored_gold += amount
+	save_character_progress()
 	draw_bag()
 
 func toggle_bag():
@@ -2349,12 +2534,20 @@ func equip_selected():
 	if player_dead or fashion or not bag_items.has(selected) or item_stackable(bag_items[selected]) or item_bound(bag_items[selected]):
 		return
 	var item := item_name(bag_items[selected])
-	var key := "Right weapon" if item.contains("sword") else "Shirt"
+	var is_core := not core_item_data(item).is_empty()
+	if is_core and not can_equip_core(item):
+		core_feedback(tr3("ต้อง Lv.35 และตรงอาชีพ","Requires Lv.35 and matching class","需要35级及对应职业"))
+		return
+	var key := "Combat Core" if is_core else ("Right weapon" if item.contains("sword") else "Shirt")
 	if equipped.has(key):
 		return
 	equipped[key] = item
 	bag_items.erase(selected)
 	selected = -1
+	if is_core:
+		core_combo = 0
+		refresh_core_hud()
+	save_character_progress()
 	draw_bag()
 
 func unequip(key: String):
@@ -2364,6 +2557,10 @@ func unequip(key: String):
 		if not bag_items.has(i):
 			bag_items[i] = equipped[key]
 			equipped.erase(key)
+			if key=="Combat Core":
+				core_combo = 0
+				refresh_core_hud()
+			save_character_progress()
 			selected_equip = ""
 			draw_bag()
 			return
@@ -2374,6 +2571,7 @@ func sort_bag():
 	for entry in items:
 		add_item_count(bag_items,entry,item_count(entry))
 	selected = -1
+	save_character_progress()
 	draw_bag()
 
 func create_combat_hud():
@@ -2399,6 +2597,11 @@ func create_combat_hud():
 	basic_button.focus_mode = Control.FOCUS_NONE
 	basic_button.add_theme_stylebox_override("normal",flat(Color("#a65042")))
 	basic_button.add_theme_font_size_override("font_size",20)
+	core_hud_label = label_at(combat_hud,"",Vector2(950,482),Vector2(176,36))
+	core_hud_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	core_hud_label.add_theme_font_size_override("font_size",16)
+	core_hud_label.add_theme_color_override("font_color",Color("#ffe078"))
+	refresh_core_hud()
 	create_target_controls()
 	var dodge := fixed_button(combat_hud,tr3("หลบ","Dash","闪避"),Vector2(1130,350),Vector2(100,64),func(): start_dash(movement_input()))
 	dodge.focus_mode = Control.FOCUS_NONE
@@ -3240,6 +3443,7 @@ func buy_target_scrolls(amount: int) -> bool:
 		combat_message(tr3("เงินไม่พอหรือกระเป๋าเต็ม","Not enough cash or bag full","余额不足或背包已满"))
 		return false
 	test_cash -= amount*TEST_SCROLL_PRICE
+	save_character_progress()
 	combat_message(tr3("ซื้อใบชุบเข้ากระเป๋าแล้ว","Scrolls added to bag","复活券已放入背包"))
 	refresh_target_panel()
 	return true
@@ -3417,17 +3621,18 @@ func resolve_combat_hit(target: Node3D, radius: float, power: float, id: int):
 	attack_pose = 0.30
 	var job := int(SKILLS[id]["job"]) if id>=0 else 0
 	var damage := skill_damage(power,job)
+	var core_mult := next_core_multiplier() if id<0 and not in_safe_zone(target.position) else 1.0
 	var hits := 0
 	if radius>0.0:
 		for mob in combat_mobs:
 			if is_live_mob(mob) and mob.position.distance_to(center)<=radius and (absf(mob.position.x)>15.0 or absf(mob.position.z)>15.0):
-				attack_mob(mob,damage,job==3)
+				attack_mob(mob,damage,job==3,core_mult)
 				hits += 1
 	else:
-		attack_mob(target,damage,job==3)
+		attack_mob(target,damage,job==3,core_mult)
 		hits = 1
-	combat_effect(center,radius,id)
-	combat_message(tr3("พลังโจมตี ","Attack power ","攻击力 ")+str(damage)+"  × "+str(hits)+tr3(" เป้าหมาย"," targets"," 目标"))
+	combat_effect(center,radius,id,character_job if core_mult>1.0 else -1)
+	combat_message("CORE "+str(roundi(core_mult*100.0))+"%" if core_mult>1.0 else tr3("พลังโจมตี ","Attack power ","攻击力 ")+str(damage)+"  × "+str(hits)+tr3(" เป้าหมาย"," targets"," 目标"))
 
 func boss_armor_break(mob: Node3D) -> float:
 	var effect: Dictionary = mob.get_meta("armor_break",{})
@@ -3436,12 +3641,12 @@ func boss_armor_break(mob: Node3D) -> float:
 func effective_mob_def(mob: Node3D) -> float:
 	return float(mob.get_meta("base_def",0.0))*(1.0-boss_armor_break(mob)/100.0)
 
-func attack_mob(mob: Node3D, damage: int, chemical: bool = false):
+func attack_mob(mob: Node3D, damage: int, chemical: bool = false, core_mult: float = 1.0):
 	if not is_live_mob(mob) or damage<=0:
 		return
-	var critical := randf()*100.0<critical_rate()
+	var critical := core_mult<=1.0 and randf()*100.0<critical_rate()
 	var defense := float(mob.get_meta("chem_def",mob.get_meta("base_def",0.0)))*(1.0-boss_armor_break(mob)/100.0) if chemical else effective_mob_def(mob)
-	var actual := calculate_damage(float(damage),defense,penetration_flat(chemical),penetration_percent(chemical),randf_range(0.95,1.05),critical_multiplier() if critical else 1.0)
+	var actual := calculate_damage(float(damage)*maxf(1.0,core_mult),defense,penetration_flat(chemical),penetration_percent(chemical),1.0 if core_mult>1.0 else randf_range(0.95,1.05),critical_multiplier() if critical else 1.0)
 	apply_mob_damage(mob,actual)
 
 func damage_mob(mob: Node3D, damage: int):
@@ -3458,7 +3663,10 @@ func apply_mob_damage(mob: Node3D, actual: int):
 	if label!=null:
 		label.text = str(mob.get_meta("title"))+"  "+str(hp)+"/"+str(mob.get_meta("max_hp"))
 	if hp==0:
+		core_kill_rewards(mob)
 		grant_exp(mob_exp_reward(mob))
+		if not bool(mob.get_meta("practice",false)):
+			save_character_progress()
 		clear_mob_windup(mob)
 		mob.hide()
 		if combat_target==mob:
@@ -3474,14 +3682,14 @@ func apply_mob_damage(mob: Node3D, actual: int):
 				mob.show()
 		)
 
-func combat_effect(center: Vector3, radius: float, id: int):
+func combat_effect(center: Vector3, radius: float, id: int, core_job: int = -1):
 	var fx := MeshInstance3D.new()
 	var ring := TorusMesh.new()
 	ring.inner_radius = 0.83
 	ring.outer_radius = 1.0
 	fx.mesh = ring
 	var mat := StandardMaterial3D.new()
-	var job := int(SKILLS[id]["job"]) if id>=0 else 0
+	var job := core_job if core_job>=0 else (int(SKILLS[id]["job"]) if id>=0 else 0)
 	mat.albedo_color = [Color("#f6aa39"),Color("#dd514a"),Color("#9669d9"),Color("#4ca6e5"),Color("#6abd88")][job]
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	fx.material_override = mat
@@ -3778,6 +3986,8 @@ func enter_player_death(attacker: String, source_type: String, damage: int):
 	if player_dead:
 		return
 	player_dead = true
+	core_combo = 0
+	refresh_core_hud()
 	locked_player = null
 	follow_player = null
 	if is_instance_valid(target_panel):
@@ -3865,6 +4075,7 @@ func use_revive_scroll():
 	for index in bag_items.keys():
 		if item_name(bag_items[index])==REVIVE_SCROLL:
 			take_item_count(bag_items,int(index),1)
+			save_character_progress()
 			recover_player(player.position)
 			combat_message(tr3("ฟื้นด้วยใบชุบ","Revived with scroll","使用复活券复活"))
 			return
