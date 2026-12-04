@@ -896,7 +896,7 @@ jobs:
               scene.trade_other_items = {0:scene.REVIVE_SCROLL,1:"Survivor shirt"}
               scene.gold = 100
               scene.trade_other_balance = 200
-              scene.open_trade()
+              scene._open_trade_session()
               if not scene.trade_active or not scene.bag.visible or scene.bag_tab!=4:
                   fail("Trade must open alongside inventory")
                   return
@@ -949,7 +949,7 @@ jobs:
               if scene.trade_active:
                   fail("Top-right X must cancel trade")
                   return
-              scene.open_trade("Test ally")
+              scene._open_trade_session("Test ally")
               print("PASS: Trade named columns and top-right cancellation")
               var old_bag = scene.bag_items.duplicate()
               var old_other = scene.trade_other_items.duplicate()
@@ -975,13 +975,13 @@ jobs:
               if scene.trade_active or scene.bag_items!=old_bag or scene.trade_other_items!=old_other or scene.gold!=100 or scene.trade_other_balance!=200:
                   fail("Other party withdrawal must cancel without asset changes")
                   return
-              scene.open_trade()
+              scene._open_trade_session()
               scene.trade_add(0)
               scene.trade_remove(0)
               if scene.trade_active or scene.bag_items!=old_bag:
                   fail("Own item withdrawal must cancel")
                   return
-              scene.open_trade()
+              scene._open_trade_session()
               scene.trade_add(0)
               scene.trade_add(0,true)
               scene.trade_set_gold(25)
@@ -995,13 +995,13 @@ jobs:
               if scene.gold!=115 or scene.trade_other_balance!=185 or scene.item_total(scene.bag_items,scene.REVIVE_SCROLL)!=2 or scene.bag_items.values().has("Starter sword") or not scene.trade_other_items.values().has("Starter sword"):
                   fail("Trade must transfer exactly the agreed items and gold")
                   return
-              scene.open_trade()
+              scene._open_trade_session()
               scene.trade_set_gold(10)
               scene.trade_set_gold(5)
               if scene.trade_active or scene.gold!=115:
                   fail("Gold reduction must cancel without transferring")
                   return
-              scene.open_trade()
+              scene._open_trade_session()
               for i in range(400):
                   scene.bag_items[i] = "Survivor shirt"
               scene.trade_add(0,true)
@@ -1011,7 +1011,7 @@ jobs:
                   fail("Trade must reject insufficient inventory capacity")
                   return
               scene.cancel_trade("Test end",false)
-              scene.open_trade()
+              scene._open_trade_session()
               for i in range(20):
                   if not scene.trade_add(i):
                       fail("Unable to offer all 20 items")
@@ -1029,7 +1029,7 @@ jobs:
                   return
               scene.bag_items = {0:{"item":scene.REVIVE_SCROLL,"stackable":true,"count":800},1:{"item":scene.REVIVE_SCROLL,"stackable":true,"count":400},2:{"item":"Locked material","stackable":true,"count":5,"bound":true},3:"Starter sword"}
               scene.trade_other_items = {0:{"item":scene.REVIVE_SCROLL,"stackable":true,"count":950}}
-              scene.open_trade()
+              scene._open_trade_session()
               scene.trade_choose_item(0)
               var quantity_dialog_found = false
               for child in scene.bag_content.get_children():
@@ -1122,7 +1122,29 @@ jobs:
               if scene.follow_player!=null:
                   fail("Follow toggle not cancelled")
                   return
+              if is_instance_valid(scene.hud_trade_button):
+                  fail("Trade shortcut must be absent from HUD")
+                  return
               scene.target_social_action(3)
+              if scene.trade_active or scene.bag.visible or scene.trade_request_partner!=target_living or not scene.trade_request_panel.visible:
+                  fail("Trade request must wait for recipient response")
+                  return
+              var request_serial = scene.trade_request_serial
+              if scene.request_trade(target_living) or scene.respond_trade_request(target_fallen,true,request_serial):
+                  fail("Duplicate request or wrong recipient response allowed")
+                  return
+              if not scene.respond_trade_request(target_living,false,request_serial) or scene.trade_active or scene.bag.visible or scene.trade_request_seconds!=0.0 or scene.combat_status.text!=scene.tr3("อีกฝ่ายไม่รับข้อเสนอ","The other player declined your offer","对方拒绝了你的交易请求"):
+                  fail("Declined trade must close request and display refusal")
+                  return
+              scene.target_social_action(3)
+              scene.tick_trade_request(31.0)
+              if scene.trade_active or scene.trade_request_seconds!=0.0 or scene.bag.visible:
+                  fail("Trade timeout must not open inventory")
+                  return
+              scene.target_social_action(3)
+              if scene.respond_trade_request(target_living,true,request_serial) or not scene.respond_trade_request(target_living,true,scene.trade_request_serial):
+                  fail("Trade must accept only current recipient response")
+                  return
               if not scene.trade_active or scene.trade_partner_name!=str(target_living.get_meta("title")) or scene.trade_partner_unit!=target_living:
                   fail("Target trade must use selected player's name and inventory")
                   return
@@ -1241,8 +1263,22 @@ jobs:
                   fail("Two-finger zoom must not change selected target")
                   return
               scene.update_camera()
-              scene.click_world(scene.camera.unproject_position(Vector3(0,0,-8)),true)
-              if not scene.pointer_move_active or scene.pointer_destination.distance_to(Vector3(0,0,-8))>0.1:
+              # Pick an unobstructed ground point inside the viewport, outside HUD and projected target bounds.
+              var ground_screen = Vector2.ZERO
+              var ground_world = Vector3.ZERO
+              var ground_found = false
+              for candidate in [Vector2(420,460),Vector2(640,470),Vector2(800,460),Vector2(520,510)]:
+                  var point = scene.ground_point_at(candidate)
+                  if point!=null and not scene.target_ui_at(candidate) and scene.pick_world_target(candidate)==null:
+                      ground_screen = candidate
+                      ground_world = point
+                      ground_found = true
+                      break
+              if not ground_found:
+                  fail("No unobstructed projected ground point available")
+                  return
+              scene.click_world(ground_screen,true)
+              if not scene.pointer_move_active or scene.pointer_destination.distance_to(ground_world)>0.1:
                   fail("PC ground click did not set movement destination")
                   return
               scene.cancel_pointer_move()
