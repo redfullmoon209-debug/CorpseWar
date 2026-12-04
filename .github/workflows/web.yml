@@ -164,9 +164,13 @@ jobs:
               if not scene.choose_character_job(1) or scene.choose_character_job(2):
                   fail("Class selection must be one-time and start at Lv10")
                   return
-              scene.character_level = 35
+              scene.character_level = 43
               scene.gold = 20000
               scene.core_quest_kills = scene.CORE_QUEST_KILLS
+              if scene.CORE_REQUIRED_LEVEL!=44 or scene.can_equip_core("Striker Core 1") or scene.buy_core(1) or scene.claim_core_quest():
+                  fail("Combat Core must remain locked until Lv44")
+                  return
+              scene.character_level = 44
               if not scene.claim_core_quest() or scene.claim_core_quest():
                   fail("Core 1 quest must reward once")
                   return
@@ -202,7 +206,7 @@ jobs:
               for mob in scene.combat_mobs:
                   if bool(mob.get_meta("is_boss",false)):
                       world_boss = mob
-                  elif bool(mob.get_meta("is_elite",false)) and int(mob.get_meta("level"))>=35:
+                  elif bool(mob.get_meta("is_elite",false)) and int(mob.get_meta("level"))>=scene.CORE_REQUIRED_LEVEL:
                       elite = mob
               if elite==null or world_boss==null or scene.core_drop_tier(elite,0.0)!=7 or scene.core_drop_tier(world_boss,0.0)!=9 or scene.core_drop_tier(ordinary,0.0)!=0 or scene.core_drop_tier(world_boss,1.0)!=0:
                   fail("Core 7 elite and Core 9 world boss drop rules failed")
