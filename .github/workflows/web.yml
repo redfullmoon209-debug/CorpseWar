@@ -166,18 +166,22 @@ jobs:
                   return
               scene.character_level = 34
               scene.gold = 20000
-              scene.support_sp = 20
+              scene.support_sp = 30
               scene.core_skill_rank = 0
               scene.core_quest_kills = scene.CORE_QUEST_KILLS
               if scene.CORE_REQUIRED_LEVEL!=35 or scene.can_equip_core("Striker Core 1") or scene.buy_core(1) or scene.claim_core_quest() or scene.upgrade_core_skill():
                   fail("Combat Core must remain locked until Lv35")
                   return
               scene.character_level = 35
-              if not scene.upgrade_core_skill() or scene.upgrade_core_skill() or scene.support_sp!=19 or scene.core_skill_effective_rank()!=1 or absf(scene.core_effective_multiplier(1)-1.6)>0.001:
+              if not scene.upgrade_core_skill() or scene.upgrade_core_skill() or scene.support_sp!=29 or scene.core_skill_effective_rank()!=1 or scene.core_effective_multiplier(1)!=2.0 or not scene.can_equip_core("Striker Core 1"):
                   fail("Core rank 1 must unlock at Lv35 for one SP")
                   return
-              for rank in range(2,6):
-                  scene.character_level = int(scene.CORE_SKILL_LEVELS[rank-1])-1
+              for tier in [3,5,7,9]:
+                  if scene.can_equip_core("Striker Core "+str(tier)) or scene.core_effective_multiplier(tier)!=1.0:
+                      fail("Core tier must not exceed trained skill rank")
+                      return
+              for rank in range(2,26):
+                  scene.character_level = scene.core_rank_required_level(rank)-1
                   if scene.upgrade_core_skill():
                       fail("Core rank upgraded before level requirement")
                       return
@@ -185,8 +189,12 @@ jobs:
                   if not scene.upgrade_core_skill() or scene.core_skill_effective_rank()!=rank:
                       fail("Core skill rank unlock failed")
                       return
-              if scene.character_level!=55 or scene.support_sp!=15 or scene.upgrade_core_skill() or absf(scene.core_effective_multiplier(9)-2.4)>0.001:
-                  fail("Core mastery must cap at rank 5 at Lv55")
+                  for tier in [1,3,5,7,9]:
+                      if scene.can_equip_core("Striker Core "+str(tier))!=(rank>=tier):
+                          fail("Item tier and skill rank gate mismatch")
+                          return
+              if scene.character_level!=55 or scene.support_sp!=5 or scene.upgrade_core_skill() or absf(scene.core_effective_multiplier(9)-2.4)>0.001 or scene.can_equip_core("Striker Core 25 MAX"):
+                  fail("Core mastery must cap at rank 25 at Lv55 while item cap stays 9")
                   return
               if not scene.claim_core_quest() or scene.claim_core_quest():
                   fail("Core 1 quest must reward once")
@@ -247,7 +255,7 @@ jobs:
               scene.progression_debug_override = false
               scene.refresh_core_hud()
               scene.refresh_exp_ui()
-              print("PASS: Combat Core SP rank gates Lv35–55, shop and quest, class and patch locks, fourth-hit damage, Elite/Boss drops")
+              print("PASS: Combat Core 25 SP ranks Lv35–55 and matching item tier, shop and quest, class and patch locks, fourth-hit damage, Elite/Boss drops")
               print("PASS: Starter attributes, class progression, defense, crit, penetration, damage variance, block limits")
               print("PASS: EXP table Lv400, patch cap Lv100, EXP carry, one reward per defeat, no training EXP")
               scene.bag_tab = 3
