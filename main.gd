@@ -1266,7 +1266,7 @@ func quest_summary() -> String:
 func roster_text(names: Array[String], empty: String) -> String:
 	if names.is_empty():
 		return empty
-	return "\n".join(names)
+	return "\n".join(PackedStringArray(names))
 
 func refresh_hud_tracker():
 	if not is_instance_valid(hud_tracker_text):
@@ -1276,11 +1276,11 @@ func refresh_hud_tracker():
 		1: hud_tracker_text.text = str(target_party_names.size()+1)+"/5  ·  "+character_name+"\n"+roster_text(target_party_names,tr3("ยังไม่มีสมาชิกเพิ่ม","No other members","暂无其他队员"))
 		2: hud_tracker_text.text = tr3("ยังไม่มีกิลด์ (ระบบกิลด์ยังไม่เปิด)","No guild (not yet enabled)","暂无公会（尚未开放）")
 		3: hud_tracker_text.text = roster_text(target_friend_names,tr3("ยังไม่มีเพื่อน","No friends yet","暂无好友"))
-	for i in range(hud_tracker_buttons.size()):
-		hud_tracker_buttons[i].add_theme_stylebox_override("normal",flat(Color("#52636b") if i==hud_tracker_tab else Color("#303c43")))
 
 func set_hud_tracker(tab: int):
 	hud_tracker_tab = clampi(tab,0,3)
+	for i in range(hud_tracker_buttons.size()):
+		hud_tracker_buttons[i].add_theme_stylebox_override("normal",flat(Color("#52636b") if i==hud_tracker_tab else Color("#303c43")))
 	refresh_hud_tracker()
 
 func hud():
@@ -1333,7 +1333,7 @@ func hud():
 		hud_menu_buttons.append(b)
 	hud_trade_button = null
 	refresh_hud_menu_labels()
-	refresh_hud_tracker()
+	set_hud_tracker(0)
 	stick = ColorRect.new()
 	stick.color = Color(1,1,1,0.18)
 	stick.size = Vector2(140,140)
@@ -1494,7 +1494,7 @@ func close_hud_menu():
 		hud_menu_panel.hide()
 
 func open_hud_menu(kind: int):
-	if not active or player_dead or trade_active or kind<0 or kind>2:
+	if not active or player_dead or trade_active or trade_request_seconds>0.0 or kind<0 or kind>2:
 		return
 	if hud_menu_open() and hud_menu_kind==kind:
 		close_hud_menu()
@@ -2501,7 +2501,7 @@ func gm_test_incoming_trade():
 			return
 
 func request_trade(partner: Node3D) -> bool:
-	if not active or player_dead or trade_active or bag.visible or trade_request_seconds>0.0 or not target_is_player(partner) or locked_player!=partner or float(partner.get_meta("hp",0.0))<=0.0:
+	if not active or player_dead or trade_active or bag.visible or hud_menu_open() or trade_request_seconds>0.0 or not target_is_player(partner) or locked_player!=partner or float(partner.get_meta("hp",0.0))<=0.0:
 		return false
 	clear_trade_request()
 	trade_request_partner = partner
@@ -3701,7 +3701,7 @@ func support_tick(delta: float):
 		ally.set_meta("hp",minf(max_health(ally),hp))
 		ally.set_meta("mp",minf(max_mana(ally),float(ally.get_meta("mp"))))
 		update_support_ally(ally)
-	if not support_queue.is_empty() and is_instance_valid(bag) and not bag.visible and motion_duration<=0.0 and revive_remaining<=0.0:
+	if not support_queue.is_empty() and is_instance_valid(bag) and not bag.visible and not hud_menu_open() and motion_duration<=0.0 and revive_remaining<=0.0:
 		support_cast_timer -= delta
 		if support_cast_timer<=0.0:
 			var id: int = support_queue.pop_front()
@@ -3770,7 +3770,7 @@ func select_world_target(unit: Node3D):
 	refresh_target_panel()
 
 func cycle_target_kind(players: bool):
-	if not active or player_dead or bag.visible:
+	if not active or player_dead or bag.visible or hud_menu_open():
 		return
 	var candidates: Array[Node3D] = []
 	var units := support_allies if players else combat_mobs
@@ -4073,7 +4073,7 @@ func refresh_target_panel():
 	target_panel.size.y = 136.0 if fallen else (105.0 if is_player else 70.0)
 
 func target_social_action(action: int):
-	if player_dead or not target_is_player(locked_player) or bag.visible:
+	if player_dead or not target_is_player(locked_player) or bag.visible or hud_menu_open():
 		return
 	var name := str(locked_player.get_meta("title"))
 	match action:
@@ -4116,7 +4116,7 @@ func open_target_whisper(name: String):
 	target_whisper.popup_centered(Vector2i(420,150))
 
 func revive_locked_player():
-	if player_dead or bag.visible or not target_is_player(locked_player) or float(locked_player.get_meta("hp",0.0))>0.0:
+	if player_dead or bag.visible or hud_menu_open() or not target_is_player(locked_player) or float(locked_player.get_meta("hp",0.0))>0.0:
 		return
 	if revive_scroll_count()==0:
 		open_target_scroll_shop()
