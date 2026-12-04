@@ -1522,6 +1522,50 @@ jobs:
               scene.bag_tab = old_bag_tab
               scene.draw_bag()
               print("PASS: Portrait storage stacked vertically and restored to landscape")
+              var old_layouts = scene.hud_custom.duplicate(true)
+              var old_device = scene.device_settings.duplicate(true)
+              scene.hud_custom = {"landscape":{},"portrait":{}}
+              scene.apply_gameplay_layout(Vector2(1280,720))
+              var attack_default = scene.basic_button.position
+              var attack_scale = scene.basic_button.scale
+              scene.begin_hud_editor()
+              if not scene.hud_editing or not scene.hud_edit_controls.has("attack") or not scene.hud_edit_controls.has("map_button_0") or not scene.hud_edit_controls.has("menu_button_0"):
+                  fail("HUD editor must register main and nested gameplay buttons")
+                  return
+              scene.hud_move_resize("attack",Vector2(-90,-50),1.25)
+              var changed_attack = scene.basic_button.position
+              if changed_attack.distance_to(attack_default)<10 or scene.basic_button.scale.x<=attack_scale.x or not scene.hud_custom["landscape"].has("attack"):
+                  fail("HUD editor must move and resize attack button")
+                  return
+              scene.apply_gameplay_layout(Vector2(720,1280))
+              if not scene.hud_custom["portrait"].is_empty():
+                  fail("Landscape HUD must not overwrite portrait")
+                  return
+              scene.apply_gameplay_layout(Vector2(1280,720))
+              if scene.basic_button.position.distance_to(changed_attack)>0.1:
+                  fail("HUD customization must survive orientation change")
+                  return
+              scene.reset_hud_orientation()
+              if scene.basic_button.position.distance_to(attack_default)>0.1 or not scene.hud_custom["landscape"].is_empty():
+                  fail("HUD reset must restore default positions and scales")
+                  return
+              scene.end_hud_editor(false)
+              scene.close_hud_menu()
+              scene.device_settings["quality"]=0
+              scene.device_settings["players"]=false
+              scene.device_settings["music_on"]=false
+              scene.apply_device_graphics()
+              scene.apply_game_audio()
+              if Engine.max_fps!=30 or scene.support_allies[0].visible or not AudioServer.is_bus_mute(AudioServer.get_bus_index("Music")):
+                  fail("Graphics and audio options must apply")
+                  return
+              scene.device_settings=old_device
+              scene.hud_custom=old_layouts
+              scene.apply_device_graphics()
+              scene.apply_game_audio()
+              scene.apply_gameplay_layout(Vector2(1280,720))
+              print("PASS: Editable HUD, independent orientations, reset, graphics and audio settings")
+
               print("PASS: Portrait and landscape full-screen HUD bounds, menu, fitted bag, bottom anchored controls and preserved character state")
               print("PASS: Collapsible menu icon grid, independent panels, five HUD zones, character bars, target HP and live buff timers")
               var saved_accounts = scene.local_accounts.duplicate(true)
