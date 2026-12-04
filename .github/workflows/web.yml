@@ -1492,6 +1492,22 @@ jobs:
               scene.apply_gameplay_layout(Vector2(1280,720))
               print("PASS: Portrait and landscape full-screen HUD bounds, menu, fitted bag, bottom anchored controls and preserved character state")
               print("PASS: Collapsible menu icon grid, independent panels, five HUD zones, character bars, target HP and live buff timers")
+              var saved_accounts = scene.local_accounts.duplicate(true)
+              scene.prepare_gm_sandbox()
+              scene.load_support_progress()
+              scene.load_death_preference()
+              if not scene.gm_sandbox_mode or not scene.progression_debug_override or not scene.gm_test_enabled() or scene.character_name!="GM Test" or scene.support_sp!=100:
+                  fail("Web GM sandbox initialization failed")
+                  return
+              if not scene.gm_set_class(3) or not scene.gm_set_level(55) or not scene.gm_add_gold(1000000):
+                  fail("Sandbox GM commands failed")
+                  return
+              if scene.character_job!=3 or scene.character_level!=55 or scene.gold!=1000000 or not scene.save_character_progress() or scene.local_accounts!=saved_accounts:
+                  fail("Sandbox changes must not alter normal profiles")
+                  return
+              scene.save_support_progress()
+              scene.set_auto_revive_scroll(true)
+              print("PASS: Explicit unsaved GM sandbox, class/level/gold controls and isolated normal profiles")
               print("PASS: Top-right minimap, aligned bag, target locks and five bounded zoom levels")
               quit(0)
           EOF
