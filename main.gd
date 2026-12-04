@@ -96,6 +96,20 @@ var mouse_world_pending := false
 var mouse_orbit_active := false
 var target_minimap: Panel
 var hud_bag_button: Button
+var hud_menu_buttons: Array[Button] = []
+var hud_profile_panel: Panel
+var hud_hp_bar: ProgressBar
+var hud_mp_bar: ProgressBar
+var hud_hp_text: Label
+var hud_job_label: Label
+var hud_tracker: Panel
+var hud_tracker_buttons: Array[Button] = []
+var hud_tracker_text: Label
+var hud_tracker_tab := 0
+var hud_menu_panel: Panel
+var hud_menu_content: Control
+var hud_menu_kind := -1
+var hud_social_tab := 0
 var hud_trade_button: Button # Retained null for regression checks; no HUD trade shortcut.
 var trade_request_partner: Node3D
 var trade_request_seconds := 0.0
@@ -372,6 +386,9 @@ func _ready():
 	loading("CORPSE WAR", login)
 
 func reset_ui():
+	hud_menu_kind = -1
+	hud_tracker_tab = 0
+	hud_social_tab = 0
 	clear_trade_request()
 	cancel_pointer_move()
 	mouse_world_pending = false
@@ -825,8 +842,9 @@ func refresh_core_hud():
 func core_feedback(message: String):
 	core_status = message
 	combat_message(message)
-	if is_instance_valid(bag) and bag.visible and bag_tab==5:
-		draw_bag()
+	if hud_menu_open():
+		draw_hud_menu()
+	refresh_hud_tracker()
 
 func claim_test_weapons() -> bool:
 	if not core_access() or character_level<10 or character_job==0 or test_weapons_claimed:
@@ -963,6 +981,7 @@ func grant_exp(amount: int) -> int:
 	return character_level-old_level
 
 func refresh_exp_ui():
+	refresh_hud_profile()
 	if not is_instance_valid(exp_bar) or not is_instance_valid(exp_label):
 		return
 	var capped := character_level >= OPEN_LEVEL_CAP
@@ -1062,7 +1081,7 @@ func gameplay():
 	trade_review = false
 	trade_other_items = {0:"Survivor shirt",1:{"item":REVIVE_SCROLL,"count":10,"stackable":true},2:"Starter sword"}
 	trade_other_balance = 100
-	if bag_tab==4:
+	if bag_tab<0 or bag_tab>3:
 		bag_tab = 0
 	core_combo = 0
 	combat_mobs.clear()
@@ -1204,31 +1223,117 @@ func spawn_mob(pos: Vector3, kind: int, size_factor: float, practice := false):
 	warning.hide()
 	combat_mobs.append(mob)
 
+func make_hud_bar(parent: Control, pos: Vector2, color: Color) -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.show_percentage = false
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_theme_stylebox_override("background",flat(Color("#323c43")))
+	bar.add_theme_stylebox_override("fill",flat(color))
+	at(parent,bar,pos,Vector2(306,18))
+	return bar
+
+func hud_overlay_text(parent: Control, pos: Vector2) -> Label:
+	var label := label_at(parent,"",pos,Vector2(306,18))
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_font_size_override("font_size",12)
+	label.add_theme_color_override("font_outline_color",Color.BLACK)
+	label.add_theme_constant_override("outline_size",4)
+	label.clip_text = true
+	return label
+
+func refresh_hud_profile():
+	if not is_instance_valid(hud_profile_panel):
+		return
+	combat_health_label.text = character_name
+	hud_job_label.text = (tr3("ผู้เล่นทั่วไป","Survivor","幸存者") if character_job==0 else str(CORE_JOB_NAMES[character_job]))+"   |   Lv."+str(character_level)
+	hud_hp_bar.max_value = max_health()
+	hud_hp_bar.value = combat_health
+	hud_hp_text.text = "HP "+str(roundi(combat_health))+"/"+str(roundi(max_health()))
+	hud_mp_bar.max_value = max_mana()
+	hud_mp_bar.value = combat_energy
+	combat_energy_label.text = "MP "+str(floori(combat_energy))+"/"+str(roundi(max_mana()))
+
+func quest_summary() -> String:
+	if character_job==0:
+		return tr3("เปลี่ยนอาชีพ Lv.10","Class change at Lv.10","10级转职")+"\nLv."+str(character_level)+"/10"
+	if core_quest_claimed:
+		return tr3("เควส Core 1 สำเร็จแล้ว","Core 1 quest completed","核心1任务已完成")
+	if character_level<CORE_REQUIRED_LEVEL:
+		return tr3("ปลดล็อกเควส Core ที่ Lv.35","Core quest unlocks Lv.35","35级解锁核心任务")
+	return tr3("กำจัดมอนสเตอร์ปกติ","Defeat normal monsters","击败普通怪物")+" "+str(core_quest_kills)+"/"+str(CORE_QUEST_KILLS)
+
+func roster_text(names: Array[String], empty: String) -> String:
+	if names.is_empty():
+		return empty
+	return "\n".join(names)
+
+func refresh_hud_tracker():
+	if not is_instance_valid(hud_tracker_text):
+		return
+	match hud_tracker_tab:
+		0: hud_tracker_text.text = quest_summary()
+		1: hud_tracker_text.text = str(target_party_names.size()+1)+"/5  ·  "+character_name+"\n"+roster_text(target_party_names,tr3("ยังไม่มีสมาชิกเพิ่ม","No other members","暂无其他队员"))
+		2: hud_tracker_text.text = tr3("ยังไม่มีกิลด์ (ระบบกิลด์ยังไม่เปิด)","No guild (not yet enabled)","暂无公会（尚未开放）")
+		3: hud_tracker_text.text = roster_text(target_friend_names,tr3("ยังไม่มีเพื่อน","No friends yet","暂无好友"))
+	for i in range(hud_tracker_buttons.size()):
+		hud_tracker_buttons[i].add_theme_stylebox_override("normal",flat(Color("#52636b") if i==hud_tracker_tab else Color("#303c43")))
+
+func set_hud_tracker(tab: int):
+	hud_tracker_tab = clampi(tab,0,3)
+	refresh_hud_tracker()
+
 func hud():
-	var name_label := Label.new()
-	name_label.text = character_name+"  |  Lv."+str(character_level)+"  |  HP "+str(roundi(combat_health))+"/"+str(roundi(max_health()))
-	name_label.position = Vector2(20,15)
-	ui.add_child(name_label)
-	combat_health_label = name_label
-	exp_bar = ProgressBar.new()
-	exp_bar.show_percentage = false
-	exp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	exp_bar.add_theme_stylebox_override("background",flat(Color("#323c43")))
-	exp_bar.add_theme_stylebox_override("fill",flat(Color("#e5b34f")))
-	at(ui,exp_bar,Vector2(20,111),Vector2(300,15))
-	exp_label = label_at(ui,"",Vector2(20,128),Vector2(330,24))
-	exp_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	exp_label.add_theme_font_size_override("font_size",14)
-	exp_notice = label_at(ui,"",Vector2(20,153),Vector2(340,28))
+	hud_profile_panel = Panel.new()
+	hud_profile_panel.add_theme_stylebox_override("panel",flat(Color(0.08,0.12,0.14,0.84)))
+	at(ui,hud_profile_panel,Vector2(8,8),Vector2(326,138))
+	combat_health_label = label_at(hud_profile_panel,character_name,Vector2(10,4),Vector2(306,28))
+	combat_health_label.add_theme_font_size_override("font_size",19)
+	combat_health_label.clip_text = true
+	hud_job_label = label_at(hud_profile_panel,"",Vector2(10,31),Vector2(306,23))
+	hud_job_label.add_theme_font_size_override("font_size",15)
+	hud_hp_bar = make_hud_bar(hud_profile_panel,Vector2(10,57),Color("#bd4947"))
+	hud_hp_text = hud_overlay_text(hud_profile_panel,Vector2(10,57))
+	hud_mp_bar = make_hud_bar(hud_profile_panel,Vector2(10,80),Color("#417dc5"))
+	combat_energy_label = hud_overlay_text(hud_profile_panel,Vector2(10,80))
+	exp_bar = make_hud_bar(hud_profile_panel,Vector2(10,103),Color("#c59a3f"))
+	exp_label = hud_overlay_text(hud_profile_panel,Vector2(10,103))
+	exp_notice = label_at(ui,"",Vector2(8,302),Vector2(326,28))
 	exp_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	exp_notice.add_theme_color_override("font_color",Color("#ffe078"))
-	exp_notice.add_theme_font_size_override("font_size",15)
+	exp_notice.add_theme_font_size_override("font_size",14)
 	exp_notice.hide()
+	refresh_hud_profile()
 	refresh_exp_ui()
+	hud_tracker = Panel.new()
+	hud_tracker.add_theme_stylebox_override("panel",flat(Color(0.08,0.12,0.14,0.76)))
+	at(ui,hud_tracker,Vector2(8,152),Vector2(326,146))
+	hud_tracker_buttons.clear()
+	for i in range(4):
+		var button := fixed_button(hud_tracker,"",Vector2(6+i*79,6),Vector2(77,32),func(): set_hud_tracker(i))
+		button.add_theme_font_size_override("font_size",14)
+		button.focus_mode = Control.FOCUS_NONE
+		hud_tracker_buttons.append(button)
+	var scroll := ScrollContainer.new()
+	at(hud_tracker,scroll,Vector2(9,44),Vector2(308,94))
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	hud_tracker_text = Label.new()
+	hud_tracker_text.custom_minimum_size.x = 288
+	hud_tracker_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hud_tracker_text.add_theme_font_size_override("font_size",15)
+	scroll.add_child(hud_tracker_text)
 	hud_bag_button = fixed_button(ui,tr3("กระเป๋า","Bag","背包"),Vector2(1004,8),Vector2(110,42),toggle_bag)
 	hud_bag_button.focus_mode = Control.FOCUS_NONE
 	hud_bag_button.add_theme_font_size_override("font_size",16)
+	hud_menu_buttons.clear()
+	for i in range(3):
+		var b := fixed_button(ui,"",Vector2(912-i*92,8),Vector2(88,42),func(): open_hud_menu(i))
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_font_size_override("font_size",15)
+		hud_menu_buttons.append(b)
 	hud_trade_button = null
+	refresh_hud_menu_labels()
+	refresh_hud_tracker()
 	stick = ColorRect.new()
 	stick.color = Color(1,1,1,0.18)
 	stick.size = Vector2(140,140)
@@ -1263,6 +1368,11 @@ func hud():
 	theme.set_stylebox("hover","Button",flat(Color("#ded7c8")))
 	theme.set_stylebox("pressed","Button",flat(Color("#aaa9a5")))
 	bag.theme = theme
+	hud_menu_panel = Panel.new()
+	hud_menu_panel.theme = theme
+	hud_menu_panel.add_theme_stylebox_override("panel",flat(Color(0.94,0.90,0.81,0.95)))
+	at(ui,hud_menu_panel,Vector2(280,160),Vector2(720,400))
+	hud_menu_panel.hide()
 	draw_bag()
 	bag.hide()
 	create_gm_ui()
@@ -1298,6 +1408,8 @@ func label_at(parent: Control, text: String, pos: Vector2, extent: Vector2) -> L
 	return l
 
 func change_tab(tab: int):
+	if tab<0 or tab>3:
+		return
 	bag_tab = tab
 	selected = -1
 	selected_equip = ""
@@ -1306,6 +1418,9 @@ func change_tab(tab: int):
 
 func change_lang(lang: int):
 	bag_lang = lang
+	refresh_hud_menu_labels()
+	refresh_hud_profile()
+	refresh_hud_tracker()
 	refresh_exp_ui()
 	if is_instance_valid(hud_bag_button):
 		hud_bag_button.text = tr3("กระเป๋า","Bag","背包")
@@ -1321,6 +1436,8 @@ func change_lang(lang: int):
 	refresh_combat_slots()
 	refresh_target_panel()
 	draw_bag()
+	if hud_menu_open():
+		draw_hud_menu()
 
 func draw_bag():
 	if skill_demo_tween != null and skill_demo_tween.is_valid():
@@ -1341,9 +1458,6 @@ func draw_bag():
 		var b := fixed_button(bag_content,tabs[i],Vector2(18+i*170,14),Vector2(164,46),func(): change_tab(i))
 		if bag_tab == i:
 			b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
-	var core_tab := fixed_button(bag_content,tr3("ร้าน / เควส Core","Core shop / quest","核心商店/任务"),Vector2(704,14),Vector2(184,46),func(): change_tab(5))
-	if bag_tab==5:
-		core_tab.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
 	for i in range(3):
 		var b := fixed_button(bag_content,["TH","EN","CN"][i],Vector2(895+i*65,14),Vector2(58,46),func(): change_lang(i))
 		if bag_lang == i:
@@ -1357,44 +1471,130 @@ func draw_bag():
 		draw_storage()
 	elif bag_tab == 2:
 		draw_character_info()
-	elif bag_tab == 5:
-		draw_core_shop()
 	else:
 		draw_skills()
 	label_at(bag_content,tr3("เงิน: ","Gold: ","金币: ")+str(gold)+"     Cash (Test): "+str(test_cash)+"     Bonus Cash: 0",Vector2(22,600),Vector2(850,38))
 
-func draw_core_shop():
-	label_at(bag_content,tr3("แกนพลังต่อสู้ · แพตช์ Lv.1–100","Combat Core · Lv.1–100 patch","战斗核心 · 1–100级版本"),Vector2(24,78),Vector2(1120,40))
-	label_at(bag_content,tr3("สวมใส่ Lv.35 · ตีปกติ 3 ครั้ง ครั้งที่ 4 ปลดปล่อยพลัง","Equip Lv.35 · 3 normal hits, empowered fourth hit","35级装备 · 三次普攻后第四次强化"),Vector2(24,120),Vector2(1120,35))
-	var access := core_access()
-	if not access:
-		label_at(bag_content,tr3("กลับเซฟโซนเพื่อใช้ร้านและรับรางวัล","Return to safe zone to shop and claim","返回安全区购买和领取"),Vector2(24,160),Vector2(1120,30))
+func refresh_hud_menu_labels():
+	var names := [tr3("ร้านค้า","Shop","商店"),tr3("เควส","Quest","任务"),tr3("โซเชียล","Social","社交")]
+	for i in range(hud_menu_buttons.size()):
+		if is_instance_valid(hud_menu_buttons[i]):
+			hud_menu_buttons[i].text = names[i]
+	var tracker_names := [tr3("เควส","Quest","任务"),tr3("ปาร์ตี้","Party","队伍"),tr3("กิลด์","Guild","公会"),tr3("เพื่อน","Friends","好友")]
+	for i in range(hud_tracker_buttons.size()):
+		if is_instance_valid(hud_tracker_buttons[i]):
+			hud_tracker_buttons[i].text = tracker_names[i]
+
+func hud_menu_open() -> bool:
+	return is_instance_valid(hud_menu_panel) and hud_menu_panel.visible
+
+func close_hud_menu():
+	hud_menu_kind = -1
+	if is_instance_valid(hud_menu_panel):
+		hud_menu_panel.hide()
+
+func open_hud_menu(kind: int):
+	if not active or player_dead or trade_active or kind<0 or kind>2:
+		return
+	if hud_menu_open() and hud_menu_kind==kind:
+		close_hud_menu()
+		return
+	if bag.visible:
+		bag.hide()
+	if is_instance_valid(gm_panel):
+		gm_panel.hide()
+	if is_instance_valid(support_panel):
+		support_panel.hide()
+	cancel_revive()
+	cancel_pointer_move()
+	mouse_world_pending = false
+	mouse_orbit_active = false
+	touches.clear()
+	target_touch_start.clear()
+	move_axis = Vector2.ZERO
+	move_id = -1
+	pinch = 0.0
+	hud_menu_kind = kind
+	hud_menu_panel.show()
+	draw_hud_menu()
+
+func draw_hud_menu():
+	if not hud_menu_open():
+		return
+	for child in hud_menu_panel.get_children():
+		hud_menu_panel.remove_child(child)
+		child.queue_free()
+	hud_menu_content = Control.new()
+	at(hud_menu_panel,hud_menu_content,Vector2.ZERO,hud_menu_panel.size)
+	var titles := [tr3("ร้านค้า","Shop","商店"),tr3("เควส","Quest","任务"),tr3("โซเชียล","Social","社交")]
+	var heading := label_at(hud_menu_content,titles[hud_menu_kind],Vector2(16,10),Vector2(400,38))
+	heading.add_theme_font_size_override("font_size",23)
+	for i in range(3):
+		fixed_button(hud_menu_content,["TH","EN","CN"][i],Vector2(474+i*54,12),Vector2(50,34),func(): change_lang(i))
+	var close := fixed_button(hud_menu_content,"X",Vector2(646,10),Vector2(58,38),close_hud_menu)
+	close.add_theme_stylebox_override("normal",flat(Color("#b94141")))
+	close.add_theme_color_override("font_color",Color.WHITE)
+	match hud_menu_kind:
+		0: draw_hud_shop()
+		1: draw_hud_quest()
+		2: draw_hud_social()
+
+func draw_hud_shop():
+	var p := hud_menu_content
+	label_at(p,"Gold: "+str(gold)+"   |   Combat Core Lv.35+",Vector2(16,56),Vector2(680,30))
 	if character_job==0:
-		label_at(bag_content,tr3("เลือกอาชีพเมื่อ Lv.10 (เลือกได้ครั้งเดียว)","Choose a class at Lv.10 (one time)","10级选择职业（仅一次）"),Vector2(24,205),Vector2(1100,40))
+		label_at(p,tr3("ร้าน Core เปิดหลังเปลี่ยนอาชีพ","Core shop opens after class change","转职后开放核心商店"),Vector2(16,105),Vector2(680,40))
+		return
+	for i in range(5):
+		var tier := int(CORE_LEVELS[i])
+		var y := 91+i*49
+		label_at(p,core_item_name(character_job,tier)+"  ·  "+str(roundi(core_multiplier(tier)*100.0))+"%  ·  SP "+str(tier),Vector2(16,y),Vector2(430,42))
+		if CORE_PRICES.has(tier):
+			var buy := fixed_button(p,tr3("ซื้อ ","Buy ","购买 ")+str(CORE_PRICES[tier]),Vector2(470,y),Vector2(226,42),func(): buy_core(tier))
+			buy.disabled = not core_access() or character_level<CORE_REQUIRED_LEVEL or gold<int(CORE_PRICES[tier])
+		else:
+			label_at(p,tr3("ดรอป Elite","Elite drop","精英掉落") if tier==7 else tr3("ดรอป Boss","Boss drop","首领掉落"),Vector2(470,y),Vector2(226,42))
+	label_at(p,core_status if not core_status.is_empty() else tr3("ซื้อได้ในเซฟโซน · ขั้น 13–25 ยังไม่เปิด","Buy in safe zone · Tiers 13–25 locked","安全区购买 · 13–25阶未开放"),Vector2(16,346),Vector2(680,40))
+
+func draw_hud_quest():
+	var p := hud_menu_content
+	label_at(p,quest_summary(),Vector2(16,57),Vector2(680,58))
+	if character_job==0:
+		label_at(p,tr3("เลือกอาชีพในเซฟโซนเมื่อ Lv.10","Choose a class in safe zone at Lv.10","10级在安全区转职"),Vector2(16,120),Vector2(680,36))
 		for job in range(1,5):
-			var b := fixed_button(bag_content,str(CORE_JOB_NAMES[job]),Vector2(24+(job-1)*282,255),Vector2(270,68),func(): choose_character_job(job))
-			b.disabled = not access or character_level<10
+			var b := fixed_button(p,str(CORE_JOB_NAMES[job]),Vector2(16+((job-1)%2)*344,166+floori(float(job-1)/2.0)*58),Vector2(336,50),func(): choose_character_job(job))
+			b.disabled = not core_access() or character_level<10
 	else:
-		label_at(bag_content,tr3("อาชีพ: ","Class: ","职业：")+str(CORE_JOB_NAMES[character_job]),Vector2(24,200),Vector2(630,32))
-		var weapons := fixed_button(bag_content,tr3("รับอาวุธทดลองฟรี 2 ชนิด","Claim 2 free test weapons","领取两种免费测试武器"),Vector2(690,190),Vector2(470,42),claim_test_weapons)
-		weapons.disabled = not access or character_level<10 or test_weapons_claimed
+		var weapons := fixed_button(p,tr3("รับอาวุธทดลองฟรี 2 ชนิด","Claim 2 free test weapons","领取两种免费测试武器"),Vector2(16,130),Vector2(680,52),claim_test_weapons)
+		weapons.disabled = not core_access() or character_level<10 or test_weapons_claimed
 		if test_weapons_claimed:
 			weapons.text = tr3("รับอาวุธทดลองแล้ว","Test weapons claimed","已领取测试武器")
-		for i in range(5):
-			var tier := int(CORE_LEVELS[i])
-			var x := 24.0+i*230.0
-			label_at(bag_content,core_item_name(character_job,tier),Vector2(x,242),Vector2(225,35))
-			label_at(bag_content,str(roundi(core_multiplier(tier)*100.0))+"% · SP "+str(tier),Vector2(x,280),Vector2(220,35))
-			if CORE_PRICES.has(tier):
-				var b := fixed_button(bag_content,tr3("ซื้อ ","Buy ","购买 ")+str(CORE_PRICES[tier]),Vector2(x,322),Vector2(212,52),func(): buy_core(tier))
-				b.disabled = not access or character_level<CORE_REQUIRED_LEVEL or gold<int(CORE_PRICES[tier])
-			else:
-				label_at(bag_content,tr3("ดรอป Elite","Elite drop","精英掉落") if tier==7 else tr3("ดรอป World Boss","World Boss drop","世界首领掉落"),Vector2(x,322),Vector2(220,48))
-		label_at(bag_content,tr3("เควส Core 1: กำจัดมอนสเตอร์ปกติ ","Core 1 quest: defeat normal monsters ","核心1任务：击败普通怪物 ")+str(core_quest_kills)+"/"+str(CORE_QUEST_KILLS),Vector2(24,405),Vector2(1100,42))
-		var claim := fixed_button(bag_content,tr3("รับแล้ว","Claimed","已领取") if core_quest_claimed else tr3("รับ Core 1","Claim Core 1","领取核心1"),Vector2(24,451),Vector2(300,52),func(): claim_core_quest())
-		claim.disabled = not access or character_level<CORE_REQUIRED_LEVEL or core_quest_claimed or core_quest_kills<CORE_QUEST_KILLS
-	label_at(bag_content,tr3("ขั้น 13–25 ยังไม่เปิด · ไม่มีระบบคราฟในแพตช์นี้","Tiers 13–25 locked · No crafting this patch","13–25阶未开放 · 本版本无合成"),Vector2(24,520),Vector2(1100,35))
-	label_at(bag_content,core_status,Vector2(24,560),Vector2(1100,30))
+		var claim := fixed_button(p,tr3("รับแล้ว","Claimed","已领取") if core_quest_claimed else tr3("รับรางวัล Core 1","Claim Core 1 reward","领取核心1奖励"),Vector2(16,198),Vector2(680,52),claim_core_quest)
+		claim.disabled = not core_access() or character_level<CORE_REQUIRED_LEVEL or core_quest_claimed or core_quest_kills<CORE_QUEST_KILLS
+	label_at(p,core_status if not core_status.is_empty() else tr3("รับรางวัลในเซฟโซน","Claim rewards in safe zone","安全区领取奖励"),Vector2(16,346),Vector2(680,40))
+
+func draw_hud_social():
+	var p := hud_menu_content
+	for i in range(2):
+		var b := fixed_button(p,tr3("เพื่อน","Friends","好友") if i==0 else tr3("กิลด์","Guild","公会"),Vector2(16+i*344,57),Vector2(336,42),func(): hud_social_tab=i; draw_hud_menu())
+		if i==hud_social_tab:
+			b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
+	var scroll := ScrollContainer.new()
+	at(p,scroll,Vector2(16,112),Vector2(688,270))
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var list := VBoxContainer.new()
+	list.custom_minimum_size.x = 660
+	scroll.add_child(list)
+	if hud_social_tab==0:
+		var l := Label.new()
+		l.text = roster_text(target_friend_names,tr3("ยังไม่มีเพื่อน · เพิ่มจากผู้เล่นเป้าหมาย","No friends yet · Add from selected player","暂无好友 · 从选中玩家添加"))
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		list.add_child(l)
+	else:
+		var l := Label.new()
+		l.text = tr3("ยังไม่มีกิลด์ · ระบบกิลด์ออนไลน์ยังไม่เปิด","No guild · Online guild system not yet enabled","暂无公会 · 在线公会系统尚未开放")
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		list.add_child(l)
 
 const INVENTORY_SLOT := 64.0
 
@@ -2360,6 +2560,7 @@ func tick_trade_request(delta: float):
 		update_trade_request_label()
 
 func _open_trade_session(partner_name: String = "Test ally", partner: Node3D = null):
+	close_hud_menu()
 	cancel_pointer_move()
 	if player_dead or not active or trade_active:
 		return
@@ -2878,6 +3079,7 @@ func transfer_gold(amount: int, withdraw: bool):
 	draw_bag()
 
 func toggle_bag():
+	close_hud_menu()
 	if trade_request_seconds>0.0 and not trade_request_incoming:
 		cancel_trade_request(tr3("ยกเลิกคำขอแลกเปลี่ยนแล้ว","Trade request cancelled","已取消交易请求"))
 	cancel_pointer_move()
@@ -3003,7 +3205,6 @@ func create_combat_hud():
 	dash_speed_label = label_at(combat_hud,"",Vector2(950,318),Vector2(280,28))
 	dash_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	dash_speed_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	combat_energy_label = label_at(combat_hud,"",Vector2(20,45),Vector2(300,30))
 	create_target_panel()
 	combat_status = label_at(combat_hud,"",Vector2(350,610),Vector2(580,44))
 	combat_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -3224,7 +3425,7 @@ func create_support_hud():
 	support_toggle = fixed_button(combat_hud,tr3("บัฟ","Buff","增益"),Vector2(876,535),Vector2(76,76),toggle_support_panel)
 	support_toggle.focus_mode = Control.FOCUS_NONE
 	support_toggle.add_theme_stylebox_override("normal",flat(Color("#367a56")))
-	support_status = label_at(combat_hud,"",Vector2(20,78),Vector2(430,30))
+	support_status = label_at(combat_hud,"",Vector2(8,334),Vector2(326,30))
 	support_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	support_status.add_theme_font_size_override("font_size",15)
 	support_panel = Panel.new()
@@ -3296,13 +3497,13 @@ func refresh_special_hud():
 	support_special_label.text = support_description(item)+" | "+(str(support_recipient.get_meta("title","Self")) if is_instance_valid(support_recipient) else "Self")
 
 func toggle_support_panel():
-	if character_job!=4 or not active or bag.visible or not is_instance_valid(support_panel):
+	if character_job!=4 or not active or bag.visible or hud_menu_open() or not is_instance_valid(support_panel):
 		return
 	support_panel.visible = not support_panel.visible
 	refresh_special_hud()
 
 func cast_all_support():
-	if character_job!=4 or player_dead or not active or bag.visible or not support_queue.is_empty() or revive_remaining>0.0:
+	if character_job!=4 or player_dead or not active or bag.visible or hud_menu_open() or not support_queue.is_empty() or revive_remaining>0.0:
 		return
 	for i in range(SUPPORT_COUNT):
 		support_queue.append(SUPPORT_FIRST+i)
@@ -3345,7 +3546,7 @@ func apply_boss_break(mob: Node3D, item: Dictionary) -> bool:
 	return true
 
 func cast_support_skill(id: int) -> bool:
-	if not skill_matches_class(id) or player_dead or not active or bag.visible or revive_remaining>0.0 or id<SUPPORT_FIRST or id>=SUPPORT_FIRST+SUPPORT_TOTAL or motion_duration>0.0:
+	if not skill_matches_class(id) or player_dead or not active or bag.visible or hud_menu_open() or revive_remaining>0.0 or id<SUPPORT_FIRST or id>=SUPPORT_FIRST+SUPPORT_TOTAL or motion_duration>0.0:
 		return false
 	var item := support_scaled_item(id)
 	if item.get("special",false) and (not special_level_available(id) or int(item["branch"])!=support_weapon_path):
@@ -3418,7 +3619,7 @@ func cancel_revive():
 func advance_revive(delta: float):
 	if revive_remaining<=0.0:
 		return
-	if not active or bag.visible or motion_duration>0.0 or not is_instance_valid(revive_target) or float(revive_target.get_meta("hp",0.0))>0.0 or player.position.distance_to(revive_target.position)>float(revive_item["range"]) or combat_health<=0.0:
+	if not active or bag.visible or hud_menu_open() or motion_duration>0.0 or not is_instance_valid(revive_target) or float(revive_target.get_meta("hp",0.0))>0.0 or player.position.distance_to(revive_target.position)>float(revive_item["range"]) or combat_health<=0.0:
 		cancel_revive()
 		return
 	revive_remaining = maxf(0.0,revive_remaining-delta)
@@ -3507,7 +3708,7 @@ func support_tick(delta: float):
 			cast_support_skill(id)
 			support_cast_timer = 0.45
 	if is_instance_valid(combat_health_label):
-		combat_health_label.text = character_name+"  |  Lv."+str(character_level)+"  |  HP "+str(roundi(combat_health))+"/"+str(roundi(max_health()))
+		refresh_hud_profile()
 	if is_instance_valid(support_status):
 		support_status.text = tr3("บัฟที่ทำงาน: ","Active buffs: ","生效增益：")+str(player_buffs.size())
 	if is_instance_valid(support_all):
@@ -3635,7 +3836,8 @@ func pick_world_target(pos: Vector2) -> Node3D:
 	return result
 
 func target_ui_at(pos: Vector2) -> bool:
-	var controls: Array = [target_panel,target_minimap,support_panel,gm_panel,gm_button,hud_bag_button,trade_request_panel,basic_button,support_toggle]
+	var controls: Array = [target_panel,target_minimap,support_panel,gm_panel,gm_button,hud_bag_button,trade_request_panel,basic_button,support_toggle,hud_profile_panel,hud_tracker,hud_menu_panel]
+	controls.append_array(hud_menu_buttons)
 	controls.append_array(target_lock_buttons)
 	controls.append_array(combat_buttons)
 	controls.append_array(dash_buttons)
@@ -3814,7 +4016,7 @@ func create_target_panel():
 	target_actions.clear()
 	target_panel = Panel.new()
 	target_panel.add_theme_stylebox_override("panel",flat(Color(0.08,0.12,0.14,0.87)))
-	at(combat_hud,target_panel,Vector2(364,8),Vector2(552,136))
+	at(combat_hud,target_panel,Vector2(364,56),Vector2(552,136))
 	combat_target_label = label_at(target_panel,"",Vector2(8,3),Vector2(536,25))
 	combat_target_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	combat_target_label.add_theme_font_size_override("font_size",18)
@@ -4018,7 +4220,7 @@ func movement_input() -> Vector2:
 
 func start_dash(direction: Vector2):
 	cancel_pointer_move()
-	if player_dead or not active or bag.visible or dash_cooldown>0.0 or motion_duration>0.0:
+	if player_dead or not active or bag.visible or hud_menu_open() or dash_cooldown>0.0 or motion_duration>0.0:
 		return
 	follow_player = null
 	cancel_revive()
@@ -4037,14 +4239,14 @@ func start_dash(direction: Vector2):
 	combat_message(tr3("หลบหลีก","Dodge","闪避"))
 
 func basic_attack():
-	if player_dead or not active or bag.visible or basic_cooldown>0.0 or motion_duration>0.0 or revive_remaining>0.0:
+	if player_dead or not active or bag.visible or hud_menu_open() or basic_cooldown>0.0 or motion_duration>0.0 or revive_remaining>0.0:
 		return
 	var attack_range := normal_attack_range()
 	if perform_combat_attack(attack_range,float(active_weapon().get("radius",0.0)),float(SOURCE_BASIC_ATTACK["power"]),-1):
 		basic_cooldown = normal_attack_cooldown()
 
 func cast_skill_slot(index: int):
-	if player_dead or not active or bag.visible or revive_remaining>0.0 or motion_duration>0.0 or index<0 or index>=skill_slots.size():
+	if player_dead or not active or bag.visible or hud_menu_open() or revive_remaining>0.0 or motion_duration>0.0 or index<0 or index>=skill_slots.size():
 		return
 	var id: int = skill_slots[index]
 	if not skill_matches_class(id) or float(combat_cooldowns.get(id,0.0))>0.0:
@@ -4366,7 +4568,7 @@ func gm_add_gold(amount: int) -> bool:
 	return true
 
 func toggle_gm_panel():
-	if not gm_allowed() or bag.visible or not is_instance_valid(gm_panel):
+	if not gm_allowed() or bag.visible or hud_menu_open() or not is_instance_valid(gm_panel):
 		return
 	gm_refresh_status()
 	gm_panel.visible = not gm_panel.visible
@@ -4608,6 +4810,7 @@ func enter_player_death(attacker: String, source_type: String, damage: int):
 	if player_dead:
 		return
 	player_dead = true
+	close_hud_menu()
 	clear_trade_request()
 	core_combo = 0
 	refresh_core_hud()
@@ -4651,7 +4854,7 @@ func enter_player_death(attacker: String, source_type: String, damage: int):
 	if is_instance_valid(gm_button):
 		gm_button.hide()
 	if is_instance_valid(combat_health_label):
-		combat_health_label.text = character_name+"  |  Lv."+str(character_level)+"  |  HP 0/"+str(roundi(max_health()))
+		refresh_hud_profile()
 	update_death_ui()
 	if auto_revive_scroll and revive_scroll_count()>0:
 		use_revive_scroll()
@@ -4791,7 +4994,8 @@ func combat_tick(delta: float):
 		combat_cooldowns[id]=maxf(0.0,float(combat_cooldowns[id])-delta)
 	if not is_instance_valid(combat_hud):
 		return
-	combat_energy_label.text = "MP "+str(floori(combat_energy))+"/"+str(roundi(max_mana()))
+	refresh_hud_profile()
+	refresh_hud_tracker()
 	refresh_target_panel()
 	refresh_target_map()
 	for i in range(combat_buttons.size()):
@@ -4816,7 +5020,7 @@ func _input(event):
 	if player_dead:
 		dead_camera_input(event)
 		return
-	if bag.visible or (is_instance_valid(target_shop) and target_shop.visible) or (is_instance_valid(target_whisper) and target_whisper.visible):
+	if bag.visible or hud_menu_open() or (is_instance_valid(target_shop) and target_shop.visible) or (is_instance_valid(target_whisper) and target_whisper.visible):
 		cancel_pointer_move()
 		mouse_world_pending = false
 		mouse_orbit_active = false
@@ -4916,18 +5120,18 @@ func _process(delta):
 	mob_combat_tick(delta)
 	if player_dead:
 		return
-	var axis := Vector2.ZERO if bag.visible or (is_instance_valid(target_shop) and target_shop.visible) or (is_instance_valid(target_whisper) and target_whisper.visible) else movement_input()
+	var axis := Vector2.ZERO if bag.visible or hud_menu_open() or (is_instance_valid(target_shop) and target_shop.visible) or (is_instance_valid(target_whisper) and target_whisper.visible) else movement_input()
 	if is_instance_valid(follow_player) and float(follow_player.get_meta("hp",0.0))<=0.0:
 		follow_player = null
 	if axis.length()>0.05:
 		cancel_pointer_move()
 		follow_player = null
 		cancel_revive()
-	elif not bag.visible and not (is_instance_valid(target_shop) and target_shop.visible) and not (is_instance_valid(target_whisper) and target_whisper.visible) and revive_remaining<=0.0 and motion_duration<=0.0 and (pointer_move_active or is_instance_valid(pointer_attack_target)):
+	elif not bag.visible and not hud_menu_open() and not (is_instance_valid(target_shop) and target_shop.visible) and not (is_instance_valid(target_whisper) and target_whisper.visible) and revive_remaining<=0.0 and motion_duration<=0.0 and (pointer_move_active or is_instance_valid(pointer_attack_target)):
 		axis = pointer_axis(delta)
 		if axis.length()>0.05:
 			cancel_revive()
-	elif not bag.visible and not (is_instance_valid(target_shop) and target_shop.visible) and not (is_instance_valid(target_whisper) and target_whisper.visible) and revive_remaining<=0.0 and target_is_player(follow_player) and float(follow_player.get_meta("hp",0.0))>0.0:
+	elif not bag.visible and not hud_menu_open() and not (is_instance_valid(target_shop) and target_shop.visible) and not (is_instance_valid(target_whisper) and target_whisper.visible) and revive_remaining<=0.0 and target_is_player(follow_player) and float(follow_player.get_meta("hp",0.0))>0.0:
 		var offset := follow_player.position-player.position
 		offset.y = 0.0
 		if offset.length()>2.0:
