@@ -1583,6 +1583,7 @@ func apply_gameplay_layout(extent: Vector2):
 	place_scaled(combat_status,Vector2((w-580*k)*0.5,h-(382 if layout_portrait else 110)*k),k)
 	place_scaled(revive_label,Vector2((w-400*k)*0.5,h*0.58),k)
 	place_scaled(revive_bar,Vector2((w-400*k)*0.5,h*0.58+32*k),k)
+	responsive_size = extent
 	var design := Vector2(704,1200) if layout_portrait else Vector2(1192,650)
 	bag.size = design
 	fit_centered(bag,design,extent)
@@ -4269,6 +4270,10 @@ func ground_point_at(pos: Vector2) -> Variant:
 func click_world(pos: Vector2, mouse: bool):
 	if target_ui_at(pos):
 		return
+	var merchant := pick_city_shop(pos)
+	if merchant>=0:
+		city_travel(merchant,false)
+		return
 	var unit := pick_world_target(pos)
 	if unit!=null:
 		var already_selected := current_target()==unit
@@ -5197,9 +5202,9 @@ func in_safe_zone(pos: Vector3) -> bool:
 	return absf(pos.x)<=15.0 and absf(pos.z)<=15.0
 
 func receive_player_damage(raw_damage: float, attacker: String, source_type: String = "monster", statuses: Dictionary = {}, chemical: bool = false, flat_pen: float = 0.0, pct_pen: float = 0.0) -> int:
-	recent_combat=10.0
 	if not active or player_dead or in_safe_zone(player.position) or (raw_damage<=0.0 and statuses.is_empty()):
 		return 0
+	recent_combat=10.0
 	if dash_left>0.0:
 		perfect_dodge_count += 1
 		combat_message(tr3("หลบสมบูรณ์!","PERFECT DODGE!","完美闪避！"))
@@ -5750,7 +5755,7 @@ func social_travel(name: String, mode: int):
 	if not is_instance_valid(unit) or blocked_names.has(name) or player_dead:
 		return
 	if mode==2:
-		if not consume_named_item("Friend warp scroll"):
+		if recent_combat>0.0 or not consume_named_item("Friend warp scroll"):
 			return
 		player.position=unit.position+Vector3(1,0,0)
 		save_character_progress()
@@ -5918,7 +5923,9 @@ func social_create_guild(name: String) -> bool:
 	if not local_guild.is_empty() or character_level<30 or gold<100000 or clean.length()<2 or clean.length()>20:
 		return false
 	gold-=100000
-	local_guild={"name":clean,"leader":character_name,"members":{character_name:0},"notice":"","invites":[],"open":true}
+	var members := {}
+	members[character_name]=0
+	local_guild={"name":clean,"leader":character_name,"members":members,"notice":"","invites":[],"open":true}
 	social_update()
 	return true
 
@@ -5988,6 +5995,21 @@ func spawn_city_shops():
 		l.font_size=32
 		unit.add_child(l)
 
+func pick_city_shop(pos: Vector2) -> int:
+	if not is_instance_valid(camera):
+		return -1
+	var best := 42.0
+	var found := -1
+	for id in range(CITY_POS.size()):
+		var center: Vector3 = CITY_POS[id]+Vector3(0,1.3,0)
+		if camera.is_position_behind(center):
+			continue
+		var d := camera.unproject_position(center).distance_to(pos)
+		if d<best:
+			best=d
+			found=id
+	return found
+
 func near_city_shop(id: int) -> bool:
 	return active and is_instance_valid(player) and id>=0 and id<CITY_POS.size() and player.position.distance_to(CITY_POS[id])<=3.0
 
@@ -6039,7 +6061,10 @@ func draw_city_picker(p: Control):
 			draw_hud_menu())
 
 func city_travel(id: int, warp: bool):
-	if id<0 or id>=CITY_POS.size() or player_dead:
+	if id<0 or id>=CITY_POS.size() or player_dead or trade_active:
+		return
+	if id==5 and character_level<10:
+		combat_message(tr3("ตลาดโลกเปิด Lv.10","Market unlocks Lv.10","10级开放市场"))
 		return
 	if near_city_shop(id):
 		open_city_service(id)
@@ -6100,6 +6125,13 @@ func city_stock(id: int) -> Array:
 
 func city_buy(item: String, price: int, amount: int) -> bool:
 	if not city_access() or amount<1 or price<1 or gold<price*amount:
+		return false
+	var valid := false
+	for row in city_stock(shop_mode):
+		if str(row[0])==item and int(row[1])==price:
+			valid=true
+			break
+	if not valid or (not item_stackable(item) and amount!=1):
 		return false
 	if not add_item_count(bag_items,item,amount):
 		return false
