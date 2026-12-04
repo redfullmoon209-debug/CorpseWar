@@ -132,6 +132,30 @@ var hud_menu_expanded := false
 var responsive_size := Vector2.ZERO
 var profile_layout_root: Control
 var layout_portrait := false
+# Device settings, not character progress. Separate HUD layouts for each orientation.
+const DEVICE_SETTINGS_PATH := "user://corpsewar_device.cfg"
+var device_settings := {"master":80,"effects":80,"music":30,"master_on":true,"effects_on":true,"music_on":true,"players":true,"visual_fx":true,"quality":1}
+var hud_custom := {"landscape":{},"portrait":{}}
+var settings_tab := 0
+var hud_editing := false
+var hud_edit_group := 0
+var hud_edit_key := ""
+var hud_edit_snapshot: Dictionary = {}
+var hud_edit_touches: Dictionary = {}
+var hud_edit_mouse := false
+var hud_edit_overlay: Control
+var hud_edit_toolbar: Panel
+var hud_edit_proxies := {}
+var hud_edit_controls := {}
+var hud_edit_defaults := {}
+var hud_edit_toolbar_bottom := false
+var hud_edit_last_distance := 0.0
+var hud_edit_last_center := Vector2.ZERO
+var game_sfx: AudioStreamPlayer
+var game_music: AudioStreamPlayer
+var preview_sfx: AudioStreamWAV
+var preview_music: AudioStreamWAV
+
 var hud_buff_tiles: Array[Panel] = []
 var hud_buff_labels: Array[Label] = []
 var target_hp_text: Label
@@ -422,11 +446,20 @@ func _ready():
 		root_theme.default_font = load("res://fonts/ui_font.tres") as Font
 	root_theme.default_font_size = 18
 	ui.theme = root_theme
+	load_device_settings()
+	setup_game_audio()
 	get_window().size_changed.connect(refresh_responsive_layout)
 	refresh_responsive_layout()
 	loading("CORPSE WAR", login)
 
 func reset_ui():
+	hud_editing=false
+	hud_edit_overlay=null
+	hud_edit_controls.clear()
+	hud_edit_defaults.clear()
+	hud_edit_proxies.clear()
+	hud_edit_touches.clear()
+	hud_edit_mouse=false
 	profile_layout_root = null
 	responsive_size = Vector2.ZERO
 	hud_menu_expanded = false
@@ -1267,6 +1300,9 @@ func gameplay():
 	camera.far = 500
 	active = true
 	hud()
+	apply_device_graphics()
+	if is_instance_valid(game_music) and not game_music.playing:
+		game_music.play()
 	update_camera()
 
 func spawn_mob(pos: Vector3, kind: int, size_factor: float, practice := false):
@@ -1589,7 +1625,7 @@ func apply_gameplay_layout(extent: Vector2):
 	fit_centered(bag,design,extent)
 	if is_instance_valid(bag_content):
 		layout_split_bag()
-	var menu_design := Vector2(704,1100) if layout_portrait and hud_menu_kind==2 else Vector2(720,400)
+	var menu_design := Vector2(704,1100) if layout_portrait and hud_menu_kind in [2,6] else Vector2(720,400)
 	hud_menu_panel.size = menu_design
 	fit_centered(hud_menu_panel,menu_design,extent)
 	if hud_menu_open():
@@ -1611,6 +1647,13 @@ func apply_gameplay_layout(extent: Vector2):
 	layout_trade_prompt(extent)
 	if is_instance_valid(camera):
 		camera.keep_aspect = Camera3D.KEEP_WIDTH if layout_portrait else Camera3D.KEEP_HEIGHT
+	register_editable_hud()
+	apply_hud_custom()
+	if hud_editing:
+		hud_edit_touches.clear()
+		hud_edit_mouse=false
+		hud_edit_last_distance=0.0
+		build_hud_editor()
 
 func flat(color: Color) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
@@ -1883,7 +1926,7 @@ func draw_hud_menu():
 	hud_menu_content = Control.new()
 	at(hud_menu_panel,hud_menu_content,Vector2.ZERO,hud_menu_panel.size)
 	var titles := [tr3("ร้านค้า","Shop","商店"),tr3("เควส","Quest","任务"),tr3("โซเชียล","Social","社交"),tr3("แผนที่","Map","地图"),tr3("จัดอันดับ","Ranking","排行"),tr3("ประกาศจากเซิร์ฟเวอร์","Server notices","服务器公告"),tr3("ตั้งค่า","Settings","设置")]
-	var design := Vector2(704,1100) if layout_portrait and hud_menu_kind==2 else Vector2(720,400)
+	var design := Vector2(704,1100) if layout_portrait and hud_menu_kind in [2,6] else Vector2(720,400)
 	hud_menu_panel.size = design
 	hud_menu_content.size = design
 	fit_centered(hud_menu_panel,design,responsive_size if responsive_size.x>0 else get_viewport().get_visible_rect().size)
@@ -1924,18 +1967,7 @@ func draw_hud_world_map():
 	fixed_button(hud_menu_content,tr3("อัปเดตตำแหน่ง","Refresh map","刷新地图"),Vector2(338,208),Vector2(350,48),draw_hud_menu)
 
 func draw_hud_settings():
-	label_at(hud_menu_content,tr3("ภาษา","Language","语言"),Vector2(16,70),Vector2(680,36))
-	for i in range(3):
-		var b := fixed_button(hud_menu_content,["ไทย","English","中文"][i],Vector2(16+i*230,110),Vector2(220,50),func(): change_lang(i))
-		if bag_lang==i:
-			b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
-	var auto := CheckBox.new()
-	auto.text = tr3("ใช้ใบชุบอัตโนมัติ","Auto-use revive scroll","自动使用复活券")
-	auto.button_pressed = auto_revive_scroll
-	auto.add_theme_color_override("font_color",Color("#292923"))
-	auto.toggled.connect(set_auto_revive_scroll)
-	at(hud_menu_content,auto,Vector2(16,190),Vector2(680,50))
-	label_at(hud_menu_content,tr3("ตั้งค่ากล้อง: ใช้ล้อเมาส์หรือสองนิ้วซูมในเกม","Camera: mouse wheel or pinch to zoom in game","镜头：游戏内滚轮或双指缩放"),Vector2(16,260),Vector2(680,60))
+	draw_device_settings()
 
 func draw_hud_shop():
 	var p := hud_menu_content
@@ -4045,6 +4077,9 @@ func advance_revive(delta: float):
 	combat_message(tr3("ชุบชีวิตสำเร็จ","Revive successful","复活成功"))
 
 func support_effect(pos: Vector3):
+	play_game_effect()
+	if not bool(device_settings["visual_fx"]):
+		return
 	var fx := MeshInstance3D.new()
 	var ring := TorusMesh.new()
 	ring.inner_radius = 0.90
@@ -4243,6 +4278,9 @@ func target_ui_at(pos: Vector2) -> bool:
 	controls.append_array(target_lock_buttons)
 	controls.append_array(combat_buttons)
 	controls.append_array(dash_buttons)
+	for item in hud_edit_controls.values():
+		if int(item["group"])!=0 or item["key"]!="joystick":
+			controls.append(item["control"])
 	for control in controls:
 		if is_instance_valid(control) and control.is_visible_in_tree() and control.get_global_rect().has_point(pos):
 			return true
@@ -4404,7 +4442,7 @@ func refresh_target_map():
 	for unit in units:
 		if i>=target_map_dots.size():
 			break
-		if not target_is_valid(unit):
+		if not target_is_valid(unit) or (target_is_player(unit) and not bool(device_settings["players"])):
 			continue
 		var offset := unit.position-player.position
 		if absf(offset.x)>reach or absf(offset.z)>reach:
@@ -4823,6 +4861,9 @@ func apply_mob_damage(mob: Node3D, actual: int):
 		)
 
 func combat_effect(center: Vector3, radius: float, id: int, core_job: int = -1):
+	play_game_effect()
+	if not bool(device_settings["visual_fx"]):
+		return
 	var fx := MeshInstance3D.new()
 	var ring := TorusMesh.new()
 	ring.inner_radius = 0.83
@@ -5438,6 +5479,9 @@ func combat_tick(delta: float):
 func _input(event):
 	if not active:
 		return
+	if hud_editing:
+		hud_editor_input(event)
+		return
 	if player_dead:
 		dead_camera_input(event)
 		return
@@ -5534,6 +5578,8 @@ func _process(delta):
 	if not active:
 		if is_instance_valid(creation_name) and creation_name.is_inside_tree() and is_instance_valid(creation_confirm) and creation_name.text != creation_last_checked:
 			validate_creation_name()
+		return
+	if hud_editing:
 		return
 	if player_dead:
 		death_tick(delta)
@@ -6339,3 +6385,556 @@ func draw_world_market(list: VBoxContainer):
 	else:
 		for row in market_history:
 			social_label(list,str(row))
+
+# Settings pages and device-only persistence.
+func load_device_settings():
+	var cfg := ConfigFile.new()
+	if cfg.load(DEVICE_SETTINGS_PATH)!=OK:
+		return
+	var values: Variant=cfg.get_value("device","options",{})
+	if values is Dictionary:
+		for key in device_settings:
+			if values.has(key):
+				device_settings[key]=values[key]
+	for key in ["master","effects","music"]:
+		device_settings[key]=clampi(int(device_settings[key]),0,100)
+	device_settings["quality"]=clampi(int(device_settings["quality"]),0,2)
+	var layouts: Variant=cfg.get_value("hud","layouts",{})
+	if layouts is Dictionary:
+		for orientation in ["landscape","portrait"]:
+			var value: Variant=layouts.get(orientation,{})
+			if value is Dictionary:
+				hud_custom[orientation]=value.duplicate(true)
+
+func save_device_settings() -> bool:
+	var cfg := ConfigFile.new()
+	cfg.set_value("device","options",device_settings)
+	cfg.set_value("hud","layouts",hud_custom)
+	return cfg.save(DEVICE_SETTINGS_PATH)==OK
+
+func settings_scroll(parent: Control, origin: Vector2, extent: Vector2) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	at(parent,scroll,origin,extent)
+	var list := VBoxContainer.new()
+	list.custom_minimum_size.x=extent.x-24
+	list.add_theme_constant_override("separation",9)
+	scroll.add_child(list)
+	return list
+
+func settings_toggle(parent: Node, caption: String, value: bool, action: Callable):
+	var check := CheckBox.new()
+	check.text=caption
+	check.button_pressed=value
+	check.custom_minimum_size.y=42
+	check.add_theme_color_override("font_color",Color("#292923"))
+	check.toggled.connect(action)
+	parent.add_child(check)
+
+func settings_volume(parent: Node, key: String, caption: String):
+	var row := HBoxContainer.new()
+	parent.add_child(row)
+	var l := social_label(row,caption)
+	l.custom_minimum_size.x=155
+	var slider := HSlider.new()
+	slider.min_value=0
+	slider.max_value=100
+	slider.step=1
+	slider.value=float(device_settings[key])
+	slider.custom_minimum_size.y=36
+	slider.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	row.add_child(slider)
+	var value := social_label(row,str(int(slider.value))+"%")
+	value.custom_minimum_size.x=65
+	slider.value_changed.connect(func(v):
+		device_settings[key]=int(v)
+		value.text=str(int(v))+"%"
+		apply_game_audio()
+		save_device_settings())
+	settings_toggle(parent,tr3("เปิด ","Enable ","启用 ")+caption,bool(device_settings[key+"_on"]),func(on):
+		device_settings[key+"_on"]=on
+		apply_game_audio()
+		save_device_settings())
+
+func draw_device_settings():
+	var p := hud_menu_content
+	var list := settings_scroll(p,Vector2(12,57),Vector2(p.size.x-24,p.size.y-69))
+	social_tabs(list,[tr3("จัดปุ่ม","HUD","按键"),tr3("เสียง","Audio","声音"),tr3("การแสดงผล","Graphics","画质"),tr3("บัญชี","Account","账户"),tr3("ทั่วไป","General","通用")],settings_tab,func(i): settings_tab=i; draw_hud_menu())
+	match settings_tab:
+		0:
+			social_label(list,tr3("ลากด้วยนิ้วเดียว · จีบสองนิ้วเพื่อย่อ · ถ่างเพื่อขยาย","Drag with one finger · pinch two fingers to resize","单指拖动 · 双指缩放"))
+			social_label(list,tr3("แยกบันทึกแนวนอนและแนวตั้ง · ไม่กระทบตัวละคร","Separate landscape/portrait layouts · device-only","横屏竖屏分别保存 · 仅设备设置"))
+			social_button(list,tr3("เริ่มจัดปุ่ม Gameplay","Edit gameplay HUD","编辑游戏按键"),begin_hud_editor)
+			social_button(list,tr3("คืนค่าเริ่มต้นแนวนี้","Reset current orientation","重置当前方向"),func(): reset_hud_orientation(); draw_hud_menu())
+			social_button(list,tr3("คืนค่าเริ่มต้นทั้งสองแนว","Reset both orientations","重置所有方向"),func(): social_confirm(tr3("คืนค่าปุ่มทั้งหมด","Reset all HUD layouts","重置全部按键"),func(): hud_custom={"landscape":{},"portrait":{}}; save_device_settings(); apply_gameplay_layout(responsive_size)))
+		1:
+			settings_volume(list,"master",tr3("เสียงทั้งหมด","Master","总音量"))
+			settings_volume(list,"effects",tr3("เอฟเฟกต์เสียง","Sound effects","音效"))
+			settings_volume(list,"music",tr3("ดนตรี","Music","音乐"))
+			social_button(list,tr3("ทดสอบเสียงเอฟเฟกต์","Test sound effect","试听音效"),play_game_effect)
+			social_label(list,tr3("เสียงและดนตรีเป็นเสียงสังเคราะห์ชั่วคราว","Temporary synthesized audio","临时合成音频"))
+		2:
+			var labels := [tr3("ต่ำสุด","Low","低"),tr3("กลาง","Medium","中"),tr3("สูงสุด","High","高")]
+			social_tabs(list,labels,int(device_settings["quality"]),func(i): device_settings["quality"]=i; apply_device_graphics(); save_device_settings(); draw_hud_menu())
+			social_label(list,[tr3("30 FPS เป้าหมาย · 65% ความละเอียด 3D · ไม่ใช้เงา","30 FPS target · 65% 3D scale · shadows off","目标30帧 · 65%三维分辨率 · 无阴影"),tr3("45 FPS เป้าหมาย · 85% ความละเอียด 3D · ไม่ใช้เงา","45 FPS target · 85% 3D scale · shadows off","目标45帧 · 85%三维分辨率 · 无阴影"),tr3("60 FPS เป้าหมาย · 100% ความละเอียด 3D · เงา","60 FPS target · 100% 3D scale · shadows","目标60帧 · 100%三维分辨率 · 阴影")][int(device_settings["quality"])])
+			settings_toggle(list,tr3("แสดงตัวละครผู้เล่นอื่น","Show other player models","显示其他玩家"),bool(device_settings["players"]),func(on): device_settings["players"]=on; apply_device_graphics(); save_device_settings())
+			settings_toggle(list,tr3("แสดงเอฟเฟกต์สกิล","Show skill effects","显示技能特效"),bool(device_settings["visual_fx"]),func(on): device_settings["visual_fx"]=on; save_device_settings())
+			social_label(list,tr3("วงเตือนโจมตีของมอนสเตอร์ยังแสดงเสมอ · FPS จริงขึ้นกับเครื่อง","Enemy attack warnings stay visible · actual FPS depends on device","怪物攻击预警始终显示 · 实际帧率取决于设备"))
+		3:
+			social_label(list,tr3("บัญชีปัจจุบัน: ","Current account: ","当前账户：")+current_account)
+			social_label(list,character_name+" · Lv."+str(character_level))
+			social_button(list,tr3("กลับหน้าเลือกตัวละคร","Character selection","返回角色选择"),func(): confirm_leave_game(false))
+			social_button(list,tr3("เปลี่ยนบัญชี / ออกจากระบบ","Switch account / log out","切换账户 / 退出"),func(): confirm_leave_game(true))
+			social_label(list,tr3("บันทึกความคืบหน้าก่อนออก · GM ไม่บันทึกตัวละคร","Save progress before leaving · GM character is unsaved","退出前保存进度 · GM角色不保存"))
+		_:
+			social_tabs(list,["ไทย","English","中文"],bag_lang,func(i): change_lang(i))
+			settings_toggle(list,tr3("ใช้ใบชุบอัตโนมัติ","Auto-use revive scroll","自动使用复活券"),auto_revive_scroll,set_auto_revive_scroll)
+			social_label(list,tr3("กล้อง: จีบ/ถ่างสองนิ้ว หรือใช้ล้อเมาส์","Camera: pinch two fingers or mouse wheel","镜头：双指缩放或鼠标滚轮"))
+
+func confirm_leave_game(switch_account: bool):
+	if player_dead or trade_active or recent_combat>0.0:
+		social_confirm(tr3("ออกจากเกมได้เมื่อพ้นการต่อสู้","Leave only when out of combat","脱战后才能退出"),func(): pass)
+		return
+	social_confirm(tr3("บันทึกแล้วออกจากตัวละครหรือไม่","Save and leave character?","保存并离开角色？"),func(): leave_game(switch_account))
+
+func leave_game(switch_account: bool) -> bool:
+	if not active or player_dead or trade_active or recent_combat>0.0:
+		return false
+	if not save_character_progress():
+		combat_message(tr3("บันทึกไม่สำเร็จ","Save failed","保存失败"))
+		return false
+	save_support_progress()
+	save_device_settings()
+	cancel_revive()
+	cancel_pointer_move()
+	clear_trade_request()
+	active=false
+	if is_instance_valid(game_music):
+		game_music.stop()
+	if is_instance_valid(game_sfx):
+		game_sfx.stop()
+	if is_instance_valid(world):
+		remove_child(world)
+		world.queue_free()
+	world=null
+	player=null
+	camera=null
+	combat_mobs.clear()
+	support_allies.clear()
+	locked_player=null
+	combat_target=null
+	follow_player=null
+	var was_gm := gm_sandbox_mode
+	gm_sandbox_mode=false
+	progression_debug_override=false
+	if switch_account or was_gm:
+		login("")
+	else:
+		character_selection()
+	return true
+
+# Original, temporary synthesized audio. No external asset download.
+func make_test_audio(music: bool) -> AudioStreamWAV:
+	var rate := 22050
+	var samples := rate*8 if music else 3308
+	var data := PackedByteArray()
+	data.resize(samples*2)
+	for i in range(samples):
+		var t := float(i)/rate
+		var wave := 0.0
+		if music:
+			var notes := [130.813,164.814,195.998,261.626]
+			var n := int(t/2.0)%notes.size()
+			var phase := fposmod(t,2.0)
+			var envelope := sin(PI*phase/2.0)
+			wave=(sin(TAU*float(notes[n])*t)*0.5+sin(TAU*float(notes[(n+2)%4])*t)*0.25)*envelope*0.12
+		else:
+			wave=sin(TAU*(300.0*t-350.0*t*t))*maxf(0.0,1.0-t/0.15)*0.28
+		data.encode_s16(i*2,roundi(clampf(wave,-1.0,1.0)*32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format=AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate=rate
+	stream.data=data
+	if music:
+		stream.loop_mode=AudioStreamWAV.LOOP_FORWARD
+		stream.loop_begin=0
+		stream.loop_end=samples
+	return stream
+
+func setup_game_audio():
+	for title in ["SFX","Music"]:
+		if AudioServer.get_bus_index(title)<0:
+			AudioServer.add_bus()
+			var index := AudioServer.bus_count-1
+			AudioServer.set_bus_name(index,title)
+			AudioServer.set_bus_send(index,"Master")
+	preview_sfx=make_test_audio(false)
+	preview_music=make_test_audio(true)
+	game_sfx=AudioStreamPlayer.new()
+	game_sfx.bus="SFX"
+	game_sfx.stream=preview_sfx
+	add_child(game_sfx)
+	game_music=AudioStreamPlayer.new()
+	game_music.bus="Music"
+	game_music.stream=preview_music
+	add_child(game_music)
+	apply_game_audio()
+
+func apply_game_audio():
+	for key in ["master","effects","music"]:
+		var title := {"master":"Master","effects":"SFX","music":"Music"}[key] as String
+		var index := AudioServer.get_bus_index(title)
+		if index<0:
+			continue
+		var value := float(device_settings[key])/100.0
+		AudioServer.set_bus_volume_db(index,linear_to_db(maxf(0.0001,value)))
+		AudioServer.set_bus_mute(index,not bool(device_settings[key+"_on"]) or value<=0.0)
+
+func play_game_effect():
+	if is_instance_valid(game_sfx) and bool(device_settings["effects_on"]) and bool(device_settings["master_on"]):
+		game_sfx.play()
+
+func apply_device_graphics():
+	var quality := clampi(int(device_settings["quality"]),0,2)
+	var viewport := get_viewport()
+	viewport.scaling_3d_scale=float([0.65,0.85,1.0][quality])
+	# Compatibility renderer/Web support varies; keep antialiasing conservative.
+	viewport.msaa_3d=Viewport.MSAA_2X if quality==2 else Viewport.MSAA_DISABLED
+	Engine.max_fps=int([30,45,60][quality])
+	if is_instance_valid(world):
+		for child in world.get_children():
+			if child is DirectionalLight3D:
+				child.shadow_enabled=quality==2
+				child.directional_shadow_max_distance=80.0
+		for unit in support_allies:
+			if is_instance_valid(unit):
+				unit.visible=bool(device_settings["players"])
+	if is_instance_valid(camera):
+		camera.far=float([180.0,320.0,500.0][quality])
+	if is_instance_valid(target_minimap):
+		refresh_target_map()
+
+# Register logical groups. Primary panels are moved as units; their buttons can
+# also be edited independently in the matching sub-group.
+func hud_orientation_key() -> String:
+	return "portrait" if layout_portrait else "landscape"
+
+func hud_register(key: String, control: Control, label: String, group: int, root: bool):
+	if not is_instance_valid(control):
+		return
+	hud_edit_controls[key]={"key":key,"control":control,"label":label,"group":group,"root":root}
+	if root or not hud_edit_defaults.has(key):
+		hud_edit_defaults[key]={"pos":control.position,"scale":control.scale}
+
+func hud_register_children(prefix: String, parent: Control, group: int):
+	if not is_instance_valid(parent):
+		return
+	var n := 0
+	for node in parent.get_children():
+		if node is BaseButton:
+			var b := node as BaseButton
+			var label := b.text if b is Button and not b.text.is_empty() else b.tooltip_text
+			if label.is_empty():
+				label=prefix+" "+str(n+1)
+			hud_register(prefix+"_"+str(n),b,label,group,false)
+			n+=1
+
+func register_editable_hud():
+	hud_edit_controls.clear()
+	hud_register("joystick",stick,tr3("จอยเดิน","Joystick","摇杆"),0,true)
+	hud_register("attack",basic_button,tr3("โจมตี","Attack","攻击"),0,true)
+	hud_register("dash",dash_buttons[0],"Dash",0,true)
+	hud_register("buff",support_toggle,tr3("บัฟ","Buff","增益"),0,true)
+	hud_register("menu",hud_menu_toggle,tr3("เมนู","Menu","菜单"),0,true)
+	hud_register("menu_panel",hud_menu_grid,tr3("กลุ่มเมนู","Menu group","菜单组"),0,true)
+	hud_register("minimap",target_minimap,tr3("มินิแมพ","Minimap","小地图"),0,true)
+	hud_register("profile",hud_profile_panel,tr3("ข้อมูลผู้เล่น","Profile","角色信息"),0,true)
+	hud_register("tracker",hud_tracker,tr3("ติดตาม","Tracker","追踪"),0,true)
+	hud_register("target",target_panel,tr3("เป้าหมาย","Target","目标"),0,true)
+	hud_register("support",support_panel,tr3("แผงบัฟ","Buff panel","增益面板"),0,true)
+	for i in range(combat_buttons.size()):
+		hud_register("skill_"+str(i),combat_buttons[i],tr3("สกิล ","Skill ","技能 ")+str(i+1),0,true)
+	for i in range(target_lock_buttons.size()):
+		hud_register("lock_"+str(i),target_lock_buttons[i],tr3("ล็อกมอน","Mob lock","锁怪") if i==0 else tr3("ล็อกคน","Player lock","锁人"),0,true)
+	for i in range(hud_buff_tiles.size()):
+		hud_register("buff_tile_"+str(i),hud_buff_tiles[i],tr3("บัฟ ","Buff ","增益 ")+str(i+1),5,true)
+	hud_register_children("menu_button",hud_menu_grid,1)
+	hud_register_children("map_button",target_minimap,2)
+	hud_register_children("target_button",target_panel,3)
+	hud_register_children("support_button",support_panel,4)
+	hud_register_children("tracker_button",hud_tracker,5)
+	# A relocated zoom button may extend beyond the original minimap panel.
+	target_minimap.clip_contents=false
+
+func hud_parent_extent(control: Control) -> Vector2:
+	var parent := control.get_parent() as Control
+	return parent.size if is_instance_valid(parent) and parent.size.x>0.0 and parent.size.y>0.0 else responsive_size
+
+func hud_default_restore(key: String):
+	if not hud_edit_controls.has(key) or not hud_edit_defaults.has(key):
+		return
+	var c: Control=hud_edit_controls[key]["control"]
+	var data: Dictionary=hud_edit_defaults[key]
+	c.position=data["pos"]
+	c.scale=data["scale"]
+
+func apply_hud_custom():
+	var records: Dictionary=hud_custom[hud_orientation_key()]
+	for pass_index in range(2):
+		for key in hud_edit_controls:
+			var item: Dictionary=hud_edit_controls[key]
+			if bool(item["root"])!=(pass_index==0):
+				continue
+			var c: Control=item["control"]
+			hud_default_restore(key)
+			if records.has(key):
+				var data: Variant=records[key]
+				if not data is Dictionary or not data.get("p") is Vector2:
+					continue
+				var base: Vector2=hud_edit_defaults[key]["scale"]
+				c.scale=base*clampf(float(data.get("s",1.0)),0.5,2.0)
+				c.position=Vector2(data["p"])*hud_parent_extent(c)
+				hud_clamp_control(c)
+	hud_sync_skill_labels()
+
+func hud_sync_skill_labels():
+	for i in range(combat_buttons.size()):
+		var b := combat_buttons[i]
+		var l := combat_slot_labels[i]
+		l.position=b.position+Vector2(0,b.size.y*b.scale.y)
+		l.scale=b.scale
+
+func hud_clamp_control(c: Control):
+	if not is_instance_valid(c):
+		return
+	var parent := c.get_parent() as Control
+	if not is_instance_valid(parent):
+		return
+	var transform := parent.get_global_transform()
+	var rect := c.get_global_rect()
+	var size := responsive_size
+	if size.x<=0 or size.y<=0:
+		return
+	var factor := minf(1.0,minf((size.x-8.0)/maxf(1.0,rect.size.x),(size.y-8.0)/maxf(1.0,rect.size.y)))
+	if factor<1.0:
+		c.scale*=factor
+		rect=c.get_global_rect()
+	var pos := Vector2(clampf(rect.position.x,4.0,maxf(4.0,size.x-rect.size.x-4.0)),clampf(rect.position.y,4.0,maxf(4.0,size.y-rect.size.y-4.0)))
+	c.position=transform.affine_inverse()*pos
+
+func record_hud_control(key: String):
+	if not hud_edit_controls.has(key):
+		return
+	var c: Control=hud_edit_controls[key]["control"]
+	var base: Vector2=hud_edit_defaults[key]["scale"]
+	var records: Dictionary=hud_custom[hud_orientation_key()]
+	records[key]={"p":c.position/hud_parent_extent(c),"s":clampf(c.scale.x/maxf(0.01,base.x),0.5,2.0)}
+
+func hud_move_resize(key: String, delta: Vector2, factor: float):
+	if not hud_edit_controls.has(key):
+		return
+	var c: Control=hud_edit_controls[key]["control"]
+	var base: Vector2=hud_edit_defaults[key]["scale"]
+	var parent := c.get_parent() as Control
+	if not is_instance_valid(parent):
+		return
+	var old_rect := c.get_global_rect()
+	var ratio := clampf(c.scale.x/maxf(0.01,base.x)*factor,0.5,2.0)
+	c.scale=base*ratio
+	var desired := old_rect.get_center()+delta-c.get_global_rect().size*0.5
+	c.position=parent.get_global_transform().affine_inverse()*desired
+	hud_clamp_control(c)
+	record_hud_control(key)
+	hud_sync_skill_labels()
+	refresh_editor_proxies()
+
+func reset_hud_orientation():
+	hud_custom[hud_orientation_key()]={}
+	if not hud_editing:
+		save_device_settings()
+	apply_gameplay_layout(responsive_size)
+
+func begin_hud_editor():
+	if not active or player_dead or trade_active:
+		return
+	close_hud_menu()
+	cancel_pointer_move()
+	cancel_revive()
+	move_axis=Vector2.ZERO
+	move_id=-1
+	touches.clear()
+	target_touch_start.clear()
+	hud_edit_snapshot=hud_custom.duplicate(true)
+	hud_editing=true
+	hud_edit_group=0
+	hud_edit_key=""
+	hud_edit_toolbar_bottom=false
+	hud_edit_touches.clear()
+	hud_edit_mouse=false
+	hud_edit_last_distance=0.0
+	build_hud_editor()
+
+func end_hud_editor(commit: bool):
+	if not hud_editing:
+		return
+	if not commit:
+		hud_custom=hud_edit_snapshot.duplicate(true)
+	else:
+		save_device_settings()
+	hud_editing=false
+	hud_edit_touches.clear()
+	hud_edit_mouse=false
+	hud_edit_last_distance=0.0
+	if is_instance_valid(hud_edit_overlay):
+		ui.remove_child(hud_edit_overlay)
+		hud_edit_overlay.queue_free()
+	hud_edit_overlay=null
+	hud_edit_proxies.clear()
+	apply_gameplay_layout(responsive_size)
+	open_hud_menu(6)
+
+func build_hud_editor():
+	if not hud_editing:
+		return
+	if is_instance_valid(hud_edit_overlay):
+		ui.remove_child(hud_edit_overlay)
+		hud_edit_overlay.queue_free()
+	hud_edit_overlay=Control.new()
+	hud_edit_overlay.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	hud_edit_overlay.z_index=100
+	at(ui,hud_edit_overlay,Vector2.ZERO,responsive_size)
+	var shade := ColorRect.new()
+	shade.color=Color(0.0,0.0,0.0,0.32)
+	shade.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	at(hud_edit_overlay,shade,Vector2.ZERO,responsive_size)
+	hud_edit_proxies.clear()
+	for key in hud_edit_controls:
+		var item: Dictionary=hud_edit_controls[key]
+		if int(item["group"])!=hud_edit_group:
+			continue
+		var frame := Panel.new()
+		frame.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		hud_edit_overlay.add_child(frame)
+		var title := Label.new()
+		title.text=str(item["label"]).left(35)
+		title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		title.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		title.clip_text=true
+		title.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		title.add_theme_color_override("font_color",Color.WHITE)
+		frame.add_child(title)
+		title.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		hud_edit_proxies[key]=frame
+	hud_edit_toolbar=Panel.new()
+	hud_edit_toolbar.add_theme_stylebox_override("panel",flat(Color("#25352f")))
+	var w := minf(690.0,responsive_size.x-12.0)
+	var h := 126.0
+	at(hud_edit_overlay,hud_edit_toolbar,Vector2((responsive_size.x-w)*0.5,responsive_size.y-h-6.0 if hud_edit_toolbar_bottom else 6.0),Vector2(w,h))
+	var title := label_at(hud_edit_toolbar,tr3("ลากปุ่ม · จีบ/ถ่างเพื่อย่อขยาย","Drag · pinch to resize","拖动 · 双指缩放")+"  |  "+hud_orientation_key(),Vector2(8,2),Vector2(w-16,28))
+	title.add_theme_font_size_override("font_size",15)
+	var groups := OptionButton.new()
+	for caption in [tr3("ปุ่มหลัก","Main HUD","主界面"),tr3("เมนูย่อย","Menu buttons","菜单按键"),tr3("มินิแมพ","Map buttons","地图按键"),tr3("เป้าหมาย","Target actions","目标按键"),tr3("บัฟ","Support buttons","增益按键"),tr3("ติดตาม/บัฟ","Tracker / buffs","追踪/增益")]:
+		groups.add_item(caption)
+	groups.select(hud_edit_group)
+	at(hud_edit_toolbar,groups,Vector2(8,31),Vector2(w*0.45,38))
+	groups.item_selected.connect(func(i): hud_edit_group=i; hud_edit_key=""; build_hud_editor())
+	var bw := (w*0.55-24.0)/3.0
+	fixed_button(hud_edit_toolbar,"−",Vector2(w*0.45+14,31),Vector2(bw,38),func(): hud_move_resize(hud_edit_key,Vector2.ZERO,0.9))
+	fixed_button(hud_edit_toolbar,"+",Vector2(w*0.45+18+bw,31),Vector2(bw,38),func(): hud_move_resize(hud_edit_key,Vector2.ZERO,1.1))
+	fixed_button(hud_edit_toolbar,"↕",Vector2(w*0.45+22+bw*2,31),Vector2(bw,38),func(): hud_edit_toolbar_bottom=not hud_edit_toolbar_bottom; build_hud_editor())
+	var width := (w-32.0)/3.0
+	fixed_button(hud_edit_toolbar,tr3("บันทึก","Save","保存"),Vector2(8,76),Vector2(width,42),func(): end_hud_editor(true))
+	fixed_button(hud_edit_toolbar,tr3("คืนค่าเดิม","Reset","重置"),Vector2(12+width,76),Vector2(width,42),reset_hud_orientation)
+	fixed_button(hud_edit_toolbar,tr3("ยกเลิก","Cancel","取消"),Vector2(16+width*2,76),Vector2(width,42),func(): end_hud_editor(false))
+	refresh_editor_proxies()
+
+func refresh_editor_proxies():
+	if not hud_editing:
+		return
+	for key in hud_edit_proxies:
+		if not hud_edit_controls.has(key):
+			continue
+		var frame: Control=hud_edit_proxies[key]
+		var c: Control=hud_edit_controls[key]["control"]
+		if not is_instance_valid(frame) or not is_instance_valid(c):
+			continue
+		var rect := c.get_global_rect()
+		frame.position=rect.position
+		frame.size=rect.size
+		var style := flat(Color(0.15,0.36,0.29,0.72) if key==hud_edit_key else Color(0.14,0.18,0.22,0.68))
+		style.border_color=Color("#f5d47a") if key==hud_edit_key else Color("#bdcbbd")
+		style.set_border_width_all(3 if key==hud_edit_key else 1)
+		frame.add_theme_stylebox_override("panel",style)
+
+func hud_editor_pick(pos: Vector2) -> String:
+	var found := ""
+	var smallest := INF
+	for key in hud_edit_proxies:
+		var frame: Control=hud_edit_proxies[key]
+		var rect := frame.get_global_rect()
+		if rect.grow(5.0).has_point(pos) and rect.get_area()<smallest:
+			found=key
+			smallest=rect.get_area()
+	return found
+
+func hud_editor_input(event: InputEvent):
+	if event is InputEventKey:
+		if event.pressed and event.physical_keycode==KEY_ESCAPE:
+			end_hud_editor(false)
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			if is_instance_valid(hud_edit_toolbar) and hud_edit_toolbar.get_global_rect().has_point(event.position):
+				return
+			if hud_edit_touches.is_empty():
+				hud_edit_key=hud_editor_pick(event.position)
+			if hud_edit_touches.size()<2:
+				hud_edit_touches[event.index]=event.position
+			if hud_edit_touches.size()==2:
+				var v := hud_edit_touches.values()
+				hud_edit_last_distance=maxf(1.0,Vector2(v[0]).distance_to(Vector2(v[1])))
+				hud_edit_last_center=(Vector2(v[0])+Vector2(v[1]))*0.5
+			refresh_editor_proxies()
+		elif hud_edit_touches.has(event.index):
+			hud_edit_touches.erase(event.index)
+			hud_edit_last_distance=0.0
+		else:
+			return
+		get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag:
+		if not hud_edit_touches.has(event.index):
+			return
+		var old: Vector2=hud_edit_touches[event.index]
+		hud_edit_touches[event.index]=event.position
+		if hud_edit_touches.size()==2:
+			var v := hud_edit_touches.values()
+			var d := maxf(1.0,Vector2(v[0]).distance_to(Vector2(v[1])))
+			var center := (Vector2(v[0])+Vector2(v[1]))*0.5
+			if hud_edit_last_distance>0.0:
+				hud_move_resize(hud_edit_key,center-hud_edit_last_center,d/hud_edit_last_distance)
+			hud_edit_last_distance=d
+			hud_edit_last_center=center
+		else:
+			hud_move_resize(hud_edit_key,event.position-old,1.0)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton:
+		if event.device==-1:
+			return
+		if event.pressed and is_instance_valid(hud_edit_toolbar) and hud_edit_toolbar.get_global_rect().has_point(event.position):
+			return
+		if event.button_index==MOUSE_BUTTON_LEFT:
+			hud_edit_mouse=event.pressed
+			if event.pressed:
+				hud_edit_key=hud_editor_pick(event.position)
+				refresh_editor_proxies()
+		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			hud_move_resize(hud_edit_key,Vector2.ZERO,1.1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 0.9)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion:
+		if event.device==-1:
+			return
+		if hud_edit_mouse:
+			hud_move_resize(hud_edit_key,event.relative,1.0)
+			get_viewport().set_input_as_handled()
