@@ -99,6 +99,8 @@ var hud_bag_button: Button
 var hud_trade_button: Button # Retained null for regression checks; no HUD trade shortcut.
 var trade_request_partner: Node3D
 var trade_request_seconds := 0.0
+var trade_request_incoming := false
+var trade_request_result := ""
 var trade_request_panel: Panel
 var trade_request_label: Label
 var trade_request_serial := 0
@@ -2226,6 +2228,7 @@ func play_skill_demo():
 func clear_trade_request():
 	trade_request_partner = null
 	trade_request_seconds = 0.0
+	trade_request_incoming = false
 	trade_request_serial += 1
 	if is_instance_valid(trade_request_panel):
 		trade_request_panel.hide()
@@ -2235,7 +2238,67 @@ func clear_trade_request():
 
 func update_trade_request_label():
 	if is_instance_valid(trade_request_label) and is_instance_valid(trade_request_partner):
-		trade_request_label.text = tr3("รอ ","Waiting for ","等待 ")+str(trade_request_partner.get_meta("title",""))+" · "+str(ceili(trade_request_seconds))+" s"
+		var name := str(trade_request_partner.get_meta("title",""))
+		trade_request_label.text = (name+tr3(" ขอแลกเปลี่ยนกับคุณ"," wants to trade with you"," 请求与你交易") if trade_request_incoming else tr3("รอ ","Waiting for ","等待 ")+name)+" · "+str(ceili(trade_request_seconds))+" s"
+
+# Receiver-side entry point; network delivery will call this with the verified sender.
+func receive_trade_request(partner: Node3D) -> bool:
+	if not active or player_dead or trade_active or trade_request_seconds>0.0 or not target_is_player(partner) or float(partner.get_meta("hp",0.0))<=0.0:
+		return false
+	clear_trade_request()
+	trade_request_result = "pending"
+	trade_request_incoming = true
+	trade_request_partner = partner
+	trade_request_seconds = TRADE_REQUEST_TIMEOUT
+	var serial := trade_request_serial
+	trade_request_panel = Panel.new()
+	trade_request_panel.name = "IncomingTradeRequest"
+	trade_request_panel.z_index = 20
+	trade_request_panel.add_theme_stylebox_override("panel",flat(Color(0.10,0.15,0.18,0.96)))
+	at(ui,trade_request_panel,Vector2(420,294),Vector2(440,132))
+	trade_request_label = label_at(trade_request_panel,"",Vector2(12,10),Vector2(416,52))
+	trade_request_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	trade_request_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	trade_request_label.clip_text = true
+	trade_request_label.add_theme_font_size_override("font_size",17)
+	update_trade_request_label()
+	var accept := fixed_button(trade_request_panel,tr3("ยอมรับ","Accept","接受"),Vector2(12,72),Vector2(204,48),func(): respond_incoming_trade_request(partner,true,serial))
+	accept.name = "AcceptTradeRequest"
+	accept.add_theme_stylebox_override("normal",flat(Color("#367a56")))
+	var decline := fixed_button(trade_request_panel,tr3("ยกเลิก","Cancel","取消"),Vector2(224,72),Vector2(204,48),func(): respond_incoming_trade_request(partner,false,serial))
+	decline.name = "DeclineTradeRequest"
+	decline.add_theme_stylebox_override("normal",flat(Color("#a65042")))
+	cancel_pointer_move()
+	mouse_world_pending = false
+	target_touch_start.clear()
+	refresh_target_panel()
+	return true
+
+func respond_incoming_trade_request(partner: Node3D, accepted: bool, serial: int) -> bool:
+	if not trade_request_incoming or serial!=trade_request_serial or trade_request_seconds<=0.0 or not is_instance_valid(partner) or partner!=trade_request_partner:
+		return false
+	if not accepted:
+		trade_request_result = "declined"
+		cancel_trade_request(tr3("ปฏิเสธคำขอแลกเปลี่ยนแล้ว","Trade request declined","已拒绝交易请求"))
+		return true
+	if not active or player_dead or trade_active or not target_is_player(partner) or float(partner.get_meta("hp",0.0))<=0.0:
+		trade_request_result = "unavailable"
+		cancel_trade_request(tr3("ไม่สามารถเริ่มแลกเปลี่ยนได้","Unable to start trade","无法开始交易"))
+		return false
+	var name := str(partner.get_meta("title",""))
+	clear_trade_request()
+	trade_request_result = "accepted"
+	_open_trade_session(name,partner)
+	return trade_active
+
+func gm_test_incoming_trade():
+	if not gm_allowed():
+		return
+	for ally in support_allies:
+		if float(ally.get_meta("hp",0.0))>0.0:
+			if receive_trade_request(ally) and is_instance_valid(gm_panel):
+				gm_panel.hide()
+			return
 
 func request_trade(partner: Node3D) -> bool:
 	if not active or player_dead or trade_active or bag.visible or trade_request_seconds>0.0 or not target_is_player(partner) or locked_player!=partner or float(partner.get_meta("hp",0.0))<=0.0:
@@ -2270,7 +2333,7 @@ func cancel_trade_request(message: String):
 	refresh_target_panel()
 
 func respond_trade_request(partner: Node3D, accepted: bool, serial: int) -> bool:
-	if serial!=trade_request_serial or trade_request_seconds<=0.0 or not is_instance_valid(partner) or partner!=trade_request_partner:
+	if trade_request_incoming or serial!=trade_request_serial or trade_request_seconds<=0.0 or not is_instance_valid(partner) or partner!=trade_request_partner:
 		return false
 	if not accepted:
 		cancel_trade_request(tr3("อีกฝ่ายไม่รับข้อเสนอ","The other player declined your offer","对方拒绝了你的交易请求"))
@@ -2291,6 +2354,7 @@ func tick_trade_request(delta: float):
 		return
 	trade_request_seconds = maxf(0.0,trade_request_seconds-delta)
 	if trade_request_seconds<=0.0:
+		trade_request_result = "timeout"
 		cancel_trade_request(tr3("หมดเวลารอการตอบรับ","Trade request timed out","交易请求超时"))
 	else:
 		update_trade_request_label()
@@ -2814,7 +2878,7 @@ func transfer_gold(amount: int, withdraw: bool):
 	draw_bag()
 
 func toggle_bag():
-	if trade_request_seconds>0.0:
+	if trade_request_seconds>0.0 and not trade_request_incoming:
 		cancel_trade_request(tr3("ยกเลิกคำขอแลกเปลี่ยนแล้ว","Trade request cancelled","已取消交易请求"))
 	cancel_pointer_move()
 	mouse_world_pending = false
@@ -4194,7 +4258,7 @@ func create_gm_ui():
 	gm_button.add_theme_stylebox_override("normal",flat(Color("#875e36")))
 	gm_panel = Panel.new()
 	gm_panel.add_theme_stylebox_override("panel",flat(Color(0.12,0.16,0.18,0.96)))
-	at(ui,gm_panel,Vector2(730,94),Vector2(382,488))
+	at(ui,gm_panel,Vector2(730,94),Vector2(382,540))
 	label_at(gm_panel,tr3("GM · ทดสอบในเครื่องเท่านั้น","GM · Local test only","GM · 仅本地测试"),Vector2(12,6),Vector2(320,32))
 	fixed_button(gm_panel,"X",Vector2(332,8),Vector2(38,34),toggle_gm_panel)
 	gm_status = label_at(gm_panel,"",Vector2(12,42),Vector2(358,32))
@@ -4223,6 +4287,7 @@ func create_gm_ui():
 	fixed_button(gm_panel,"+1,000,000",Vector2(194,364),Vector2(176,43),func(): gm_add_gold(1000000))
 	fixed_button(gm_panel,tr3("ทดสอบตาย","Test death","测试死亡"),Vector2(12,419),Vector2(174,52),gm_test_death)
 	fixed_button(gm_panel,tr3("ทดสอบ Dash","Test Dash","测试闪避"),Vector2(194,419),Vector2(176,52),gm_cycle_dash_level)
+	fixed_button(gm_panel,tr3("จำลองคนขอเทรด","Test incoming trade","测试收到交易请求"),Vector2(12,478),Vector2(358,48),gm_test_incoming_trade)
 	gm_refresh_status()
 	gm_panel.hide()
 
