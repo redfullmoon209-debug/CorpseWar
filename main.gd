@@ -4848,18 +4848,22 @@ func attack_mob(mob: Node3D, damage: int, chemical: bool = false, core_mult: flo
 		return
 	var critical := core_mult<=1.0 and randf()*100.0<critical_rate()
 	var defense := float(mob.get_meta("chem_def",mob.get_meta("base_def",0.0)))*(1.0-boss_armor_break(mob)/100.0) if chemical else effective_mob_def(mob)
-	var actual := calculate_damage(float(damage)*maxf(1.0,core_mult),defense,penetration_flat(chemical),penetration_percent(chemical),1.0 if core_mult>1.0 else randf_range(0.95,1.05),critical_multiplier() if critical else 1.0)
-	apply_mob_damage(mob,actual,3 if chemical else damage_job,critical)
+	var raw := float(damage)*maxf(1.0,core_mult)
+	var variance := 1.0 if core_mult>1.0 else randf_range(0.95,1.05)
+	var crit_mult := critical_multiplier() if critical else 1.0
+	var result := damage_breakdown(raw,defense,penetration_flat(chemical),penetration_percent(chemical),variance,crit_mult)
+	apply_mob_damage(mob,int(result["actual"]),3 if chemical else damage_job,critical,int(result["armor"]))
 
 func damage_mob(mob: Node3D, damage: int):
 	if not is_live_mob(mob) or damage<=0:
 		return
-	apply_mob_damage(mob,calculate_damage(float(damage),effective_mob_def(mob)))
+	var result := damage_breakdown(float(damage),effective_mob_def(mob))
+	apply_mob_damage(mob,int(result["actual"]),0,false,int(result["armor"]))
 
-func apply_mob_damage(mob: Node3D, actual: int, damage_job: int = 0, critical := false):
+func apply_mob_damage(mob: Node3D, actual: int, damage_job: int = 0, critical := false, armor_saved: int = 0):
 	if not is_live_mob(mob) or actual<=0:
 		return
-	show_floating_number(mob,str(actual),damage_number_color(damage_job,critical),critical)
+	show_damage_breakdown(mob,actual,damage_job,critical,armor_saved,0.0,false)
 	var hp := maxi(0,int(mob.get_meta("hp",0))-actual)
 	mob.set_meta("hp",hp)
 	var label := mob.get_node_or_null("CombatHP") as Label3D
@@ -5281,9 +5285,11 @@ func receive_player_damage(raw_damage: float, attacker: String, source_type: Str
 	if raw_damage<=0.0:
 		return 0
 	var blocked := randf()*100.0<block_rate()
-	var damage := calculate_damage(raw_damage,chemical_defense() if chemical else player_defense(),flat_pen,pct_pen,1.0,1.0,block_reduction() if blocked else 0.0)
+	var block_pct := block_reduction() if blocked else 0.0
+	var result := damage_breakdown(raw_damage,chemical_defense() if chemical else player_defense(),flat_pen,pct_pen,1.0,1.0,block_pct)
+	var damage := int(result["actual"])
 	combat_health = maxf(0.0,combat_health-float(damage))
-	show_floating_number(player,"-"+str(damage),Color("#b9dfff") if blocked else damage_number_color(3 if chemical else 0,false))
+	show_damage_breakdown(player,damage,3 if chemical else 0,false,int(result["armor"]),block_pct,true)
 	if combat_health<=0.0:
 		enter_player_death(attacker,source_type,damage)
 	else:
@@ -7154,7 +7160,7 @@ func damage_number_color(job: int, critical: bool) -> Color:
 		return Color("#ff9b37")
 	return [Color("#fff3d9"),Color("#ff6262"),Color("#65e28b"),Color("#68c9ff"),Color("#ffe16a")][clampi(job,0,4)]
 
-func show_floating_number(unit: Node3D, value: String, tint: Color, critical := false):
+func show_floating_number(unit: Node3D, value: String, tint: Color, critical := false, extra_height: float = 0.0, small: bool = false, lane: float = 0.0):
 	if not is_instance_valid(world) or not is_instance_valid(unit) or not unit.is_visible_in_tree():
 		return
 	for i in range(floating_numbers.size()-1,-1,-1):
@@ -7166,8 +7172,8 @@ func show_floating_number(unit: Node3D, value: String, tint: Color, critical := 
 			old.queue_free()
 	var l := Label3D.new()
 	l.text=value
-	l.font_size=44 if critical else 34
-	l.outline_size=9 if critical else 7
+	l.font_size=25 if small else (44 if critical else 34)
+	l.outline_size=6 if small else (9 if critical else 7)
 	l.modulate=tint
 	l.outline_modulate=Color("#181b1e")
 	l.pixel_size=0.0075
@@ -7177,11 +7183,31 @@ func show_floating_number(unit: Node3D, value: String, tint: Color, critical := 
 	l.render_priority=12
 	world.add_child(l)
 	var height := 2.7*maxf(1.0,unit.global_transform.basis.get_scale().y)
-	var drift := randf_range(-0.28,0.28)
-	l.global_position=unit.global_position+Vector3(drift,height+randf_range(0.0,0.18),0)
+	var drift := lane
+	l.global_position=unit.global_position+Vector3(drift,height+extra_height,0)
 	floating_numbers.append(l)
 	var tween := l.create_tween().set_parallel(true)
 	tween.tween_property(l,"position:y",l.position.y+(1.2 if critical else 0.9),1.05).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tween.tween_property(l,"modulate:a",0.0,0.36).set_delay(0.69)
 	tween.tween_property(l,"outline_modulate:a",0.0,0.36).set_delay(0.69)
 	tween.chain().tween_callback(l.queue_free)
+
+# Display-only accounting. Defense reduction is not a separate armor HP pool.
+# All three figures reuse exactly the same damage roll and rounding.
+func damage_breakdown(raw: float, defense: float, flat_pen: float = 0.0, pct_pen: float = 0.0, variance: float = 1.0, crit_mult: float = 1.0, block_pct: float = 0.0) -> Dictionary:
+	var before := calculate_damage(raw,0.0,0.0,0.0,variance,crit_mult)
+	var defended := calculate_damage(raw,defense,flat_pen,pct_pen,variance,crit_mult)
+	var actual := calculate_damage(raw,defense,flat_pen,pct_pen,variance,crit_mult,block_pct)
+	return {"actual":actual,"armor":maxi(0,before-defended),"blocked":maxi(0,defended-actual)}
+
+func show_damage_breakdown(unit: Node3D, actual: int, job: int, critical: bool, armor_saved: int, block_pct: float, incoming: bool):
+	# A visual lane shared by the damage and the smaller labels above it.
+	# Use a separate deterministic visual offset so the combat RNG is unchanged.
+	var lane := float((Time.get_ticks_msec()/100)%5-2)*0.12
+	show_floating_number(unit,("-" if incoming else "")+str(actual),damage_number_color(job,critical),critical,0.0,false,lane)
+	var height := 0.40
+	if block_pct>0.0:
+		show_floating_number(unit,"BLOCK "+str(roundi(block_pct))+"%",Color("#b9dfff"),false,height,true,lane)
+		height+=0.36
+	if armor_saved>0:
+		show_floating_number(unit,"ARMOR "+str(armor_saved),Color("#b9c1cb"),false,height,true,lane)
