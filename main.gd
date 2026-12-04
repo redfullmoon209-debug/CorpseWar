@@ -168,6 +168,18 @@ var hud_tracker: Panel
 var hud_tracker_buttons: Array[Button] = []
 var hud_tracker_text: Label
 var hud_tracker_tab := 0
+var tracker_focus := false
+var quest_sections := [true,false,false]
+var quest_tracker_list: VBoxContainer
+var quest_tracker_headers: Array[Button] = []
+var quest_tracker_rows: Array[Control] = []
+var quest_tracker_labels: Array[Label] = []
+var quest_tracker_go: Array[Button] = []
+var tracker_detail_button: Button
+var quest_page_tab := 0
+var floating_numbers: Array[Label3D] = []
+const FLOATING_NUMBER_LIMIT := 64
+
 var hud_menu_panel: Panel
 var hud_menu_content: Control
 var hud_menu_kind := -1
@@ -465,6 +477,16 @@ func reset_ui():
 	hud_menu_expanded = false
 	hud_menu_kind = -1
 	hud_tracker_tab = 0
+	tracker_focus=false
+	quest_sections=[true,false,false]
+	quest_page_tab=0
+	quest_tracker_headers.clear()
+	quest_tracker_rows.clear()
+	quest_tracker_labels.clear()
+	quest_tracker_go.clear()
+	quest_tracker_list=null
+	tracker_detail_button=null
+	floating_numbers.clear()
 	hud_social_tab = 0
 	clear_trade_request()
 	cancel_pointer_move()
@@ -1412,6 +1434,7 @@ func refresh_hud_tracker():
 		1: hud_tracker_text.text = str(target_party_names.size()+1)+"/5  ·  "+character_name+"\n"+roster_text(target_party_names,tr3("ยังไม่มีสมาชิกเพิ่ม","No other members","暂无其他队员"))
 		2: hud_tracker_text.text = str(local_guild.get("name",tr3("ยังไม่มีกิลด์","No guild","暂无公会")))
 		3: hud_tracker_text.text = str(social_online_count())+"/"+str(target_friend_names.size())+" "+tr3("ออนไลน์","Online","在线")+"\n"+roster_text(target_friend_names,tr3("ยังไม่มีเพื่อน","No friends yet","暂无好友"))
+	refresh_quick_quests()
 
 func set_hud_tracker(tab: int):
 	hud_tracker_tab = clampi(tab,0,3)
@@ -1443,21 +1466,29 @@ func hud():
 	refresh_exp_ui()
 	hud_tracker = Panel.new()
 	hud_tracker.add_theme_stylebox_override("panel",flat(Color(0.08,0.12,0.14,0.76)))
-	at(ui,hud_tracker,Vector2(8,148),Vector2(240,146))
+	at(ui,hud_tracker,Vector2(8,148),Vector2(240,230))
 	hud_tracker_buttons.clear()
 	for i in range(4):
-		var button := fixed_button(hud_tracker,"",Vector2(4+i*58,6),Vector2(56,32),func(): set_hud_tracker(i))
+		var button := fixed_button(hud_tracker,"",Vector2(4+i*58,6),Vector2(56,32),func(): set_tracker_focus(true); set_hud_tracker(i))
 		button.add_theme_font_size_override("font_size",14)
 		button.focus_mode = Control.FOCUS_NONE
 		hud_tracker_buttons.append(button)
 	var scroll := ScrollContainer.new()
-	at(hud_tracker,scroll,Vector2(8,44),Vector2(224,94))
+	at(hud_tracker,scroll,Vector2(8,44),Vector2(224,146))
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	hud_tracker_text = Label.new()
 	hud_tracker_text.custom_minimum_size.x = 204
 	hud_tracker_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hud_tracker_text.add_theme_font_size_override("font_size",15)
-	scroll.add_child(hud_tracker_text)
+	var quick := VBoxContainer.new()
+	quick.custom_minimum_size.x=206
+	quick.add_theme_constant_override("separation",3)
+	scroll.add_child(quick)
+	quick.add_child(hud_tracker_text)
+	build_quick_quests(quick)
+	tracker_detail_button=fixed_button(hud_tracker,"",Vector2(8,194),Vector2(224,30),open_tracker_details)
+	tracker_detail_button.add_theme_font_size_override("font_size",13)
+	tracker_detail_button.focus_mode=Control.FOCUS_NONE
 	create_hud_menu_launcher()
 	create_hud_buff_display()
 	hud_trade_button = null
@@ -1475,6 +1506,7 @@ func hud():
 	knob.position = Vector2(46,46)
 	knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stick.add_child(knob)
+	set_tracker_focus(false)
 	var hint := Label.new()
 	hint.text = tr3("แตะเลือกเป้าหมาย · PC คลิกเดิน / คลิกซ้ำโจมตี","Tap targets · PC click ground / click target again to attack","点击目标 · PC点击地面移动 / 再次点击攻击")
 	hud_control_hint = hint
@@ -1573,7 +1605,7 @@ func apply_gameplay_layout(extent: Vector2):
 	combat_hud.size = extent
 	place_scaled(hud_profile_panel,Vector2(8,8)*k,left_scale)
 	place_scaled(hud_tracker,Vector2(8,148)*k,left_scale)
-	place_scaled(exp_notice,Vector2(8,302)*k,k)
+	place_scaled(exp_notice,Vector2(8,386)*k,k)
 	place_scaled(target_panel,Vector2((w-240.0*k)*0.5,8*k),k)
 	place_scaled(target_minimap,Vector2(w-158*k,8*k),k)
 	for i in range(target_lock_buttons.size()):
@@ -1625,7 +1657,7 @@ func apply_gameplay_layout(extent: Vector2):
 	fit_centered(bag,design,extent)
 	if is_instance_valid(bag_content):
 		layout_split_bag()
-	var menu_design := Vector2(704,1100) if layout_portrait and hud_menu_kind in [2,6] else Vector2(720,400)
+	var menu_design := Vector2(704,1100) if layout_portrait and hud_menu_kind in [1,2,6] else Vector2(720,400)
 	hud_menu_panel.size = menu_design
 	fit_centered(hud_menu_panel,menu_design,extent)
 	if hud_menu_open():
@@ -1926,7 +1958,7 @@ func draw_hud_menu():
 	hud_menu_content = Control.new()
 	at(hud_menu_panel,hud_menu_content,Vector2.ZERO,hud_menu_panel.size)
 	var titles := [tr3("ร้านค้า","Shop","商店"),tr3("เควส","Quest","任务"),tr3("โซเชียล","Social","社交"),tr3("แผนที่","Map","地图"),tr3("จัดอันดับ","Ranking","排行"),tr3("ประกาศจากเซิร์ฟเวอร์","Server notices","服务器公告"),tr3("ตั้งค่า","Settings","设置")]
-	var design := Vector2(704,1100) if layout_portrait and hud_menu_kind in [2,6] else Vector2(720,400)
+	var design := Vector2(704,1100) if layout_portrait and hud_menu_kind in [1,2,6] else Vector2(720,400)
 	hud_menu_panel.size = design
 	hud_menu_content.size = design
 	fit_centered(hud_menu_panel,design,responsive_size if responsive_size.x>0 else get_viewport().get_visible_rect().size)
@@ -1987,21 +2019,7 @@ func draw_hud_shop():
 	label_at(p,core_status if not core_status.is_empty() else tr3("ซื้อได้ในเซฟโซน · ขั้น 13–25 ยังไม่เปิด","Buy in safe zone · Tiers 13–25 locked","安全区购买 · 13–25阶未开放"),Vector2(16,346),Vector2(680,40))
 
 func draw_hud_quest():
-	var p := hud_menu_content
-	label_at(p,quest_summary(),Vector2(16,57),Vector2(680,58))
-	if character_job==0:
-		label_at(p,tr3("เลือกอาชีพในเซฟโซนเมื่อ Lv.10","Choose a class in safe zone at Lv.10","10级在安全区转职"),Vector2(16,120),Vector2(680,36))
-		for job in range(1,5):
-			var b := fixed_button(p,str(CORE_JOB_NAMES[job]),Vector2(16+((job-1)%2)*344,166+floori(float(job-1)/2.0)*58),Vector2(336,50),func(): choose_character_job(job))
-			b.disabled = not core_access() or character_level<10
-	else:
-		var weapons := fixed_button(p,tr3("รับอาวุธทดลองฟรี 2 ชนิด","Claim 2 free test weapons","领取两种免费测试武器"),Vector2(16,130),Vector2(680,52),claim_test_weapons)
-		weapons.disabled = not core_access() or character_level<10 or test_weapons_claimed
-		if test_weapons_claimed:
-			weapons.text = tr3("รับอาวุธทดลองแล้ว","Test weapons claimed","已领取测试武器")
-		var claim := fixed_button(p,tr3("รับแล้ว","Claimed","已领取") if core_quest_claimed else tr3("รับรางวัล Core 1","Claim Core 1 reward","领取核心1奖励"),Vector2(16,198),Vector2(680,52),claim_core_quest)
-		claim.disabled = not core_access() or character_level<CORE_REQUIRED_LEVEL or core_quest_claimed or core_quest_kills<CORE_QUEST_KILLS
-	label_at(p,core_status if not core_status.is_empty() else tr3("รับรางวัลในเซฟโซน","Claim rewards in safe zone","安全区领取奖励"),Vector2(16,346),Vector2(680,40))
+	draw_full_quest_page()
 
 func draw_hud_social():
 	draw_social_page()
@@ -4072,6 +4090,7 @@ func advance_revive(delta: float):
 	support_cooldowns[int(item["id"])] = float(item["cooldown"])
 	ally.set_meta("hp",max_health(ally)*float(item["amount"])/100.0)
 	ally.set_meta("mp",max_mana(ally)*float(item["amount"])/100.0)
+	show_floating_number(ally,"+"+str(roundi(float(ally.get_meta("hp")))),Color("#9af2a8"))
 	update_support_ally(ally)
 	support_effect(ally.position)
 	combat_message(tr3("ชุบชีวิตสำเร็จ","Revive successful","复活成功"))
@@ -4578,6 +4597,7 @@ func revive_locked_player():
 				return
 			locked_player.set_meta("hp",max_health(locked_player))
 			locked_player.set_meta("mp",max_mana(locked_player))
+			show_floating_number(locked_player,"+"+str(roundi(max_health(locked_player))),Color("#9af2a8"))
 			update_support_ally(locked_player)
 			support_effect(locked_player.position)
 			combat_message(tr3("ชุบชีวิตสำเร็จ","Revive successful","复活成功"))
@@ -4664,6 +4684,8 @@ func run_speed_bonus() -> float:
 func movement_input() -> Vector2:
 	var axis := move_axis
 	axis += Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
+	if axis.length()>0.05 and tracker_focus:
+		set_tracker_focus(false)
 	return axis.limit_length()
 
 func start_dash(direction: Vector2):
@@ -4782,12 +4804,14 @@ func resolve_area_hit(center: Vector3, radius: float, power: float, id: int, sin
 				closest = mob
 				closest_distance = d
 		else:
-			attack_mob(mob,damage,job==3)
+			attack_mob(mob,damage,job==3,1.0,job)
 			hits += 1
 	if single and is_instance_valid(closest):
-		attack_mob(closest,damage,job==3)
+		attack_mob(closest,damage,job==3,1.0,job)
 		hits = 1
 	combat_effect(center,radius,id)
+	if hits==0:
+		show_floating_number(player,tr3("พลาด","MISS","未命中"),Color("#c8cdd0"))
 	combat_message(tr3("พลาดเป้าหมาย","Miss","未命中") if hits==0 else tr3("พลังโจมตี ","Attack power ","攻击力 ")+str(damage)+" × "+str(hits))
 
 func resolve_combat_hit(target: Node3D, radius: float, power: float, id: int):
@@ -4804,10 +4828,10 @@ func resolve_combat_hit(target: Node3D, radius: float, power: float, id: int):
 	if radius>0.0:
 		for mob in combat_mobs:
 			if is_live_mob(mob) and mob.position.distance_to(center)<=radius and (absf(mob.position.x)>15.0 or absf(mob.position.z)>15.0):
-				attack_mob(mob,damage,job==3,core_mult)
+				attack_mob(mob,damage,job==3,core_mult,job)
 				hits += 1
 	else:
-		attack_mob(target,damage,job==3,core_mult)
+		attack_mob(target,damage,job==3,core_mult,job)
 		hits = 1
 	combat_effect(center,radius,id,character_job if core_mult>1.0 else (job if id<0 else -1))
 	combat_message("CORE "+str(roundi(core_mult*100.0))+"%" if core_mult>1.0 else tr3("พลังโจมตี ","Attack power ","攻击力 ")+str(damage)+"  × "+str(hits)+tr3(" เป้าหมาย"," targets"," 目标"))
@@ -4819,22 +4843,23 @@ func boss_armor_break(mob: Node3D) -> float:
 func effective_mob_def(mob: Node3D) -> float:
 	return float(mob.get_meta("base_def",0.0))*(1.0-boss_armor_break(mob)/100.0)
 
-func attack_mob(mob: Node3D, damage: int, chemical: bool = false, core_mult: float = 1.0):
+func attack_mob(mob: Node3D, damage: int, chemical: bool = false, core_mult: float = 1.0, damage_job: int = 0):
 	if not is_live_mob(mob) or damage<=0:
 		return
 	var critical := core_mult<=1.0 and randf()*100.0<critical_rate()
 	var defense := float(mob.get_meta("chem_def",mob.get_meta("base_def",0.0)))*(1.0-boss_armor_break(mob)/100.0) if chemical else effective_mob_def(mob)
 	var actual := calculate_damage(float(damage)*maxf(1.0,core_mult),defense,penetration_flat(chemical),penetration_percent(chemical),1.0 if core_mult>1.0 else randf_range(0.95,1.05),critical_multiplier() if critical else 1.0)
-	apply_mob_damage(mob,actual)
+	apply_mob_damage(mob,actual,3 if chemical else damage_job,critical)
 
 func damage_mob(mob: Node3D, damage: int):
 	if not is_live_mob(mob) or damage<=0:
 		return
 	apply_mob_damage(mob,calculate_damage(float(damage),effective_mob_def(mob)))
 
-func apply_mob_damage(mob: Node3D, actual: int):
+func apply_mob_damage(mob: Node3D, actual: int, damage_job: int = 0, critical := false):
 	if not is_live_mob(mob) or actual<=0:
 		return
+	show_floating_number(mob,str(actual),damage_number_color(damage_job,critical),critical)
 	var hp := maxi(0,int(mob.get_meta("hp",0))-actual)
 	mob.set_meta("hp",hp)
 	var label := mob.get_node_or_null("CombatHP") as Label3D
@@ -5248,6 +5273,7 @@ func receive_player_damage(raw_damage: float, attacker: String, source_type: Str
 	recent_combat=10.0
 	if dash_left>0.0:
 		perfect_dodge_count += 1
+		show_floating_number(player,tr3("หลบ","DODGE","闪避"),Color("#c8cdd0"))
 		combat_message(tr3("หลบสมบูรณ์!","PERFECT DODGE!","完美闪避！"))
 		return 0
 	for key in statuses:
@@ -5257,6 +5283,7 @@ func receive_player_damage(raw_damage: float, attacker: String, source_type: Str
 	var blocked := randf()*100.0<block_rate()
 	var damage := calculate_damage(raw_damage,chemical_defense() if chemical else player_defense(),flat_pen,pct_pen,1.0,1.0,block_reduction() if blocked else 0.0)
 	combat_health = maxf(0.0,combat_health-float(damage))
+	show_floating_number(player,"-"+str(damage),Color("#b9dfff") if blocked else damage_number_color(3 if chemical else 0,false))
 	if combat_health<=0.0:
 		enter_player_death(attacker,source_type,damage)
 	else:
@@ -5503,6 +5530,17 @@ func _input(event):
 		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
+			if joystick_at(event.position):
+				set_tracker_focus(false)
+				cancel_pointer_move()
+				if move_id==-1:
+					touches[event.index]=event.position
+					move_id=event.index
+					move_start=event.position
+				return
+			if is_instance_valid(hud_tracker) and hud_tracker.get_global_rect().has_point(event.position):
+				set_tracker_focus(true)
+				return
 			if target_ui_at(event.position):
 				return
 			cancel_pointer_move()
@@ -5557,6 +5595,14 @@ func _input(event):
 			return
 		if event.button_index==MOUSE_BUTTON_LEFT:
 			if event.pressed:
+				if joystick_at(event.position):
+					set_tracker_focus(false)
+					mouse_world_pending=false
+					return
+				if is_instance_valid(hud_tracker) and hud_tracker.get_global_rect().has_point(event.position):
+					set_tracker_focus(true)
+					mouse_world_pending=false
+					return
 				mouse_world_pending = not target_ui_at(event.position)
 				mouse_world_press = event.position
 			else:
@@ -6941,3 +6987,201 @@ func hud_editor_input(event: InputEvent):
 		if hud_edit_mouse:
 			hud_move_resize(hud_edit_key,event.relative,1.0)
 			get_viewport().set_input_as_handled()
+
+# Compact quest tracker: only live progression from existing quests is displayed.
+func quest_category_names() -> Array:
+	return [tr3("เควสหลัก","Main quests","主线任务"),tr3("เควสรอง","Side quests","支线任务"),tr3("เควสรายวัน","Daily quests","每日任务")]
+
+func set_tracker_focus(on: bool):
+	tracker_focus=on
+	if on:
+		move_axis=Vector2.ZERO
+		if move_id>=0:
+			touches.erase(move_id)
+			target_touch_start.erase(move_id)
+		move_id=-1
+		cancel_pointer_move()
+		mouse_world_pending=false
+		mouse_orbit_active=false
+	if is_instance_valid(hud_tracker):
+		hud_tracker.modulate=Color.WHITE if on else Color(0.66,0.66,0.66,0.84)
+	if is_instance_valid(stick):
+		stick.modulate=Color(0.48,0.48,0.48,0.65) if on else Color.WHITE
+
+func build_quick_quests(parent: VBoxContainer):
+	quest_tracker_list=VBoxContainer.new()
+	quest_tracker_list.add_theme_constant_override("separation",3)
+	parent.add_child(quest_tracker_list)
+	quest_tracker_headers.clear()
+	quest_tracker_rows.clear()
+	quest_tracker_labels.clear()
+	quest_tracker_go.clear()
+	for i in range(3):
+		var header := Button.new()
+		header.custom_minimum_size.y=26
+		header.focus_mode=Control.FOCUS_NONE
+		header.alignment=HORIZONTAL_ALIGNMENT_LEFT
+		header.add_theme_font_size_override("font_size",14)
+		header.add_theme_stylebox_override("normal",flat(Color("#34413c")))
+		header.add_theme_color_override("font_color",[Color("#f0cd79"),Color("#9cccf4"),Color("#a4e3aa")][i])
+		header.pressed.connect(func(): set_tracker_focus(true); quest_sections[i]=not bool(quest_sections[i]); refresh_quick_quests())
+		quest_tracker_list.add_child(header)
+		quest_tracker_headers.append(header)
+		var row := HBoxContainer.new()
+		quest_tracker_list.add_child(row)
+		quest_tracker_rows.append(row)
+		var l := Label.new()
+		l.custom_minimum_size.x=150
+		l.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		l.add_theme_font_size_override("font_size",13)
+		row.add_child(l)
+		quest_tracker_labels.append(l)
+		var go := Button.new()
+		go.text="→"
+		go.custom_minimum_size=Vector2(35,34)
+		go.focus_mode=Control.FOCUS_NONE
+		go.tooltip_text=tr3("วิ่งไปยังเป้าหมาย","Run to objective","前往目标")
+		go.pressed.connect(func(): quest_run_to(i))
+		row.add_child(go)
+		quest_tracker_go.append(go)
+
+func quest_main_text() -> String:
+	if character_job>0:
+		return tr3("เปลี่ยนอาชีพแล้ว ✓","Class changed ✓","已转职 ✓")
+	if character_level>=10:
+		return tr3("Lv.10 ครบแล้ว · เปลี่ยนอาชีพ","Lv.10 reached · choose class","已达10级 · 转职")
+	return tr3("เปลี่ยนอาชีพ Lv.10","Class change Lv.10","10级转职")+"\nLv."+str(character_level)+"/10"
+
+func quest_side_text() -> String:
+	if core_quest_claimed:
+		return tr3("Core 1 รับแล้ว ✓","Core 1 claimed ✓","核心1已领取 ✓")
+	if character_job==0 or character_level<CORE_REQUIRED_LEVEL:
+		return tr3("Core 1 · ปลดล็อก Lv.35","Core 1 · unlock Lv.35","核心1 · 35级解锁")
+	if core_quest_kills>=CORE_QUEST_KILLS:
+		return tr3("Core 1 · พร้อมรับรางวัล","Core 1 · ready to claim","核心1 · 可领取")
+	return tr3("กำจัดมอนสเตอร์ปกติ","Defeat normal monsters","击败普通怪物")+" "+str(core_quest_kills)+"/"+str(CORE_QUEST_KILLS)
+
+func refresh_quick_quests():
+	if not is_instance_valid(quest_tracker_list) or quest_tracker_headers.size()!=3:
+		return
+	var is_quest := hud_tracker_tab==0
+	quest_tracker_list.visible=is_quest
+	hud_tracker_text.visible=not is_quest
+	var names := quest_category_names()
+	var counts := [1 if character_job==0 else 0,1 if character_job>0 and character_level>=CORE_REQUIRED_LEVEL and not core_quest_claimed else 0,0]
+	var texts := [quest_main_text(),quest_side_text(),tr3("ยังไม่เปิดเควสรายวัน","Daily quests not open yet","每日任务尚未开放")]
+	for i in range(3):
+		quest_tracker_headers[i].text=("▼ " if quest_sections[i] else "▶ ")+str(names[i])+" ("+str(counts[i])+")"
+		quest_tracker_rows[i].visible=bool(quest_sections[i])
+		quest_tracker_labels[i].text=texts[i]
+		quest_tracker_labels[i].add_theme_color_override("font_color",Color("#98e9aa") if (i==0 and character_level>=10) or (i==1 and core_quest_kills>=CORE_QUEST_KILLS) else Color.WHITE)
+		quest_tracker_go[i].visible=i<2 and counts[i]>0
+		quest_tracker_go[i].disabled=i==0 and character_level<10
+	if is_instance_valid(tracker_detail_button):
+		tracker_detail_button.text=tr3("รายละเอียดเควส","Quest details","任务详情") if is_quest else tr3("เปิดหน้ารายชื่อ","Open social menu","打开社交")
+
+func open_tracker_details():
+	set_tracker_focus(true)
+	if hud_tracker_tab==0:
+		open_hud_menu(1)
+	else:
+		hud_social_tab=[0,1,2,0][hud_tracker_tab]
+		open_hud_menu(2)
+
+func quest_run_to(category: int):
+	if not active or player_dead or trade_active or category<0 or category>1:
+		return
+	if category==0 and (character_job>0 or character_level<10):
+		return
+	if category==1 and (character_job==0 or character_level<CORE_REQUIRED_LEVEL or core_quest_claimed):
+		return
+	close_hud_menu()
+	set_tracker_focus(false)
+	cancel_pointer_move()
+	follow_player=null
+	if category==0 or core_quest_kills>=CORE_QUEST_KILLS:
+		pointer_destination=Vector3.ZERO
+		if in_safe_zone(player.position):
+			quest_page_tab=category
+			open_hud_menu(1)
+			return
+	else:
+		var best: Node3D=null
+		var d := INF
+		for mob in combat_mobs:
+			if is_live_mob(mob) and not bool(mob.get_meta("practice",false)) and not bool(mob.get_meta("is_elite",false)) and not bool(mob.get_meta("is_boss",false)):
+				var current := player.position.distance_squared_to(mob.position)
+				if current<d:
+					d=current
+					best=mob
+		if not is_instance_valid(best):
+			return
+		pointer_destination=best.position
+		select_world_target(best)
+		pointer_destination=best.position
+	pointer_move_active=true
+
+func draw_full_quest_page():
+	var p := hud_menu_content
+	var list := settings_scroll(p,Vector2(12,57),Vector2(p.size.x-24,p.size.y-69))
+	social_tabs(list,quest_category_names(),quest_page_tab,func(i): quest_page_tab=i; draw_hud_menu())
+	if quest_page_tab==0:
+		social_label(list,quest_main_text())
+		social_label(list,tr3("เงื่อนไข: Lv.10 และอยู่ในเซฟโซน","Requirement: Lv.10 and inside safe zone","条件：10级且在安全区"))
+		if character_job==0:
+			var grid := GridContainer.new()
+			grid.columns=2
+			list.add_child(grid)
+			for job in range(1,5):
+				social_button(grid,str(CORE_JOB_NAMES[job]),func(): choose_character_job(job),not core_access() or character_level<10)
+			social_button(list,tr3("วิ่งกลับเซฟโซน","Run to safe zone","前往安全区"),func(): quest_run_to(0),character_level<10)
+		else:
+			social_button(list,tr3("รับอาวุธทดลอง 2 ชนิด","Claim two test weapons","领取两种测试武器"),func(): claim_test_weapons(),not core_access() or test_weapons_claimed)
+	elif quest_page_tab==1:
+		social_label(list,quest_side_text())
+		social_label(list,tr3("รางวัล: Combat Core ขั้น 1 · กำจัดมอนสเตอร์ปกติ 10 ตัว หลัง Lv.35","Reward: Combat Core tier 1 · defeat 10 normal monsters after Lv.35","奖励：核心1阶 · 35级后击败10只普通怪物"))
+		social_button(list,tr3("วิ่งไปเป้าหมาย","Run to objective","前往目标"),func(): quest_run_to(1),character_job==0 or character_level<CORE_REQUIRED_LEVEL or core_quest_claimed)
+		social_button(list,tr3("รับรางวัล Core 1","Claim Core 1 reward","领取核心1奖励"),func(): claim_core_quest(),not core_access() or character_level<CORE_REQUIRED_LEVEL or character_job==0 or core_quest_claimed or core_quest_kills<CORE_QUEST_KILLS)
+	else:
+		social_label(list,tr3("ยังไม่เปิดเควสรายวัน · รอกำหนดเงื่อนไขและรางวัล","Daily quests not open · requirements and rewards pending","每日任务尚未开放 · 条件和奖励待定"))
+	if not core_status.is_empty():
+		social_label(list,core_status)
+
+# World-space combat numbers, independent of the target's visibility on a lethal hit.
+func damage_number_color(job: int, critical: bool) -> Color:
+	if critical:
+		return Color("#ff9b37")
+	return [Color("#fff3d9"),Color("#ff6262"),Color("#65e28b"),Color("#68c9ff"),Color("#ffe16a")][clampi(job,0,4)]
+
+func show_floating_number(unit: Node3D, value: String, tint: Color, critical := false):
+	if not is_instance_valid(world) or not is_instance_valid(unit) or not unit.is_visible_in_tree():
+		return
+	for i in range(floating_numbers.size()-1,-1,-1):
+		if not is_instance_valid(floating_numbers[i]) or floating_numbers[i].is_queued_for_deletion():
+			floating_numbers.remove_at(i)
+	if floating_numbers.size()>=FLOATING_NUMBER_LIMIT:
+		var old: Label3D=floating_numbers.pop_front()
+		if is_instance_valid(old):
+			old.queue_free()
+	var l := Label3D.new()
+	l.text=value
+	l.font_size=44 if critical else 34
+	l.outline_size=9 if critical else 7
+	l.modulate=tint
+	l.outline_modulate=Color("#181b1e")
+	l.pixel_size=0.0075
+	l.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test=true
+	l.fixed_size=true
+	l.render_priority=12
+	world.add_child(l)
+	var height := 2.7*maxf(1.0,unit.global_transform.basis.get_scale().y)
+	var drift := randf_range(-0.28,0.28)
+	l.global_position=unit.global_position+Vector3(drift,height+randf_range(0.0,0.18),0)
+	floating_numbers.append(l)
+	var tween := l.create_tween().set_parallel(true)
+	tween.tween_property(l,"position:y",l.position.y+(1.2 if critical else 0.9),1.05).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_property(l,"modulate:a",0.0,0.36).set_delay(0.69)
+	tween.tween_property(l,"outline_modulate:a",0.0,0.36).set_delay(0.69)
+	tween.chain().tween_callback(l.queue_free)
