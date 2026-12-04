@@ -1463,8 +1463,10 @@ func apply_gameplay_layout(extent: Vector2):
 	if layout_portrait:
 		place_scaled(hud_menu_toggle,Vector2(w-128*k,230*k),k)
 		place_scaled(hud_menu_grid,Vector2(w-248*k,270*k),k)
+		var buff_top := hud_tracker.position.y+hud_tracker.size.y*left_scale+8*k
 		for i in range(hud_buff_tiles.size()):
-			place_scaled(hud_buff_tiles[i],Vector2(252+(i%3)*62,180+floori(float(i)/3.0)*44)*k,k)
+			place_scaled(hud_buff_tiles[i],Vector2(8*k+(i%4)*60*left_scale,buff_top+floori(float(i)/4.0)*44*left_scale),left_scale)
+		place_scaled(exp_notice,Vector2(8*k,buff_top+180*left_scale),left_scale)
 		place_scaled(stick,Vector2(52*k,h-230*k),k*1.12)
 		for i in range(combat_buttons.size()):
 			place_scaled(combat_buttons[i],Vector2(w-(254-i*82)*k,h-136*k),k)
@@ -1474,7 +1476,7 @@ func apply_gameplay_layout(extent: Vector2):
 		place_scaled(support_toggle,Vector2(w-214*k,h-230*k),k)
 		place_scaled(core_hud_label,Vector2(w-310*k,h-280*k),k)
 		place_scaled(dash_speed_label,Vector2(w-300*k,h-366*k),k)
-		place_scaled(support_status,Vector2(8*k,336*k),k)
+		place_scaled(support_status,Vector2(8*k,buff_top+210*left_scale),left_scale)
 		hud_control_hint.hide()
 		var support_factor := minf(k,(w-16*k)/968.0)
 		place_scaled(support_panel,Vector2((w-968*support_factor)*0.5,h-460*k),support_factor)
@@ -2748,7 +2750,7 @@ func receive_trade_request(partner: Node3D) -> bool:
 	trade_request_panel.z_index = 20
 	trade_request_panel.add_theme_stylebox_override("panel",flat(Color(0.10,0.15,0.18,0.96)))
 	at(ui,trade_request_panel,Vector2(420,294),Vector2(440,132))
-	layout_trade_prompt(get_viewport().get_visible_rect().size)
+	layout_trade_prompt(responsive_size if responsive_size.x>0.0 else get_viewport().get_visible_rect().size)
 	trade_request_label = label_at(trade_request_panel,"",Vector2(12,10),Vector2(416,52))
 	trade_request_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	trade_request_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2803,7 +2805,7 @@ func request_trade(partner: Node3D) -> bool:
 	trade_request_panel = Panel.new()
 	trade_request_panel.add_theme_stylebox_override("panel",flat(Color(0.10,0.15,0.18,0.96)))
 	at(ui,trade_request_panel,Vector2(420,152),Vector2(440,204))
-	layout_trade_prompt(get_viewport().get_visible_rect().size)
+	layout_trade_prompt(responsive_size if responsive_size.x>0.0 else get_viewport().get_visible_rect().size)
 	trade_request_label = label_at(trade_request_panel,"",Vector2(12,10),Vector2(416,32))
 	trade_request_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	trade_request_label.clip_text = true
