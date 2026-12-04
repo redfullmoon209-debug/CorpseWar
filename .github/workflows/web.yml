@@ -1065,6 +1065,15 @@ jobs:
                   return
               scene.storage_items = {}
               scene.selected = 0
+              scene.vip_test = false
+              scene.storage_remote = false
+              scene.recent_combat = 5.0
+              scene.transfer_item(false)
+              if not scene.storage_items.is_empty():
+                  fail("Storage must reject access in combat")
+                  return
+              scene.recent_combat = 0.0
+              scene.vip_test = true
               scene.transfer_item(false)
               if scene.item_total(scene.storage_items,scene.REVIVE_SCROLL)!=200:
                   fail("Storage stack deposit failed")
@@ -1074,6 +1083,7 @@ jobs:
               if scene.item_total(scene.bag_items,scene.REVIVE_SCROLL)!=200:
                   fail("Storage stack withdrawal failed")
                   return
+              scene.vip_test = false
               print("PASS: 999 stack cap, quantity picker, equipment direct offer, bound rejection, merged partial trade, storage and conservation")
               print("PASS: Trade 50/25/25 columns, 50 bag slots per page, 20 slots per side and compact footer")
               print("PASS: Trade 50/25/25 inventory, reserved items, edit resets, withdrawal cancellation, bilateral review and atomic gold/item exchange, capacity check")
@@ -1497,6 +1507,21 @@ jobs:
                   fail("Tall portrait phone must keep joystick bottom anchored")
                   return
               scene.apply_gameplay_layout(Vector2(1280,720))
+              var old_bag_tab = scene.bag_tab
+              scene.bag_tab = 1
+              scene.draw_bag()
+              scene.apply_gameplay_layout(Vector2(720,1280))
+              var grids = []
+              for child in scene.bag_content.get_children():
+                  if child is GridContainer:
+                      grids.append(child)
+              if grids.size()!=2 or grids[0].position.y>=grids[1].position.y or grids[1].position.y<600:
+                  fail("Portrait storage must stack storage above inventory")
+                  return
+              scene.apply_gameplay_layout(Vector2(1280,720))
+              scene.bag_tab = old_bag_tab
+              scene.draw_bag()
+              print("PASS: Portrait storage stacked vertically and restored to landscape")
               print("PASS: Portrait and landscape full-screen HUD bounds, menu, fitted bag, bottom anchored controls and preserved character state")
               print("PASS: Collapsible menu icon grid, independent panels, five HUD zones, character bars, target HP and live buff timers")
               var saved_accounts = scene.local_accounts.duplicate(true)
