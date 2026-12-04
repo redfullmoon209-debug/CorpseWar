@@ -138,6 +138,27 @@ jobs:
               scene.character_exp = 0
               scene.progression_debug_override = false
               scene.refresh_exp_ui()
+              scene.combat_health = scene.max_health()
+              scene.combat_energy = scene.max_mana()
+              if scene.core_attribute("STR",1,0)!=10.0 or scene.core_attribute("DEX",1,0)!=10.0 or scene.critical_rate()!=5.0 or scene.critical_multiplier()!=1.5:
+                  fail("Starter attributes or critical baseline incorrect")
+                  return
+              if scene.core_attribute("STR",100,1)<=scene.core_attribute("STR",100,2) or scene.core_attribute("DEX",100,2)<=scene.core_attribute("DEX",100,1) or scene.core_attribute("INT",100,3)<=scene.core_attribute("INT",100,1):
+                  fail("Class attribute progression does not preserve distinct roles")
+                  return
+              if scene.calculate_damage(1000.0,100.0)!=500 or scene.calculate_damage(1000.0,100.0,0.0,0.0,1.0,1.5)!=750:
+                  fail("Defense or critical damage formula mismatch")
+                  return
+              if scene.calculate_damage(1000.0,100.0,20.0,50.0)!=769 or scene.calculate_damage(1000.0,100.0,0.0,100.0)!=714:
+                  fail("Penetration order or 60 percent cap incorrect")
+                  return
+              if scene.calculate_damage(1000.0,0.0,0.0,0.0,0.9)!=950 or scene.calculate_damage(1000.0,0.0,0.0,0.0,1.1)!=1050:
+                  fail("Damage variance must stay between 95 and 105 percent")
+                  return
+              if scene.calculate_damage(1000.0,0.0,0.0,0.0,1.0,1.0,30.0)!=700 or scene.calculate_damage(1000.0,0.0,0.0,0.0,1.0,1.0,100.0)!=500:
+                  fail("Block damage reduction or cap incorrect")
+                  return
+              print("PASS: Starter attributes, class progression, defense, crit, penetration, damage variance, block limits")
               print("PASS: EXP table Lv400, patch cap Lv100, EXP carry, one reward per defeat, no training EXP")
               scene.bag_tab = 3
               scene.skill_job = 2
