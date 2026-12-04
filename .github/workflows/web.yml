@@ -1330,8 +1330,8 @@ jobs:
               print("PASS: Separate nearest/random target locks, target HP and type, social actions, named trade, follow, direct picking, revive scroll purchase and consumption")
               var map_rect = scene.target_minimap.get_global_rect()
               var launcher_rect = scene.hud_menu_toggle.get_global_rect()
-              if map_rect.position.x<1024.0 or map_rect.position.y!=8.0 or absf(map_rect.end.x-1272.0)>0.05 or launcher_rect.position.x<768.0 or launcher_rect.end.x>1024.0:
-                  fail("Minimap and menu launcher must stay in their own 20-percent zones")
+              if map_rect.position.x<1088.0 or map_rect.position.y!=8.0 or absf(map_rect.end.x-1272.0)>0.05 or launcher_rect.position.x<768.0 or absf(launcher_rect.end.x-1088.0)>0.05:
+                  fail("Minimap must stay in last 15 percent and launcher at right edge of 25-percent menu zone")
                   return
               for lock_button in scene.target_lock_buttons:
                   var lock_rect = lock_button.get_global_rect()
@@ -1372,7 +1372,7 @@ jobs:
               all_menu_icons.append_array(scene.hud_menu_buttons)
               for button in all_menu_icons:
                   var menu_rect = button.get_global_rect()
-                  if menu_rect.position.x<768.0 or menu_rect.end.x>1024.0 or not button.is_visible_in_tree() or not button.has_node("MenuCaption"):
+                  if menu_rect.position.x<768.0 or menu_rect.end.x>1088.0 or not button.is_visible_in_tree() or not button.has_node("MenuCaption"):
                       fail("All expanded icons must be inside fourth zone")
                       return
               scene.hud_menu_toggle.pressed.emit()
