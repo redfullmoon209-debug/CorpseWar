@@ -143,9 +143,11 @@ jobs:
               if scene.core_attribute("STR",1,0)!=10.0 or scene.core_attribute("DEX",1,0)!=10.0 or scene.critical_rate()!=5.0 or scene.critical_multiplier()!=1.5:
                   fail("Starter attributes or critical baseline incorrect")
                   return
-              if scene.core_attribute("STR",100,1)<=scene.core_attribute("STR",100,2) or scene.core_attribute("DEX",100,2)<=scene.core_attribute("DEX",100,1) or scene.core_attribute("INT",100,3)<=scene.core_attribute("INT",100,1):
-                  fail("Class attribute progression does not preserve distinct roles")
-                  return
+              for attr in ["STR","STA","INT","DEX","AGI"]:
+                  for job in range(1,5):
+                      if scene.core_attribute(attr,100,job)!=scene.core_attribute(attr,100,0):
+                          fail("All classes must share base attribute growth")
+                          return
               if scene.calculate_damage(1000.0,100.0)!=500 or scene.calculate_damage(1000.0,100.0,0.0,0.0,1.0,1.5)!=750:
                   fail("Defense or critical damage formula mismatch")
                   return
@@ -183,7 +185,7 @@ jobs:
                       scene.selected = slot
                       break
               scene.equip_selected()
-              if scene.active_weapon().get("radius",1.0)!=0.0 or scene.equipment_stat("ATK")!=16.0 or scene.item_total(scene.bag_items,"Test greatsword")!=1 or scene.arms[1].get_node_or_null("HeldWeapon")==null:
+              if scene.active_weapon().get("radius",1.0)!=0.0 or scene.equipment_stat("ATK")!=18.0 or scene.item_total(scene.bag_items,"Test greatsword")!=1 or scene.arms[1].get_node_or_null("HeldWeapon")==null:
                   fail("Dual weapon swap, single target and paired model failed")
                   return
               scene.unequip("Right weapon")
@@ -192,7 +194,7 @@ jobs:
                   return
               scene.character_job = 2
               scene.equipped["Right weapon"] = "Test sniper gun"
-              if scene.normal_attack_range()!=14.0 or scene.equipment_stat("ATK")!=24.0:
+              if scene.normal_attack_range()!=14.0 or scene.equipment_stat("ATK")!=18.0:
                   fail("Ranger range and damage failed")
                   return
               scene.character_job = 3
@@ -202,7 +204,7 @@ jobs:
                   return
               scene.character_job = 4
               scene.equipped["Right weapon"] = "Test energy hammer"
-              if scene.equipment_stat("ATK")!=16.0 or scene.active_weapon().get("radius",0.0)<=0.0:
+              if scene.equipment_stat("ATK")!=18.0 or scene.active_weapon().get("radius",0.0)<=0.0:
                   fail("Specialist hammer failed")
                   return
               scene.character_job = 1
@@ -267,7 +269,7 @@ jobs:
                       fail("Normal attack must accumulate one Core step")
                       return
               var core_hp = int(core_dummy.get_meta("hp"))
-              var core_raw = scene.skill_damage(1.0)
+              var core_raw = scene.normal_attack_raw()
               if not scene.perform_combat_attack(3.0,0.0,1.0,-1) or scene.core_combo!=0 or core_hp-int(core_dummy.get_meta("hp"))!=core_raw*2:
                   fail("Fourth hit must guarantee 200 percent damage without extra critical")
                   return
@@ -1599,6 +1601,39 @@ jobs:
                   fail("Damage, block percentage and armor amount must display separately")
                   return
               print("PASS: BLOCK percentage and ARMOR mitigation display with unchanged damage formula")
+              var balance_job = scene.character_job
+              var balance_level = scene.character_level
+              var balance_gear = scene.equipped.duplicate(true)
+              var balance_buffs = scene.player_buffs.duplicate(true)
+              scene.player_buffs.clear()
+              for lv in [10,35,60,100]:
+                  scene.character_level=lv
+                  for name in scene.TEST_WEAPONS:
+                      var weapon = scene.TEST_WEAPONS[name]
+                      scene.character_job=int(weapon["job"])
+                      scene.equipped={"Right weapon":name}
+                      var reference = float(scene.chemical_damage() if scene.character_job==3 else scene.base_damage()) / scene.REFERENCE_ATTACK_INTERVAL * scene.weapon_dps_factor(scene.character_job,int(weapon["branch"])) * (1.0+scene.attack_speed_bonus()/100.0)
+                      if absf(scene.normal_attack_dps()-reference)>1.3:
+                          fail("DPS normalization incorrect: "+name+" Lv."+str(lv))
+                          return
+              scene.character_job=4
+              scene.character_level=10
+              scene.equipped={"Right weapon":"Test energy hammer"}
+              var hammer_hit=scene.normal_attack_raw()
+              var hammer_interval=scene.normal_attack_cooldown()
+              if scene.normal_attack_range()!=3.2 or not scene.can_use_weapon_branch(87) or scene.can_use_weapon_branch(101):
+                  fail("Specialist hammer must use melee AOE")
+                  return
+              scene.equipped={"Right weapon":"Test mechanical gauntlets"}
+              if scene.normal_attack_range()!=2.7 or scene.active_weapon()["radius"]!=0.0 or scene.normal_attack_raw()>=hammer_hit or scene.normal_attack_cooldown()>=hammer_interval or not scene.can_use_weapon_branch(101) or scene.can_use_weapon_branch(87):
+                  fail("Mechanical fists must be fast, light, melee Single")
+                  return
+              scene.character_job=balance_job
+              scene.character_level=balance_level
+              scene.equipped=balance_gear
+              scene.player_buffs=balance_buffs
+              print("PASS: Equal base stats, cadence-normalized DPS at four levels, melee hammer/fist paths")
+
 
 
 
