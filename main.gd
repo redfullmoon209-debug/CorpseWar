@@ -165,7 +165,7 @@ const EXP_TABLE := [
 ]
 # Growth rows: beginner, Striker, Ranger, Catalyst, Specialist (STR, STA, INT, DEX, AGI).
 const ATTRIBUTE_GROWTH := [[0.55,0.55,0.55,0.35,0.35],[1.2,1.1,0.25,0.4,0.35],[0.85,0.45,0.35,1.1,0.8],[0.25,0.55,1.2,0.55,0.45],[0.65,0.85,1.0,0.4,0.35]]
-const EQUIPMENT_STATS := {"Starter sword":{"ATK":10.0},"Survivor shirt":{"DEF":5.0}}
+const EQUIPMENT_STATS := {"Starter sword":{"ATK":10.0,"slot":"Right weapon"},"Survivor shirt":{"DEF":5.0,"slot":"Shirt"}}
 # One inventory item represents a complete two-handed or paired weapon set.
 const TEST_WEAPONS := {
 	"Test greatsword":{"job":1,"branch":0,"ATK":18.0,"range":3.0,"radius":2.4,"cooldown":0.85,"names":["ดาบใหญ่","Greatsword","巨剑"]},
@@ -278,6 +278,9 @@ var death_overlay: ColorRect
 var death_panel: Panel
 var gm_button: Button
 var gm_panel: Panel
+var gm_status: Label
+var gm_level_input: SpinBox
+var gm_gold_input: SpinBox
 var death_chat_panel: Panel
 var death_chat_log: RichTextLabel
 var death_chat_input: LineEdit
@@ -819,6 +822,21 @@ func claim_test_weapons() -> bool:
 	core_feedback(tr3("รับอาวุธทดลอง 2 ชนิดแล้ว","Two test weapons received","已领取两种测试武器"))
 	return true
 
+func equipment_slot_for(item: String) -> String:
+	if not core_item_data(item).is_empty():
+		return "Combat Core"
+	if TEST_WEAPONS.has(item):
+		return "Right weapon"
+	return str(EQUIPMENT_STATS.get(item,{}).get("slot",""))
+
+func can_equip_item(item: String) -> bool:
+	if not core_item_data(item).is_empty():
+		return can_equip_core(item)
+	if TEST_WEAPONS.has(item) or item=="Starter sword":
+		return can_equip_weapon(item)
+	var data: Dictionary = EQUIPMENT_STATS.get(item,{})
+	return not str(data.get("slot","")).is_empty() and (int(data.get("job",0))==0 or int(data.get("job"))==character_job) and character_level>=int(data.get("level",1))
+
 func can_equip_weapon(item: String) -> bool:
 	return item=="Starter sword" or (TEST_WEAPONS.has(item) and character_level>=10 and int(TEST_WEAPONS[item]["job"])==character_job)
 
@@ -836,6 +854,7 @@ func choose_character_job(job: int) -> bool:
 	if not core_access() or character_level<10 or character_job!=0 or job<1 or job>4:
 		return false
 	character_job = job
+	sync_class_skills()
 	core_combo = 0
 	combat_health = minf(combat_health,max_health())
 	combat_energy = minf(combat_energy,max_mana())
@@ -1047,6 +1066,7 @@ func gameplay():
 	motion_attack.clear()
 	player_buffs.clear()
 	load_support_progress()
+	sync_class_skills()
 	support_cooldowns.clear()
 	support_queue.clear()
 	support_allies.clear()
@@ -1610,6 +1630,8 @@ func equipment_stat(key: String) -> float:
 	var total := 0.0
 	for item in equipped.values():
 		var name := item_name(item)
+		if not can_equip_item(name):
+			continue
 		var stats: Dictionary = EQUIPMENT_STATS.get(name,{})
 		if TEST_WEAPONS.has(name) and can_equip_weapon(name):
 			stats = TEST_WEAPONS[name]
@@ -1771,8 +1793,28 @@ func set_point_tab(tab: int):
 	skill_selected = -1
 	draw_bag()
 
+func skill_matches_class(id: int) -> bool:
+	return id>=0 and id<SKILLS.size() and int(SKILLS[id]["job"])==character_job
+
+func sync_class_skills():
+	skill_job = character_job
+	skill_selected = -1
+	skill_branch = 0
+	point_tab = 0
+	support_catalog = false
+	for i in range(skill_slots.size()):
+		if not skill_matches_class(skill_slots[i]):
+			skill_slots[i] = -1
+	if character_job!=4:
+		support_queue.clear()
+		if is_instance_valid(support_panel):
+			support_panel.hide()
+	refresh_combat_slots()
+
 func visible_skill_ids() -> Array[int]:
 	var ids: Array[int] = []
+	if skill_job!=character_job:
+		return ids
 	for record in SKILLS:
 		if support_catalog and skill_job==4:
 			if record.has("support_key") and not record.get("special",false):
@@ -1785,6 +1827,8 @@ func visible_skill_ids() -> Array[int]:
 	return ids
 
 func set_skill_job(job: int):
+	if job!=character_job:
+		return
 	skill_job = job
 	support_catalog = false
 	skill_branch = 0
@@ -1798,12 +1842,16 @@ func set_skill_branch(branch: int):
 	draw_bag()
 
 func open_support_catalog():
+	if character_job!=4:
+		return
 	point_tab = 1
 	support_catalog = true
 	skill_selected = -1
 	draw_bag()
 
 func select_skill(id: int):
+	if id!=DASH_DETAIL_ID and not (id==CORE_SKILL_ID and character_job>0) and not skill_matches_class(id):
+		return
 	skill_selected = id
 	draw_bag()
 
@@ -1818,7 +1866,7 @@ func close_skill_details():
 	draw_bag()
 
 func install_skill():
-	if skill_selected<0 or skill_group(str(SKILLS[skill_selected]["role"]))!=0:
+	if not skill_matches_class(skill_selected) or skill_group(str(SKILLS[skill_selected]["role"]))!=0:
 		return
 	for i in range(3):
 		if skill_slots[i]==skill_selected:
@@ -1929,6 +1977,10 @@ func skill_icon_svg(id: int) -> String:
 	return '<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 48 48"><g fill="none" stroke="'+color+'" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">'+body+'</g></svg>'
 
 func draw_skills():
+	if skill_job!=character_job:
+		sync_class_skills()
+	if skill_selected>=0 and not skill_matches_class(skill_selected):
+		skill_selected = -1
 	var item: Dictionary = SKILLS[skill_selected] if skill_selected>=0 else {}
 	if item.has("support_key"):
 		item = support_scaled_item(skill_selected)
@@ -1981,11 +2033,8 @@ func draw_skills():
 		if group==0:
 			var play := fixed_button(bag_content,tr3("เล่นตัวอย่าง","Play preview","播放预览"),Vector2(247,500),Vector2(210,52),play_skill_demo)
 		skill_label(bag_content,("PP: "+str(skill_pp)+" | "+((tr3("20 วินาที","20 sec","20秒") if item.get("special",false) else tr3("10 นาที","10 min","10分钟")) if item.get("support_key","")!="REVIVE" else tr3("ร่ายชุบ 5 วินาที","Revive cast 5 sec","复活施法5秒"))) if item.has("support_key") else tr3("ค่าทดสอบ CorpseWar","CorpseWar prototype values","CorpseWar 测试数值"),Vector2(34,554),Vector2(423,24),13)
-	for job in range(5):
-		var job_button := fixed_button(bag_content,str(SKILL_JOBS[job][bag_lang]),Vector2(490+job*138,78),Vector2(130,40),func(): set_skill_job(job))
-		job_button.add_theme_font_size_override("font_size",17)
-		if skill_job==job:
-			job_button.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
+	var current_job := skill_label(bag_content,tr3("อาชีพปัจจุบัน: ","Current class: ","当前职业：")+str(SKILL_JOBS[character_job][bag_lang]),Vector2(490,78),Vector2(682,40),22)
+	current_job.add_theme_color_override("font_color",Color("#292923"))
 	var aoe := fixed_button(bag_content,tr3("AOE · โจมตีหมู่","AOE · Area","AOE · 群攻"),Vector2(490,124),Vector2(218 if skill_job==4 else 333,38),func(): set_skill_branch(0))
 	var single := fixed_button(bag_content,tr3("Single · เป้าหมายเดียว","Single · Target","Single · 单体"),Vector2(716 if skill_job==4 else 833,124),Vector2(218 if skill_job==4 else 339,38),func(): set_skill_branch(1))
 	var active_branch := aoe if skill_branch==0 else single
@@ -2028,7 +2077,7 @@ func draw_skills():
 	if support_catalog:
 		skill_label(bag_content,tr3("บัฟทีม 10 นาที • PP ทดสอบ: ","Team buffs 10 min • Test PP: ","团队增益10分钟 • 测试PP：")+str(skill_pp),Vector2(490,488),Vector2(682,20),14)
 	elif skill_job!=0:
-		skill_label(bag_content,tr3("โหมดทดสอบ: ติดตั้งสกิลโจมตีได้ทุกอาชีพ","Test mode: all attack classes available","测试模式：可装备各职业攻击技能"),Vector2(490,488),Vector2(682,20),14)
+		skill_label(bag_content,tr3("สกิลเฉพาะอาชีพปัจจุบัน","Current class skills only","仅当前职业技能"),Vector2(490,488),Vector2(682,20),14)
 	skill_label(bag_content,tr3("ช่องสกิลฟรี 3 / 7","Free attack slots 3 / 7","免费攻击槽 3 / 7"),Vector2(490,509),Vector2(682,20),15)
 	for i in range(3):
 		var x := 490.0+i*100.0
@@ -2040,7 +2089,7 @@ func draw_skills():
 		remove.add_theme_stylebox_override("normal",flat(Color("#b94141")))
 		remove.add_theme_color_override("font_color",Color.WHITE)
 	var install := fixed_button(bag_content,tr3("ติดตั้ง","Assign","装备"),Vector2(1003,532),Vector2(169,64),install_skill)
-	install.disabled = item.is_empty() or skill_group(str(item.get("role","")) )!=0
+	install.disabled = not skill_matches_class(skill_selected) or item.is_empty() or skill_group(str(item.get("role","")) )!=0
 
 func draw_core_skill_icon():
 	var b := fixed_button(bag_content,"",Vector2(830,423),Vector2(64,64),func(): select_skill(CORE_SKILL_ID))
@@ -2710,7 +2759,10 @@ func equip_selected():
 		var required_rank := int(core_item_data(item).get("tier",0))
 		core_feedback(tr3("ต้อง Lv.35 อาชีพตรงกัน และสกิล Core ขั้น ","Requires Lv.35, matching class and Core rank ","需要35级、对应职业及核心技能等级 ")+str(required_rank))
 		return
-	var key := "Combat Core" if is_core else ("Right weapon" if is_weapon else "Shirt")
+	var key := equipment_slot_for(item)
+	if key.is_empty() or not can_equip_item(item):
+		core_feedback(tr3("ไอเทมไม่ตรงอาชีพหรือยังสวมใส่ไม่ได้","Item not eligible for this class or level","物品职业或等级不符"))
+		return
 	if equipped.has(key):
 		if not is_weapon:
 			return
@@ -2815,6 +2867,9 @@ func create_combat_hud():
 	combat_tick(0.0)
 
 func refresh_combat_slots():
+	for i in range(skill_slots.size()):
+		if not skill_matches_class(skill_slots[i]):
+			skill_slots[i] = -1
 	if not is_instance_valid(combat_hud):
 		return
 	for i in range(combat_buttons.size()):
@@ -2831,6 +2886,7 @@ func refresh_combat_slots():
 	if is_instance_valid(basic_button):
 		basic_button.text = tr3("โจมตี","Attack","攻击")
 	if is_instance_valid(support_toggle):
+		support_toggle.visible = character_job==4
 		support_toggle.text = tr3("บัฟ","Buff","增益")
 		support_all.text = tr3("บัฟทั้งหมด","Cast all","全部施放")
 		for i in range(support_buttons.size()):
@@ -2935,6 +2991,8 @@ func award_level_sp():
 	save_support_progress()
 
 func save_support_progress():
+	if progression_debug_override:
+		return
 	var cfg := ConfigFile.new()
 	cfg.load("user://corpsewar_support.cfg")
 	var key := support_progress_key()
@@ -2951,7 +3009,7 @@ func points_available(id: int) -> int:
 func can_upgrade_skill(id: int) -> bool:
 	if id==CORE_SKILL_ID:
 		return can_upgrade_core_skill()
-	if id<0 or id>=SKILLS.size():
+	if not skill_matches_class(id):
 		return false
 	return points_available(id)>0 and support_level(id)<support_max_level(id) and (not SKILLS[id].get("special",false) or support_test_level>=(support_level(id)+1)*20)
 
@@ -3050,6 +3108,7 @@ func create_support_hud():
 	support_special_label.add_theme_font_size_override("font_size",14)
 	support_special_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	refresh_special_hud()
+	support_toggle.visible = character_job==4
 	support_panel.hide()
 
 func cycle_support_weapon():
@@ -3080,13 +3139,13 @@ func refresh_special_hud():
 	support_special_label.text = support_description(item)+" | "+(str(support_recipient.get_meta("title","Self")) if is_instance_valid(support_recipient) else "Self")
 
 func toggle_support_panel():
-	if not active or bag.visible or not is_instance_valid(support_panel):
+	if character_job!=4 or not active or bag.visible or not is_instance_valid(support_panel):
 		return
 	support_panel.visible = not support_panel.visible
 	refresh_special_hud()
 
 func cast_all_support():
-	if player_dead or not active or bag.visible or not support_queue.is_empty() or revive_remaining>0.0:
+	if character_job!=4 or player_dead or not active or bag.visible or not support_queue.is_empty() or revive_remaining>0.0:
 		return
 	for i in range(SUPPORT_COUNT):
 		support_queue.append(SUPPORT_FIRST+i)
@@ -3129,7 +3188,7 @@ func apply_boss_break(mob: Node3D, item: Dictionary) -> bool:
 	return true
 
 func cast_support_skill(id: int) -> bool:
-	if player_dead or not active or bag.visible or revive_remaining>0.0 or id<SUPPORT_FIRST or id>=SUPPORT_FIRST+SUPPORT_TOTAL or motion_duration>0.0:
+	if not skill_matches_class(id) or player_dead or not active or bag.visible or revive_remaining>0.0 or id<SUPPORT_FIRST or id>=SUPPORT_FIRST+SUPPORT_TOTAL or motion_duration>0.0:
 		return false
 	var item := support_scaled_item(id)
 	if item.get("special",false) and (not special_level_available(id) or int(item["branch"])!=support_weapon_path):
@@ -3727,7 +3786,7 @@ func cast_skill_slot(index: int):
 	if player_dead or not active or bag.visible or revive_remaining>0.0 or motion_duration>0.0 or index<0 or index>=skill_slots.size():
 		return
 	var id: int = skill_slots[index]
-	if id<0 or float(combat_cooldowns.get(id,0.0))>0.0:
+	if not skill_matches_class(id) or float(combat_cooldowns.get(id,0.0))>0.0:
 		return
 	var item: Dictionary = SKILLS[id]
 	if combat_energy<float(item["cost"]):
@@ -3738,6 +3797,8 @@ func cast_skill_slot(index: int):
 		combat_cooldowns[id] = float(item["cooldown"])
 
 func perform_combat_attack(reach: float, radius: float, power: float, id: int) -> bool:
+	if id>=0 and not skill_matches_class(id):
+		return false
 	if target_is_player(locked_player):
 		combat_message(tr3("PvP ยังไม่เปิดในโหมดทดสอบ","PvP unavailable in test mode","测试模式未开放PvP"))
 		return false
@@ -3936,29 +3997,123 @@ func create_gm_ui():
 	gm_button.add_theme_stylebox_override("normal",flat(Color("#875e36")))
 	gm_panel = Panel.new()
 	gm_panel.add_theme_stylebox_override("panel",flat(Color(0.12,0.16,0.18,0.96)))
-	at(ui,gm_panel,Vector2(800,94),Vector2(312,178))
-	var label := label_at(gm_panel,tr3("GM สำหรับทดสอบเท่านั้น","GM development only","GM 仅开发测试"),Vector2(12,7),Vector2(288,30))
-	label.add_theme_font_size_override("font_size",16)
-	var kill := fixed_button(gm_panel,tr3("สั่งตัวเองตาย","Test death (self)","测试自身死亡"),Vector2(12,48),Vector2(288,60),gm_test_death)
-	kill.add_theme_stylebox_override("normal",flat(Color("#a65042")))
-	kill.focus_mode = Control.FOCUS_NONE
-	fixed_button(gm_panel,tr3("ทดสอบเลเวล Dash","Test Dash level","测试闪避等级"),Vector2(12,116),Vector2(288,50),gm_cycle_dash_level)
+	at(ui,gm_panel,Vector2(730,94),Vector2(382,488))
+	label_at(gm_panel,tr3("GM · ทดสอบในเครื่องเท่านั้น","GM · Local test only","GM · 仅本地测试"),Vector2(12,6),Vector2(320,32))
+	fixed_button(gm_panel,"X",Vector2(332,8),Vector2(38,34),toggle_gm_panel)
+	gm_status = label_at(gm_panel,"",Vector2(12,42),Vector2(358,32))
+	gm_status.add_theme_font_size_override("font_size",14)
+	for job in range(5):
+		var b := fixed_button(gm_panel,str(CORE_JOB_NAMES[job]),Vector2(12+(job%2)*180,80+floori(float(job)/2.0)*43),Vector2(174,39),func(): gm_set_class(job))
+		b.add_theme_font_size_override("font_size",16)
+	gm_level_input = SpinBox.new()
+	gm_level_input.min_value = 1
+	gm_level_input.max_value = OPEN_LEVEL_CAP
+	gm_level_input.step = 1
+	at(gm_panel,gm_level_input,Vector2(12,214),Vector2(176,44))
+	fixed_button(gm_panel,tr3("ตั้งเลเวล","Set level","设置等级"),Vector2(194,214),Vector2(176,44),func(): gm_set_level(int(gm_level_input.value)))
+	fixed_button(gm_panel,"−1",Vector2(12,264),Vector2(84,42),func(): gm_set_level(character_level-1))
+	fixed_button(gm_panel,"+1",Vector2(102,264),Vector2(84,42),func(): gm_set_level(character_level+1))
+	fixed_button(gm_panel,"−10",Vector2(194,264),Vector2(84,42),func(): gm_set_level(character_level-10))
+	fixed_button(gm_panel,"+10",Vector2(284,264),Vector2(86,42),func(): gm_set_level(character_level+10))
+	gm_gold_input = SpinBox.new()
+	gm_gold_input.min_value = 1
+	gm_gold_input.max_value = 1000000000
+	gm_gold_input.step = 1
+	gm_gold_input.value = 100000
+	at(gm_panel,gm_gold_input,Vector2(12,314),Vector2(176,44))
+	fixed_button(gm_panel,tr3("เสกเงิน Gold","Add gold","增加金币"),Vector2(194,314),Vector2(176,44),func(): gm_add_gold(int(gm_gold_input.value)))
+	fixed_button(gm_panel,"+100,000",Vector2(12,364),Vector2(174,43),func(): gm_add_gold(100000))
+	fixed_button(gm_panel,"+1,000,000",Vector2(194,364),Vector2(176,43),func(): gm_add_gold(1000000))
+	fixed_button(gm_panel,tr3("ทดสอบตาย","Test death","测试死亡"),Vector2(12,419),Vector2(174,52),gm_test_death)
+	fixed_button(gm_panel,tr3("ทดสอบ Dash","Test Dash","测试闪避"),Vector2(194,419),Vector2(176,52),gm_cycle_dash_level)
+	gm_refresh_status()
 	gm_panel.hide()
 
+func gm_allowed() -> bool:
+	return gm_test_enabled() and active and not player_dead and not trade_active
+
+func gm_refresh_status():
+	if is_instance_valid(gm_status):
+		gm_status.text = str(CORE_JOB_NAMES[character_job])+" | Lv."+str(character_level)+" | Gold "+str(gold)
+	if is_instance_valid(gm_level_input):
+		gm_level_input.value = character_level
+
+func gm_apply_profile(job: int, level: int, grant_weapons: bool) -> bool:
+	if not gm_allowed() or job<0 or job>4:
+		return false
+	level = clampi(level,1,OPEN_LEVEL_CAP)
+	var old_job := character_job
+	var old_level := character_level
+	character_job = job if level>=10 else 0
+	character_level = level
+	var next_bag := bag_items.duplicate(true)
+	var next_equipped := equipped.duplicate(true)
+	for key in next_equipped.keys():
+		var entry: Variant = next_equipped[key]
+		if not can_equip_item(item_name(entry)):
+			if not add_item_count(next_bag,entry,1):
+				character_job = old_job
+				character_level = old_level
+				combat_message(tr3("กระเป๋าเต็ม","Bag full","背包已满"))
+				return false
+			next_equipped.erase(key)
+	if grant_weapons and character_job>0:
+		for item in TEST_WEAPONS:
+			if int(TEST_WEAPONS[item]["job"])==character_job and item_total(next_bag,item)==0 and not next_equipped.values().has(item) and item_total(storage_items,item)==0:
+				if not add_item_count(next_bag,item,1):
+					character_job = old_job
+					character_level = old_level
+					combat_message(tr3("กระเป๋าเต็ม","Bag full","背包已满"))
+					return false
+	progression_debug_override = true
+	bag_items = next_bag
+	equipped = next_equipped
+	character_exp = 0
+	core_combo = 0
+	if old_job!=character_job:
+		cancel_revive()
+		support_queue.clear()
+		player_buffs.clear()
+		combat_cooldowns.clear()
+		support_cooldowns.clear()
+		sync_class_skills()
+		support_test_level = character_level
+	combat_health = max_health()
+	combat_energy = max_mana()
+	refresh_weapon_model()
+	refresh_core_hud()
+	refresh_exp_ui()
+	refresh_combat_slots()
+	combat_tick(0.0)
+	gm_refresh_status()
+	return true
+
+func gm_set_class(job: int) -> bool:
+	return gm_apply_profile(job,maxi(character_level,10) if job>0 else character_level,true)
+
+func gm_set_level(level: int) -> bool:
+	return gm_apply_profile(character_job,level,false)
+
+func gm_add_gold(amount: int) -> bool:
+	if not gm_allowed() or amount<=0 or amount>1000000000:
+		return false
+	progression_debug_override = true
+	gold += amount
+	gm_refresh_status()
+	combat_message("GM +"+str(amount)+" Gold")
+	return true
+
 func toggle_gm_panel():
-	if not gm_test_enabled() or not active or player_dead or bag.visible or not is_instance_valid(gm_panel):
+	if not gm_allowed() or bag.visible or not is_instance_valid(gm_panel):
 		return
+	gm_refresh_status()
 	gm_panel.visible = not gm_panel.visible
 
 func gm_cycle_dash_level():
-	if not gm_test_enabled() or not active or player_dead:
+	if not gm_allowed():
 		return
 	var rank := dash_rank()
-	progression_debug_override = true
-	character_level = int(DASH_LEVELS[rank%5])
-	character_exp = 0
-	refresh_exp_ui()
-	combat_tick(0.0)
+	gm_set_level(int(DASH_LEVELS[rank%5]))
 	combat_message("GM TEST Lv."+str(character_level)+" · Dash "+str(dash_rank()))
 
 func gm_test_death() -> bool:
