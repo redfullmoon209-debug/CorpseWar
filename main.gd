@@ -87,6 +87,13 @@ var target_friend_names: Array[String] = []
 var target_party_names: Array[String] = []
 var target_whispers: Array[String] = []
 var target_touch_start := {}
+var pointer_move_active := false
+var pointer_destination := Vector3.ZERO
+var pointer_attack_target: Node3D
+var target_marker: MeshInstance3D
+var mouse_world_press := Vector2.ZERO
+var mouse_world_pending := false
+var mouse_orbit_active := false
 var target_minimap: Panel
 var hud_bag_button: Button
 var hud_trade_button: Button
@@ -357,6 +364,10 @@ func _ready():
 	loading("CORPSE WAR", login)
 
 func reset_ui():
+	cancel_pointer_move()
+	mouse_world_pending = false
+	mouse_orbit_active = false
+	target_touch_start.clear()
 	for child in ui.get_children():
 		ui.remove_child(child)
 		child.queue_free()
@@ -1224,7 +1235,7 @@ func hud():
 	knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stick.add_child(knob)
 	var hint := Label.new()
-	hint.text = tr3("ซ้าย: เดิน | ขวา: หมุนกล้อง | สองนิ้ว: ซูม","Left: move | Right: orbit | Pinch: zoom","左侧：移动 | 右侧：旋转 | 双指：缩放")
+	hint.text = tr3("แตะเลือกเป้าหมาย · PC คลิกเดิน / คลิกซ้ำโจมตี","Tap targets · PC click ground / click target again to attack","点击目标 · PC点击地面移动 / 再次点击攻击")
 	hud_control_hint = hint
 	hint.position = Vector2(350,675)
 	ui.add_child(hint)
@@ -1297,7 +1308,7 @@ func change_lang(lang: int):
 		target_lock_buttons[0].text = tr3("ล็อกมอน","Mob","锁怪")
 		target_lock_buttons[1].text = tr3("ล็อกคน","Player","锁人")
 	if is_instance_valid(hud_control_hint):
-		hud_control_hint.text = tr3("ซ้าย: เดิน | ขวา: หมุนกล้อง | สองนิ้ว: ซูม","Left: move | Right: orbit | Pinch: zoom","左侧：移动 | 右侧：旋转 | 双指：缩放")
+		hud_control_hint.text = tr3("แตะเลือกเป้าหมาย · PC คลิกเดิน / คลิกซ้ำโจมตี","Tap targets · PC click ground / click target again to attack","点击目标 · PC点击地面移动 / 再次点击攻击")
 	if target_actions.size() == 5:
 		var names := [tr3("เพิ่มเพื่อน","Friend","好友"),tr3("ชวนตี้","Party","组队"),tr3("กระซิบ","Whisper","私聊"),tr3("แลกเปลี่ยน","Trade","交易"),tr3("วิ่งตาม","Follow","跟随")]
 		for i in range(5):
@@ -2210,6 +2221,7 @@ func play_skill_demo():
 
 # Offline test counterpart. Offers reserve bag slots; no assets move until both confirm.
 func open_trade(partner_name: String = "Test ally", partner: Node3D = null):
+	cancel_pointer_move()
 	if player_dead or not active or trade_active:
 		return
 	cancel_revive()
@@ -2727,6 +2739,10 @@ func transfer_gold(amount: int, withdraw: bool):
 	draw_bag()
 
 func toggle_bag():
+	cancel_pointer_move()
+	mouse_world_pending = false
+	mouse_orbit_active = false
+	target_touch_start.clear()
 	if trade_active:
 		cancel_trade(tr3("ยกเลิกการแลกเปลี่ยน","Trade cancelled","交易取消"))
 		return
@@ -3400,6 +3416,7 @@ func current_target() -> Node3D:
 func select_world_target(unit: Node3D):
 	if not target_is_valid(unit):
 		return
+	cancel_pointer_move()
 	follow_player = null
 	if target_is_player(unit):
 		locked_player = unit
@@ -3445,31 +3462,132 @@ func pick_world_target(pos: Vector2) -> Node3D:
 	units.append_array(combat_mobs)
 	units.append_array(support_allies)
 	for unit in units:
-		if not target_is_valid(unit) or camera.is_position_behind(unit.global_position):
+		if not target_is_valid(unit) or not unit.is_visible_in_tree() or camera.is_position_behind(unit.global_position):
 			continue
 		var fallen := target_is_player(unit) and float(unit.get_meta("hp",0.0))<=0.0
-		var height := 0.65 if fallen else 2.1*unit.scale.y
-		var base := camera.unproject_position(unit.global_position)
-		var top := camera.unproject_position(unit.global_position+Vector3(0,height,0))
-		var half_width := maxf(12.0,base.distance_to(top)*(0.7 if fallen else 0.32))
-		if fallen:
-			half_width = maxf(half_width,base.distance_to(camera.unproject_position(unit.global_position+Vector3(1.6,0,0))))
-		var bounds := Rect2(Vector2(base.x-half_width,minf(base.y,top.y)-8),Vector2(half_width*2,absf(base.y-top.y)+20))
+		var scale_factor := unit.global_transform.basis.get_scale().y
+		var height := 0.65 if fallen else 2.15*scale_factor
+		var width := 1.6 if fallen else 0.72*scale_factor
+		var depth_extent := 0.48*scale_factor
+		var minimum := Vector2(INF,INF)
+		var maximum := Vector2(-INF,-INF)
+		for x in [-width,width]:
+			for y in [0.0,height]:
+				for z in [-depth_extent,depth_extent]:
+					var point := unit.global_position+Vector3(x,y,z)
+					if camera.is_position_behind(point):
+						continue
+					var projected := camera.unproject_position(point)
+					minimum = minimum.min(projected)
+					maximum = maximum.max(projected)
+		if minimum.x==INF:
+			continue
+		var bounds := Rect2(minimum,maximum-minimum).grow(12.0)
+		var center := camera.unproject_position(unit.global_position+Vector3(0,height*0.5,0))
 		if bounds.has_point(pos):
-			var depth := camera.global_position.distance_squared_to(unit.global_position)
-			if depth<best:
-				best = depth
+			var score := camera.global_position.distance_squared_to(unit.global_position)
+			# Prefer the visible foreground when models overlap; a small center bias helps nearby taps.
+			score += center.distance_squared_to(pos)*0.002
+			if score<best:
+				best = score
 				result = unit
 	return result
 
 func target_ui_at(pos: Vector2) -> bool:
-	for control in [target_panel,target_minimap,support_panel,gm_panel,gm_button,hud_bag_button,hud_trade_button]:
-		if is_instance_valid(control) and control.visible and control.get_global_rect().has_point(pos):
-			return true
-	for button in target_lock_buttons:
-		if is_instance_valid(button) and button.get_global_rect().has_point(pos):
+	var controls: Array = [target_panel,target_minimap,support_panel,gm_panel,gm_button,hud_bag_button,hud_trade_button,basic_button,support_toggle]
+	controls.append_array(target_lock_buttons)
+	controls.append_array(combat_buttons)
+	controls.append_array(dash_buttons)
+	for control in controls:
+		if is_instance_valid(control) and control.is_visible_in_tree() and control.get_global_rect().has_point(pos):
 			return true
 	return false
+
+func joystick_at(pos: Vector2) -> bool:
+	return is_instance_valid(stick) and stick.get_global_rect().grow(20.0).has_point(pos)
+
+func cancel_pointer_move():
+	pointer_move_active = false
+	pointer_attack_target = null
+
+func ground_point_at(pos: Vector2) -> Variant:
+	if not is_instance_valid(camera):
+		return null
+	var point: Variant = Plane(Vector3.UP,0.0).intersects_ray(camera.project_ray_origin(pos),camera.project_ray_normal(pos))
+	if point==null:
+		return null
+	var ground: Vector3 = point
+	if absf(ground.x)>225.0 or absf(ground.z)>225.0:
+		return null
+	return Vector3(clampf(ground.x,-224.0,224.0),0,clampf(ground.z,-224.0,224.0))
+
+func click_world(pos: Vector2, mouse: bool):
+	if target_ui_at(pos):
+		return
+	var unit := pick_world_target(pos)
+	if unit!=null:
+		var already_selected := current_target()==unit
+		select_world_target(unit)
+		if mouse and already_selected and is_live_mob(unit):
+			pointer_attack_target = unit
+		return
+	if not mouse:
+		return
+	cancel_pointer_move()
+	follow_player = null
+	var point: Variant = ground_point_at(pos)
+	if point!=null:
+		pointer_destination = point
+		pointer_move_active = true
+
+func pointer_axis(delta: float) -> Vector2:
+	if not pointer_move_active and not is_instance_valid(pointer_attack_target):
+		return Vector2.ZERO
+	if is_instance_valid(pointer_attack_target):
+		if not is_live_mob(pointer_attack_target) or current_target()!=pointer_attack_target or in_safe_zone(pointer_attack_target.position):
+			cancel_pointer_move()
+			return Vector2.ZERO
+		pointer_destination = pointer_attack_target.position
+		var reach := normal_attack_range()
+		if player.position.distance_to(pointer_destination)<=reach:
+			if not in_safe_zone(player.position) and basic_cooldown<=0.0 and motion_duration<=0.0:
+				basic_attack()
+				cancel_pointer_move()
+			elif in_safe_zone(player.position):
+				cancel_pointer_move()
+			return Vector2.ZERO
+	var offset := pointer_destination-player.position
+	offset.y = 0.0
+	if offset.length()<0.18:
+		cancel_pointer_move()
+		return Vector2.ZERO
+	var local := offset.normalized().rotated(Vector3.UP,-yaw)
+	return Vector2(local.x,local.z)*minf(1.0,offset.length()/maxf(delta*7.0,0.01))
+
+func refresh_target_marker():
+	if not is_instance_valid(world):
+		return
+	var unit := current_target()
+	if not target_is_valid(unit) or player_dead:
+		if is_instance_valid(target_marker):
+			target_marker.hide()
+		return
+	if not is_instance_valid(target_marker):
+		target_marker = MeshInstance3D.new()
+		var ring := TorusMesh.new()
+		ring.inner_radius = 0.78
+		ring.outer_radius = 1.0
+		target_marker.mesh = ring
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = Color("#ffda60")
+		target_marker.material_override = mat
+		target_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		world.add_child(target_marker)
+	target_marker.global_position = unit.global_position+Vector3(0,0.075,0)
+	var extent := maxf(0.65,unit.scale.x*0.75)
+	target_marker.scale = Vector3(extent,0.07,extent)
+	target_marker.show()
 
 func create_target_controls():
 	target_map_dots.clear()
@@ -3582,6 +3700,7 @@ func create_target_panel():
 	target_panel.hide()
 
 func refresh_target_panel():
+	refresh_target_marker()
 	if not is_instance_valid(target_panel):
 		return
 	var unit := current_target()
@@ -3757,6 +3876,7 @@ func movement_input() -> Vector2:
 	return axis.limit_length()
 
 func start_dash(direction: Vector2):
+	cancel_pointer_move()
 	if player_dead or not active or bag.visible or dash_cooldown>0.0 or motion_duration>0.0:
 		return
 	follow_player = null
@@ -4340,6 +4460,9 @@ func receive_player_damage(raw_damage: float, attacker: String, source_type: Str
 	return damage
 
 func enter_player_death(attacker: String, source_type: String, damage: int):
+	cancel_pointer_move()
+	mouse_world_pending = false
+	mouse_orbit_active = false
 	if player_dead:
 		return
 	player_dead = true
@@ -4550,6 +4673,9 @@ func _input(event):
 		dead_camera_input(event)
 		return
 	if bag.visible or (is_instance_valid(target_shop) and target_shop.visible) or (is_instance_valid(target_whisper) and target_whisper.visible):
+		cancel_pointer_move()
+		mouse_world_pending = false
+		mouse_orbit_active = false
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
@@ -4566,24 +4692,20 @@ func _input(event):
 		if event.pressed:
 			if target_ui_at(event.position):
 				return
-			if (is_instance_valid(gm_button) and gm_button.visible and gm_button.get_global_rect().has_point(event.position)) or (is_instance_valid(gm_panel) and gm_panel.visible and gm_panel.get_global_rect().has_point(event.position)):
-				return
-			if (event.position.x>=950 and event.position.y>=350) or Rect2(876,535,76,76).has_point(event.position) or (is_instance_valid(support_panel) and support_panel.visible and support_panel.get_global_rect().has_point(event.position)):
-				return
+			cancel_pointer_move()
 			touches[event.index] = event.position
 			target_touch_start[event.index] = event.position
-			if event.position.x < 280 and event.position.y > 380 and move_id == -1:
+			if joystick_at(event.position) and move_id == -1 and touches.size()==1:
 				move_id = event.index
 				move_start = event.position
-			if touches.size() == 2:
+			if touches.size()>=2:
 				target_touch_start.clear()
-				var vals := touches.values()
-				pinch = vals[0].distance_to(vals[1])
+				if touches.size()==2 and move_id==-1:
+					var vals := touches.values()
+					pinch = vals[0].distance_to(vals[1])
 		else:
-			if event.index!=move_id and target_touch_start.has(event.index) and event.position.distance_to(target_touch_start[event.index])<=12.0 and not target_ui_at(event.position):
-				var unit := pick_world_target(event.position)
-				if unit!=null:
-					select_world_target(unit)
+			if event.index!=move_id and target_touch_start.has(event.index) and event.position.distance_to(target_touch_start[event.index])<=12.0:
+				click_world(event.position,false)
 			target_touch_start.erase(event.index)
 			touches.erase(event.index)
 			pinch = 0.0
@@ -4593,32 +4715,50 @@ func _input(event):
 	elif event is InputEventScreenDrag:
 		if not touches.has(event.index):
 			return
-		if target_touch_start.has(event.index) and event.position.distance_to(target_touch_start[event.index])>12.0:
+		var was_tap := target_touch_start.has(event.index)
+		if was_tap and event.position.distance_to(target_touch_start[event.index])>12.0:
 			target_touch_start.erase(event.index)
 		touches[event.index] = event.position
 		if event.index == move_id:
 			move_axis = ((event.position-move_start)/60.0).limit_length()
-		elif touches.size() == 1:
-			yaw -= event.relative.x*0.008
-			pitch = clampf(pitch-event.relative.y*0.005,0.12,1.2)
-		if touches.size() == 2 and move_id == -1:
+		elif touches.size()==1 or (touches.size()==2 and move_id!=-1):
+			if not target_touch_start.has(event.index):
+				yaw -= event.relative.x*0.008
+				pitch = clampf(pitch-event.relative.y*0.005,0.12,1.2)
+		if touches.size()==2 and move_id==-1:
 			var vals := touches.values()
 			var d: float = vals[0].distance_to(vals[1])
-			if pinch > 0:
+			if pinch>0.0:
 				distance = clampf(distance-(d-pinch)*0.025,3,24)
 			pinch = d
-	elif event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
-		yaw -= event.relative.x*0.008
-		pitch = clampf(pitch-event.relative.y*0.005,0.12,1.2)
-	elif event is InputEventMouseButton and event.pressed:
-		if event.button_index==MOUSE_BUTTON_LEFT and event.device!=-1 and not target_ui_at(event.position) and not (event.position.x>=950 and event.position.y>=350):
-			var unit := pick_world_target(event.position)
-			if unit!=null:
-				select_world_target(unit)
-		elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			distance = maxf(3,distance-1)
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			distance = minf(24,distance+1)
+	elif event is InputEventMouseMotion:
+		if event.device==-1:
+			return
+		if mouse_world_pending and event.position.distance_to(mouse_world_press)>12.0:
+			mouse_world_pending = false
+		if mouse_orbit_active:
+			yaw -= event.relative.x*0.008
+			pitch = clampf(pitch-event.relative.y*0.005,0.12,1.2)
+	elif event is InputEventMouseButton:
+		if event.device==-1:
+			return
+		if event.button_index==MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				mouse_world_pending = not target_ui_at(event.position)
+				mouse_world_press = event.position
+			else:
+				if mouse_world_pending and event.position.distance_to(mouse_world_press)<=12.0:
+					click_world(event.position,true)
+				mouse_world_pending = false
+		elif event.button_index==MOUSE_BUTTON_RIGHT:
+			mouse_orbit_active = event.pressed and not target_ui_at(event.position)
+			if mouse_orbit_active:
+				mouse_world_pending = false
+		elif event.pressed and not target_ui_at(event.position):
+			if event.button_index==MOUSE_BUTTON_WHEEL_UP:
+				distance = maxf(3,distance-1)
+			elif event.button_index==MOUSE_BUTTON_WHEEL_DOWN:
+				distance = minf(24,distance+1)
 
 func _process(delta):
 	if not active:
@@ -4636,8 +4776,13 @@ func _process(delta):
 	if is_instance_valid(follow_player) and float(follow_player.get_meta("hp",0.0))<=0.0:
 		follow_player = null
 	if axis.length()>0.05:
+		cancel_pointer_move()
 		follow_player = null
 		cancel_revive()
+	elif not bag.visible and not (is_instance_valid(target_shop) and target_shop.visible) and not (is_instance_valid(target_whisper) and target_whisper.visible) and revive_remaining<=0.0 and motion_duration<=0.0 and (pointer_move_active or is_instance_valid(pointer_attack_target)):
+		axis = pointer_axis(delta)
+		if axis.length()>0.05:
+			cancel_revive()
 	elif not bag.visible and not (is_instance_valid(target_shop) and target_shop.visible) and not (is_instance_valid(target_whisper) and target_whisper.visible) and revive_remaining<=0.0 and target_is_player(follow_player) and float(follow_player.get_meta("hp",0.0))>0.0:
 		var offset := follow_player.position-player.position
 		offset.y = 0.0
