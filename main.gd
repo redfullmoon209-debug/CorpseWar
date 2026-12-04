@@ -345,6 +345,8 @@ const SUPPORT_COUNT := 13
 const SUPPORT_SPECIAL_FIRST := 128
 const SUPPORT_TOTAL := 15
 const SPECIAL_VALUES := [30,50,75,85,100]
+const SURGE_FULL_TARGET := 1.70
+const SURGE_TARGET_GROWTH := 0.70
 var support_test_level := 20
 var support_weapon_path := 0
 var support_special_button: Button
@@ -1047,8 +1049,8 @@ func normal_attack_raw() -> int:
 	if weapon.is_empty():
 		return base_damage()
 	var job := int(weapon["job"])
-	var raw := chemical_damage() if job==3 else base_damage()
-	return maxi(1,roundi(float(raw)*float(weapon["cooldown"])/REFERENCE_ATTACK_INTERVAL*weapon_dps_factor(job,int(weapon["branch"]))))
+	var raw := raw_attack_value(job==3)
+	return maxi(1,roundi(raw*float(weapon["cooldown"])/REFERENCE_ATTACK_INTERVAL*weapon_dps_factor(job,int(weapon["branch"]))))
 
 func normal_attack_dps() -> float:
 	return float(normal_attack_raw())/maxf(0.01,normal_attack_cooldown())
@@ -2337,16 +2339,18 @@ func core_attribute(key: String, level: int = -1, job: int = -1) -> float:
 func total_attribute(key: String) -> float:
 	return core_attribute(key)+equipment_stat(key)+support_value(key)
 
+func raw_attack_value(chemical: bool = false) -> float:
+	var raw := 5+roundi(equipment_stat("CHEM_ATK" if chemical else "ATK"))+roundi((total_attribute("INT" if chemical else "STR")-10.0)*0.2)
+	return maxf(1.0,float(raw)*(1.0+support_value("DMG")/100.0)*(1.0+support_value("POWER SURGE")/100.0))
+
 func base_damage() -> int:
-	var raw := 5+roundi(equipment_stat("ATK"))+roundi((total_attribute("STR")-10.0)*0.2)
-	return maxi(1,roundi(float(raw)*(1.0+support_value("DMG")/100.0)*(1.0+support_value("POWER SURGE")/100.0)))
+	return maxi(1,roundi(raw_attack_value()))
 
 func chemical_damage() -> int:
-	var raw := 5+roundi(equipment_stat("CHEM_ATK"))+roundi((total_attribute("INT")-10.0)*0.2)
-	return maxi(1,roundi(float(raw)*(1.0+support_value("DMG")/100.0)*(1.0+support_value("POWER SURGE")/100.0)))
+	return maxi(1,roundi(raw_attack_value(true)))
 
 func skill_damage(power: float, job: int = 0) -> int:
-	return maxi(1,roundi(float(chemical_damage() if job==3 else base_damage())*power))
+	return maxi(1,roundi(raw_attack_value(job==3)*power))
 
 func critical_rate() -> float:
 	# Attribute growth has diminishing impact; equipment can reach the hard cap.
@@ -3753,6 +3757,8 @@ func spawn_support_ally(title: String, pos: Vector3, hp: float):
 	human(model,false)
 	ally.set_meta("title",title)
 	ally.set_meta("level",1)
+	# Simulated ally represents a Ranger until multiplayer actor profiles exist.
+	ally.set_meta("job",2)
 	ally.set_meta("trade_items",{0:"Survivor shirt",1:{"item":REVIVE_SCROLL,"count":10,"stackable":true},2:"Starter sword"})
 	ally.set_meta("trade_gold",100)
 	ally.set_meta("hp",hp)
@@ -3908,7 +3914,9 @@ func support_description(item: Dictionary) -> String:
 	var key := str(item["support_key"])
 	var amount := float(item["amount"])
 	if item.get("special",false):
-		return ("DEF -" if key=="BOSS BREAK" else "DMG +")+str(amount)+"% / 20s | Lv."+str(item["required_level"])
+		if key=="POWER SURGE":
+			return tr3("ดาบ ","Sword ","剑 ")+surge_percent_text(1,amount)+" · "+tr3("ปืน ","Gun ","枪 ")+surge_percent_text(2,amount)+"\n"+tr3("เคมี/ซัพ ","Chem/Support ","化学/辅助 ")+surge_percent_text(3,amount)+" / 20s"
+		return "DEF -"+str(amount)+"% / 20s | Lv."+str(item["required_level"])
 	if key=="REVIVE":
 		return tr3("ร่าย 5 วิ • ฟื้น HP/MP ","Cast 5s • Restore HP/MP ","施法5秒 • 恢复生命法力 ")+str(amount)+"%"
 	if key=="REGEN":
@@ -4020,9 +4028,12 @@ func apply_support_buff(unit: Node3D, item: Dictionary):
 	var buffs := support_buffs(unit)
 	var old_hp := max_health(unit)
 	var old_mp := max_mana(unit)
-	if support_value(key,unit)>float(item["amount"]):
+	var amount := float(item["amount"])
+	if key=="POWER SURGE":
+		amount=surge_bonus_percent(character_job if unit==player else int(unit.get_meta("job",2)),amount)
+	if support_value(key,unit)>amount:
 		return
-	buffs[key] = {"amount":float(item["amount"]),"remaining":float(item["duration"]),"mp_regen":float(item.get("mp_regen",0.0)),"level":int(item.get("skill_level",1))}
+	buffs[key] = {"amount":amount,"remaining":float(item["duration"]),"mp_regen":float(item.get("mp_regen",0.0)),"level":int(item.get("skill_level",1))}
 	if unit==player:
 		combat_health = minf(max_health(),combat_health+maxf(0.0,max_health()-old_hp))
 		combat_energy = minf(max_mana(),combat_energy+maxf(0.0,max_mana()-old_mp))
@@ -4063,11 +4074,13 @@ func cast_support_skill(id: int) -> bool:
 			return false
 		affected = 1
 	elif key=="POWER SURGE":
-		var recipient := player
-		if is_instance_valid(support_recipient) and support_recipient!=player and float(support_recipient.get_meta("hp",0.0))>0.0 and player.position.distance_to(support_recipient.position)<=float(item["range"]):
-			recipient = support_recipient
-		apply_support_buff(recipient,item)
-		affected = 1
+		# Same recipient-specific multiplier for self and other Specialists.
+		# In the local prototype nearby live allies stand in for party actors.
+		apply_support_buff(player,item)
+		affected=1
+		for ally in nearby_support_allies(float(item["range"])):
+			apply_support_buff(ally,item)
+			affected+=1
 	elif key=="REVIVE":
 		var fallen := nearby_support_allies(float(item["range"]),true)
 		if fallen.is_empty():
@@ -7268,3 +7281,14 @@ func show_damage_breakdown(unit: Node3D, actual: int, job: int, critical: bool, 
 		height+=0.36
 	if armor_saved>0:
 		show_floating_number(unit,"ARMOR "+str(armor_saved),Color("#b9c1cb"),false,height,true,lane)
+
+# Equal post-Surge theoretical DPS at every skill rank, before rounding.
+# Ranger remains the reference 100%, with tier V set to 170%.
+func surge_target_factor(strength: float) -> float:
+	return 1.0+SURGE_TARGET_GROWTH*clampf(strength/100.0,0.0,1.0)
+
+func surge_bonus_percent(job: int, strength: float) -> float:
+	return maxf(0.0,(surge_target_factor(strength)/float(CLASS_DPS_FACTOR[clampi(job,0,4)])-1.0)*100.0)
+
+func surge_percent_text(job: int, strength: float) -> String:
+	return "+"+str(snappedf(surge_bonus_percent(job,strength),0.01))+"%"
