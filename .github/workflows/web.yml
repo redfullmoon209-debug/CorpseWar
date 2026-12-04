@@ -305,6 +305,7 @@ jobs:
               print("PASS: Starter attributes, class progression, defense, crit, penetration, damage variance, block limits")
               print("PASS: EXP table Lv400, patch cap Lv100, EXP carry, one reward per defeat, no training EXP")
               scene.bag_tab = 3
+              scene.character_job = 2
               scene.skill_job = 2
               scene.skill_branch = 0
               scene.skill_selected = -1
@@ -317,8 +318,8 @@ jobs:
                           fail("Skill tile must be icon-only, 64x64")
                           return
                       icons += 1
-              if icons != 12:
-                  fail("Expected 7 Ranger SP attack icons, 4 SP passives and Dash, got " + str(icons))
+              if icons != 13:
+                  fail("Expected 7 Ranger SP attack icons, 4 SP passives, Core and Dash, got " + str(icons))
                   return
               if not is_instance_valid(scene.dash_skill_icon) or scene.dash_skill_icon.icon==null:
                   fail("Missing Dash skill icon")
@@ -377,6 +378,19 @@ jobs:
               scene.skill_pp = 20
               print("PASS: Independent SP/PP passive catalogs and upgrade balances; no attack-slot consumption")
               var ids = scene.visible_skill_ids()
+              scene.set_skill_job(1)
+              if scene.skill_job!=2 or scene.can_upgrade_skill(3):
+                  fail("Cross-class skill catalog or upgrade not blocked")
+                  return
+              scene.select_skill(3)
+              if scene.skill_selected==3:
+                  fail("Cross-class skill selection not blocked")
+                  return
+              scene.skill_selected = 3
+              scene.install_skill()
+              if scene.skill_slots[0]!=-1:
+                  fail("Cross-class skill installation not blocked")
+                  return
               scene.select_skill(ids[0])
               if scene.skill_selected != ids[0]:
                   fail("Skill selection failed")
@@ -421,6 +435,7 @@ jobs:
               var charge_id = 6
               var charge = scene.SKILLS[charge_id]
               before = int(dummy.get_meta("hp"))
+              scene.character_job = 1
               if not scene.perform_combat_attack(float(charge["range"]),float(charge["radius"]),float(charge["power"]),charge_id):
                   fail("Charge failed")
                   return
@@ -431,6 +446,7 @@ jobs:
               var retreat_id = 34
               var retreat = scene.SKILLS[retreat_id]
               var origin = scene.player.position
+              scene.character_job = 2
               if not scene.perform_combat_attack(float(retreat["range"]),float(retreat["radius"]),float(retreat["power"]),retreat_id):
                   fail("Retreat attack failed")
                   return
@@ -523,6 +539,7 @@ jobs:
               dummy.position = Vector3(0,0,19)
               dummy.set_meta("hp",300)
               scene.combat_target = dummy
+              scene.character_job = 1
               scene.skill_slots[0] = charge_id
               scene.combat_energy = 100.0
               scene.cast_skill_slot(0)
@@ -537,6 +554,7 @@ jobs:
               scene.player.position = Vector3(0,0,23)
               dummy.position = Vector3(0,0,19)
               scene.combat_target = dummy
+              scene.character_job = 2
               scene.skill_slots[0] = retreat_id
               scene.cast_skill_slot(0)
               if scene.motion_duration<=0.0 or scene.dash_cooldown!=dash_before or float(scene.combat_cooldowns.get(retreat_id,0.0))!=float(retreat["cooldown"]):
@@ -551,6 +569,7 @@ jobs:
               scene.player.position = Vector3(0,0,23)
               scene.combat_target = dummy
               var single_move = scene.SKILLS[20]
+              scene.character_job = 1
               if not scene.perform_combat_attack(float(single_move["range"]),0.0,float(single_move["power"]),20):
                   fail("Single mobility skill did not cast")
                   return
@@ -569,6 +588,7 @@ jobs:
               scene.player.position = Vector3(0,0,23)
               scene.combat_target = null
               scene.player.rotation.y = 0.0
+              scene.character_job = 2
               if not scene.perform_combat_attack(float(retreat["range"]),float(retreat["radius"]),float(retreat["power"]),retreat_id):
                   fail("Area mobility skill should cast without locked enemy")
                   return
@@ -578,6 +598,7 @@ jobs:
               scene.player.position = Vector3.ZERO
               scene.combat_energy = 100.0
               scene.combat_health = 60.0
+              scene.character_job = 4
               scene.skill_job = 4
               scene.support_catalog = true
               if scene.visible_skill_ids().size() != 13 or scene.support_buttons.size() != 13:
@@ -645,9 +666,11 @@ jobs:
               if not scene.upgrade_support_skill(115) or scene.support_level(115)!=2 or scene.skill_pp!=19 or scene.support_sp!=20:
                   fail("Support PP upgrade failed or spent SP")
                   return
+              scene.character_job = 1
               if not scene.upgrade_support_skill(3) or scene.support_sp!=19 or scene.skill_pp!=19 or scene.attack_skill_power(3)<=float(scene.SKILLS[3]["power"]):
                   fail("SP attack upgrade failed or spent PP")
                   return
+              scene.character_job = 4
               var scaled = scene.support_scaled_item(115)
               if absf(float(scaled["amount"])-8.0)>0.01 or float(scaled["duration"])!=600.0:
                   fail("Skill level scaling or fixed duration incorrect")
@@ -841,6 +864,34 @@ jobs:
                   return
               scene.return_to_safe_zone()
               print("PASS: Debug GM self-death and recovery")
+              var gm_gold_before = scene.gold
+              if not scene.gm_add_gold(123456) or scene.gold!=gm_gold_before+123456 or scene.gm_add_gold(-1):
+                  fail("GM gold command failed")
+                  return
+              if not scene.gm_set_class(1) or not scene.gm_set_level(55) or scene.character_job!=1 or scene.character_level!=55 or scene.skill_job!=1:
+                  fail("GM class and level commands failed")
+                  return
+              scene.core_skill_rank = 9
+              scene.equipped["Right weapon"] = "Test greatsword"
+              scene.equipped["Combat Core"] = "Striker Core 9"
+              scene.skill_slots[0] = 3
+              if not scene.gm_set_class(2) or scene.skill_job!=2 or scene.skill_slots[0]!=-1 or scene.equipped.has("Right weapon") or scene.equipped.has("Combat Core") or scene.item_total(scene.bag_items,"Test greatsword")<1 or scene.item_total(scene.bag_items,"Striker Core 9")<1:
+                  fail("GM class switch must clear incompatible skills and return gear")
+                  return
+              if scene.can_equip_item("Test greatsword") or scene.can_equip_item("Striker Core 9") or scene.can_equip_item("Unknown class armor") or not scene.can_equip_item("Survivor shirt") or not scene.can_equip_item("Test sniper gun"):
+                  fail("Class gear restriction failed")
+                  return
+              if scene.cast_support_skill(115) or scene.perform_combat_attack(3.0,0.0,1.0,3):
+                  fail("Wrong class combat or support cast allowed")
+                  return
+              if not scene.gm_set_level(1) or scene.character_job!=0 or scene.character_level!=1 or scene.skill_job!=0 or not scene.progression_debug_override:
+                  fail("GM level decrease must restore beginner class below Lv10")
+                  return
+              scene.core_skill_rank = 0
+              scene.character_job = 0
+              scene.character_level = 1
+              scene.sync_class_skills()
+              print("PASS: GM class, level and gold controls, class gear and skill restrictions, no persistent debug progression")
               scene.bag_items = {0:"Starter sword",1:"Survivor shirt",2:scene.REVIVE_SCROLL}
               scene.trade_other_items = {0:scene.REVIVE_SCROLL,1:"Survivor shirt"}
               scene.gold = 100
