@@ -1565,6 +1565,31 @@ jobs:
               scene.apply_game_audio()
               scene.apply_gameplay_layout(Vector2(1280,720))
               print("PASS: Editable HUD, independent orientations, reset, graphics and audio settings")
+              scene.set_hud_tracker(0)
+              if scene.quest_tracker_headers.size()!=3 or not scene.quest_tracker_list.visible:
+                  fail("Quest tracker needs main, side and daily sections")
+                  return
+              scene.set_tracker_focus(true)
+              if not scene.tracker_focus or scene.stick.modulate==Color.WHITE or scene.move_axis!=Vector2.ZERO:
+                  fail("Tracker focus must dim joystick and stop movement")
+                  return
+              scene.set_tracker_focus(false)
+              if scene.tracker_focus or scene.stick.modulate!=Color.WHITE or scene.hud_tracker.modulate==Color.WHITE:
+                  fail("Joystick focus must dim the tracker")
+                  return
+              if scene.damage_number_color(0,true)!=Color("#ff9b37") or scene.damage_number_color(1,false)!=Color("#ff6262") or scene.damage_number_color(2,false)!=Color("#65e28b") or scene.damage_number_color(3,false)!=Color("#68c9ff") or scene.damage_number_color(4,false)!=Color("#ffe16a"):
+                  fail("Combat damage color mapping incorrect")
+                  return
+              scene.show_floating_number(scene.player,"123",scene.damage_number_color(3,false))
+              if scene.floating_numbers.is_empty() or scene.floating_numbers.back().text!="123" or scene.floating_numbers.back().modulate!=Color("#68c9ff"):
+                  fail("Floating damage number must be created in world space")
+                  return
+              scene.show_floating_number(scene.player,"456",scene.damage_number_color(1,true),true)
+              if scene.floating_numbers.back().font_size<=scene.floating_numbers[scene.floating_numbers.size()-2].font_size:
+                  fail("Critical number must be larger")
+                  return
+              print("PASS: Quest category tracker, focus switching, floating damage color and critical sizing")
+
 
               print("PASS: Portrait and landscape full-screen HUD bounds, menu, fitted bag, bottom anchored controls and preserved character state")
               print("PASS: Collapsible menu icon grid, independent panels, five HUD zones, character bars, target HP and live buff timers")
