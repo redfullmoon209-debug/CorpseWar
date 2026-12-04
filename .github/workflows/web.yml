@@ -1150,6 +1150,43 @@ jobs:
                   return
               scene.cancel_trade("Test end",false)
               scene.bag.hide()
+              scene.locked_player = null
+              scene.combat_target = null
+              if not scene.receive_trade_request(target_living) or not scene.trade_request_incoming or scene.trade_active or scene.bag.visible:
+                  fail("Incoming trade must show request without opening trade or requiring target lock")
+                  return
+              var incoming_rect = scene.trade_request_panel.get_global_rect()
+              if incoming_rect.get_center().distance_to(Vector2(640,360))>0.05 or incoming_rect.size.distance_to(Vector2(440,132))>0.05:
+                  fail("Incoming trade popup must be compact and centered")
+                  return
+              var incoming_serial = scene.trade_request_serial
+              if scene.receive_trade_request(target_living) or scene.respond_trade_request(target_living,true,incoming_serial):
+                  fail("Duplicate or wrong-direction request accepted")
+                  return
+              scene.trade_request_panel.get_node("DeclineTradeRequest").pressed.emit()
+              if scene.trade_active or scene.bag.visible or scene.trade_request_result!="declined" or scene.trade_request_seconds!=0.0:
+                  fail("Receiver cancel must refuse request without opening trade")
+                  return
+              if not scene.receive_trade_request(target_living):
+                  fail("New incoming request could not be shown")
+                  return
+              if scene.respond_incoming_trade_request(target_living,true,incoming_serial):
+                  fail("Stale incoming response accepted")
+                  return
+              scene.tick_trade_request(31.0)
+              if scene.trade_request_result!="timeout" or scene.trade_active:
+                  fail("Incoming request timeout failed")
+                  return
+              if not scene.receive_trade_request(target_living):
+                  fail("Incoming request after timeout failed")
+                  return
+              scene.trade_request_panel.get_node("AcceptTradeRequest").pressed.emit()
+              if not scene.trade_active or not scene.bag.visible or scene.trade_partner_unit!=target_living or scene.trade_request_result!="accepted":
+                  fail("Receiver accept must open trade with actual sender")
+                  return
+              scene.cancel_trade("Incoming test end",false)
+              scene.bag.hide()
+              print("PASS: Centered incoming trade popup, sender identity, receiver accept/cancel, duplicate/stale response and timeout")
               scene.select_world_target(target_fallen)
               scene.bag_items = {}
               scene.test_cash = 100
