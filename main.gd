@@ -100,6 +100,9 @@ var hud_menu_buttons: Array[Button] = []
 var hud_menu_toggle: Button
 var hud_menu_grid: Control
 var hud_menu_expanded := false
+var responsive_size := Vector2.ZERO
+var profile_layout_root: Control
+var layout_portrait := false
 var hud_buff_tiles: Array[Panel] = []
 var hud_buff_labels: Array[Label] = []
 var target_hp_text: Label
@@ -389,9 +392,13 @@ func _ready():
 		root_theme.default_font = load("res://fonts/ui_font.tres") as Font
 	root_theme.default_font_size = 18
 	ui.theme = root_theme
+	get_window().size_changed.connect(refresh_responsive_layout)
+	refresh_responsive_layout()
 	loading("CORPSE WAR", login)
 
 func reset_ui():
+	profile_layout_root = null
+	responsive_size = Vector2.ZERO
 	hud_menu_expanded = false
 	hud_menu_kind = -1
 	hud_tracker_tab = 0
@@ -487,11 +494,15 @@ func profile_screen(title: String) -> Control:
 	bg.color = Color("#20282c")
 	ui.add_child(bg)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var heading := label_at(bg,title,Vector2(35,24),Vector2(1210,52))
+	profile_layout_root = Control.new()
+	profile_layout_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	at(bg,profile_layout_root,Vector2.ZERO,Vector2(1280,720))
+	var heading := label_at(profile_layout_root,title,Vector2(35,24),Vector2(1210,52))
 	heading.add_theme_color_override("font_color",Color.WHITE)
 	heading.add_theme_font_size_override("font_size",32)
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	return bg
+	fit_centered(profile_layout_root,Vector2(1280,720),get_viewport().get_visible_rect().size)
+	return profile_layout_root
 
 func profile_languages(parent: Control, redraw: Callable):
 	for i in range(3):
@@ -1377,6 +1388,137 @@ func hud():
 	bag.hide()
 	create_gm_ui()
 	create_death_ui()
+	refresh_responsive_layout(true)
+
+# Layout uses the full game viewport and never crops or splits the 3D world.
+# The design canvases keep touch controls at usable proportions in either orientation.
+func place_scaled(control: Control, pos: Vector2, factor: float):
+	if not is_instance_valid(control):
+		return
+	control.scale = Vector2.ONE*factor
+	control.position = pos
+
+func fit_centered(control: Control, design: Vector2, extent: Vector2):
+	if not is_instance_valid(control):
+		return
+	var factor := minf(1.0,minf((extent.x-16.0)/design.x,(extent.y-16.0)/design.y))
+	factor = maxf(0.05,factor)
+	place_scaled(control,(extent-design*factor)*0.5,factor)
+
+func refresh_responsive_layout(force := false):
+	if not is_instance_valid(ui):
+		return
+	var win := get_window()
+	if DisplayServer.get_name()!="headless" and win.size.x>0 and win.size.y>0:
+		var base := Vector2i(720,1280) if win.size.y>win.size.x else Vector2i(1280,720)
+		if win.content_scale_size!=base:
+			win.content_scale_size = base
+	var extent := get_viewport().get_visible_rect().size
+	if DisplayServer.get_name()=="headless":
+		extent = Vector2(1280,720)
+	if extent.x<=0.0 or extent.y<=0.0 or (not force and extent.is_equal_approx(responsive_size)):
+		return
+	responsive_size = extent
+	if is_instance_valid(profile_layout_root) and profile_layout_root.is_inside_tree():
+		fit_centered(profile_layout_root,Vector2(1280,720),extent)
+	if active and is_instance_valid(bag) and bag.is_inside_tree():
+		apply_gameplay_layout(extent)
+
+func layout_trade_prompt(extent: Vector2):
+	if not is_instance_valid(trade_request_panel):
+		return
+	var design := Vector2(440,132) if trade_request_incoming else Vector2(440,204)
+	var factor := minf(1.0,minf((extent.x-16.0)/design.x,(extent.y-16.0)/design.y))
+	var pos := (extent-design*factor)*0.5
+	if not trade_request_incoming and extent.x>=extent.y:
+		pos.y = 152.0*minf(extent.x/1280.0,extent.y/720.0)
+	place_scaled(trade_request_panel,pos,factor)
+
+func apply_gameplay_layout(extent: Vector2):
+	if not is_instance_valid(bag) or extent.x<=0.0 or extent.y<=0.0:
+		return
+	layout_portrait = extent.y>extent.x
+	var w := extent.x
+	var h := extent.y
+	var k := minf(w/720.0,h/1280.0) if layout_portrait else minf(w/1280.0,h/720.0)
+	var left_scale := k*0.95 if layout_portrait else k
+	# Cancel gestures when an orientation change moves the controls.
+	touches.clear()
+	target_touch_start.clear()
+	move_id = -1
+	move_axis = Vector2.ZERO
+	pinch = 0.0
+	mouse_world_pending = false
+	mouse_orbit_active = false
+	inventory_drag_id = -1
+	inventory_mouse_drag = false
+	combat_hud.size = extent
+	place_scaled(hud_profile_panel,Vector2(8,8)*k,left_scale)
+	place_scaled(hud_tracker,Vector2(8,148)*k,left_scale)
+	place_scaled(exp_notice,Vector2(8,302)*k,k)
+	place_scaled(target_panel,Vector2((w-240.0*k)*0.5,8*k),k)
+	place_scaled(target_minimap,Vector2(w-158*k,8*k),k)
+	for i in range(target_lock_buttons.size()):
+		place_scaled(target_lock_buttons[i],Vector2(w-(158.0-i*77.0)*k,158*k),k)
+	if layout_portrait:
+		place_scaled(hud_menu_toggle,Vector2(w-128*k,230*k),k)
+		place_scaled(hud_menu_grid,Vector2(w-248*k,270*k),k)
+		for i in range(hud_buff_tiles.size()):
+			place_scaled(hud_buff_tiles[i],Vector2(252+(i%3)*62,180+floori(float(i)/3.0)*44)*k,k)
+		place_scaled(stick,Vector2(52*k,h-230*k),k*1.12)
+		for i in range(combat_buttons.size()):
+			place_scaled(combat_buttons[i],Vector2(w-(254-i*82)*k,h-136*k),k)
+			place_scaled(combat_slot_labels[i],Vector2(w-(254-i*82)*k,h-60*k),k)
+		place_scaled(basic_button,Vector2(w-120*k,h-258*k),k)
+		place_scaled(dash_buttons[0],Vector2(w-120*k,h-330*k),k)
+		place_scaled(support_toggle,Vector2(w-214*k,h-230*k),k)
+		place_scaled(core_hud_label,Vector2(w-310*k,h-280*k),k)
+		place_scaled(dash_speed_label,Vector2(w-300*k,h-366*k),k)
+		place_scaled(support_status,Vector2(8*k,336*k),k)
+		hud_control_hint.hide()
+		var support_factor := minf(k,(w-16*k)/968.0)
+		place_scaled(support_panel,Vector2((w-968*support_factor)*0.5,h-460*k),support_factor)
+	else:
+		place_scaled(hud_menu_toggle,Vector2(w*0.8-128*k,8*k),k)
+		place_scaled(hud_menu_grid,Vector2(w*0.8-248*k,48*k),k)
+		for i in range(hud_buff_tiles.size()):
+			place_scaled(hud_buff_tiles[i],Vector2(w*0.2+(8+(i%4)*62)*k,(8+floori(float(i)/4.0)*44)*k),k)
+		place_scaled(stick,Vector2(90*k,h-190*k),k)
+		for i in range(combat_buttons.size()):
+			place_scaled(combat_buttons[i],Vector2(w-(322-i*82)*k,h-185*k),k)
+			place_scaled(combat_slot_labels[i],Vector2(w-(322-i*82)*k,h-109*k),k)
+		place_scaled(basic_button,Vector2(w-150*k,h-296*k),k)
+		place_scaled(dash_buttons[0],Vector2(w-150*k,h-370*k),k)
+		place_scaled(support_toggle,Vector2(w-404*k,h-185*k),k)
+		place_scaled(core_hud_label,Vector2(w-330*k,h-238*k),k)
+		place_scaled(dash_speed_label,Vector2(w-330*k,h-402*k),k)
+		place_scaled(support_status,Vector2(w*0.2+8*k,200*k),k)
+		place_scaled(hud_control_hint,Vector2(350*k,h-45*k),k)
+		hud_control_hint.show()
+		place_scaled(support_panel,Vector2((w-968*k)*0.5+114*k,152*k),k)
+	place_scaled(combat_status,Vector2((w-580*k)*0.5,h-(382 if layout_portrait else 110)*k),k)
+	place_scaled(revive_label,Vector2((w-400*k)*0.5,h*0.58),k)
+	place_scaled(revive_bar,Vector2((w-400*k)*0.5,h*0.58+32*k),k)
+	# Existing wide inventory/trade layouts retain their item slots and are fitted intact.
+	fit_centered(bag,Vector2(1192,650),extent)
+	fit_centered(hud_menu_panel,Vector2(720,400),extent)
+	if is_instance_valid(gm_panel):
+		if layout_portrait:
+			fit_centered(gm_panel,Vector2(382,540),extent)
+		else:
+			place_scaled(gm_panel,Vector2(w-550*k,94*k),k)
+	if is_instance_valid(death_overlay):
+		death_overlay.size = extent
+		place_scaled(death_panel,(extent-Vector2(420,310)*k)*0.5,k)
+		if layout_portrait:
+			place_scaled(death_chat_panel,Vector2((w-398*k)*0.5,h*0.5+165*k),k)
+			place_scaled(death_shop_panel,Vector2((w-400*k)*0.5,h*0.5-475*k),k)
+		else:
+			place_scaled(death_chat_panel,Vector2(18*k,h-260*k),k)
+			place_scaled(death_shop_panel,Vector2(w-416*k,(h-310*k)*0.5),k)
+	layout_trade_prompt(extent)
+	if is_instance_valid(camera):
+		camera.keep_aspect = Camera3D.KEEP_WIDTH if layout_portrait else Camera3D.KEEP_HEIGHT
 
 func flat(color: Color) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
@@ -1499,7 +1641,7 @@ func menu_icon_texture(index: int) -> Texture2D:
 		"M16 5v5 M16 22v5 M5 16h5 M22 16h5 M8 8l4 4 M20 20l4 4 M24 8l-4 4 M12 20l-4 4 M16 10a6 6 0 1 0 0 12a6 6 0 1 0 0-12"
 	]
 	var image := Image.new()
-	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><path d="'+paths[index]+'" fill="none" stroke="#eee3ca" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+	var svg: String = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><path d="'+str(paths[index])+'" fill="none" stroke="#eee3ca" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 	if image.load_svg_from_string(svg)==OK:
 		return ImageTexture.create_from_image(image)
 	return null
@@ -2606,6 +2748,7 @@ func receive_trade_request(partner: Node3D) -> bool:
 	trade_request_panel.z_index = 20
 	trade_request_panel.add_theme_stylebox_override("panel",flat(Color(0.10,0.15,0.18,0.96)))
 	at(ui,trade_request_panel,Vector2(420,294),Vector2(440,132))
+	layout_trade_prompt(get_viewport().get_visible_rect().size)
 	trade_request_label = label_at(trade_request_panel,"",Vector2(12,10),Vector2(416,52))
 	trade_request_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	trade_request_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2660,6 +2803,7 @@ func request_trade(partner: Node3D) -> bool:
 	trade_request_panel = Panel.new()
 	trade_request_panel.add_theme_stylebox_override("panel",flat(Color(0.10,0.15,0.18,0.96)))
 	at(ui,trade_request_panel,Vector2(420,152),Vector2(440,204))
+	layout_trade_prompt(get_viewport().get_visible_rect().size)
 	trade_request_label = label_at(trade_request_panel,"",Vector2(12,10),Vector2(416,32))
 	trade_request_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	trade_request_label.clip_text = true
@@ -3999,7 +4143,7 @@ func target_ui_at(pos: Vector2) -> bool:
 	return false
 
 func joystick_at(pos: Vector2) -> bool:
-	return is_instance_valid(stick) and stick.get_global_rect().grow(20.0).has_point(pos)
+	return is_instance_valid(stick) and stick.get_global_rect().grow(20.0*stick.scale.x).has_point(pos)
 
 func cancel_pointer_move():
 	pointer_move_active = false
@@ -5228,7 +5372,7 @@ func _input(event):
 			target_touch_start.erase(event.index)
 		touches[event.index] = event.position
 		if event.index == move_id:
-			move_axis = ((event.position-move_start)/60.0).limit_length()
+			move_axis = ((event.position-move_start)/(60.0*maxf(0.2,stick.scale.x))).limit_length()
 		elif touches.size()==1 or (touches.size()==2 and move_id!=-1):
 			if not target_touch_start.has(event.index):
 				yaw -= event.relative.x*0.008
@@ -5269,6 +5413,7 @@ func _input(event):
 				distance = minf(24,distance+1)
 
 func _process(delta):
+	refresh_responsive_layout()
 	if not active:
 		if is_instance_valid(creation_name) and creation_name.is_inside_tree() and is_instance_valid(creation_confirm) and creation_name.text != creation_last_checked:
 			validate_creation_name()
