@@ -113,7 +113,58 @@ const DASH_DISTANCES := [5.0,5.75,6.5,7.25,8.0]
 const DASH_SPEED_TIMES := [2.5,2.75,3.0,3.25,3.5]
 const DASH_SPEED_PERCENT := 20.0
 const DASH_DETAIL_ID := -2
+const MAX_CHARACTER_LEVEL := 400
+const OPEN_LEVEL_CAP := 100
+# Provisional balancing table: index 0 = Lv.1 -> 2; Lv.400 has no next level.
+const EXP_TABLE := [
+	100, 130, 165, 210, 265, 325, 395, 470, 555, 650,
+	750, 860, 975, 1100, 1235, 1375, 1525, 1680, 1845, 2020,
+	2200, 2390, 2585, 2790, 3005, 3225, 3455, 3690, 3935, 4190,
+	4450, 4720, 4995, 5280, 5575, 5875, 6185, 6500, 6825, 7160,
+	7500, 7850, 8205, 8570, 8945, 9325, 9715, 10110, 10515, 10930,
+	11350, 11780, 12215, 12660, 13115, 13575, 14045, 14520, 15005, 15500,
+	16000, 16510, 17025, 17550, 18085, 18625, 19175, 19730, 20295, 20870,
+	21450, 22040, 22635, 23240, 23855, 24475, 25105, 25740, 26385, 27040,
+	27700, 28370, 29045, 29730, 30425, 31125, 31835, 32550, 33275, 34010,
+	34750, 35500, 36255, 37020, 37795, 38575, 39365, 40160, 40965, 41780,
+	42600, 43430, 44265, 45110, 45965, 46825, 47695, 48570, 49455, 50350,
+	51250, 52160, 53075, 54000, 54935, 55875, 56825, 57780, 58745, 59720,
+	60700, 61690, 62685, 63690, 64705, 65725, 66755, 67790, 68835, 69890,
+	70950, 72025, 73120, 74230, 75375, 76550, 77760, 79010, 80310, 81660,
+	83065, 84530, 86065, 87665, 89345, 91100, 92945, 94875, 96905, 99030,
+	101260, 103595, 106050, 108620, 111315, 114135, 117090, 120185, 123415, 126800,
+	130335, 134025, 137875, 141895, 146085, 150450, 154995, 159730, 164650, 169770,
+	175085, 180610, 186340, 192290, 198455, 204845, 211460, 218315, 225405, 232740,
+	240320, 248155, 256250, 264600, 273225, 282120, 291290, 300740, 310480, 320510,
+	330835, 341460, 352395, 363635, 375195, 387070, 399275, 411805, 424675, 437880,
+	451430, 465325, 479580, 494190, 509165, 524505, 540220, 556315, 572785, 589650,
+	606905, 624555, 642605, 661065, 679935, 699220, 718925, 739060, 759620, 780620,
+	802055, 823940, 846270, 869060, 892305, 916015, 940190, 964845, 989975, 1015590,
+	1041690, 1068285, 1095380, 1122970, 1151075, 1179690, 1208820, 1238470, 1268650, 1299360,
+	1330605, 1362390, 1394725, 1427605, 1461045, 1495040, 1529605, 1564735, 1600445, 1636730,
+	1673600, 1711055, 1749110, 1787760, 1827015, 1866875, 1907350, 1948445, 1990155, 2032500,
+	2075475, 2119085, 2163335, 2208235, 2253785, 2299990, 2346855, 2394390, 2442590, 2491470,
+	2541025, 2591270, 2642200, 2693830, 2746155, 2799185, 2852920, 2907375, 2962545, 3018440,
+	3075060, 3132415, 3190510, 3249340, 3308925, 3369260, 3430350, 3492200, 3554820, 3618210,
+	3682375, 3747320, 3813055, 3879575, 3946895, 4015010, 4083935, 4153665, 4224215, 4295580,
+	4367770, 4440785, 4514640, 4589330, 4664865, 4741245, 4818480, 4896575, 4975525, 5055350,
+	5136045, 5217615, 5300065, 5383405, 5467635, 5552760, 5638785, 5725720, 5813560, 5902320,
+	5991995, 6082600, 6174130, 6266600, 6360005, 6454355, 6549650, 6645905, 6743115, 6841290,
+	6940430, 7040545, 7141640, 7243710, 7346775, 7450830, 7555880, 7661930, 7768990, 7877060,
+	7986145, 8096250, 8207385, 8319545, 8432745, 8546980, 8662265, 8778595, 8895985, 9014430,
+	9133940, 9254515, 9376170, 9498900, 9622715, 9747615, 9873610, 10000705, 10128895, 10258200,
+	10388615, 10520145, 10652795, 10786575, 10921485, 11057530, 11194715, 11333050, 11472530, 11613170,
+	11754965, 11897930, 12042060, 12187370, 12333855, 12481525, 12630380, 12780435, 12931685, 13084140,
+	13237800, 13392675, 13548770, 13706080, 13864625, 14024400, 14185410, 14347660, 14511160, 14675910,
+	14841915, 15009180, 15177715, 15347515, 15518595, 15690950, 15864595, 16039525, 16215755,
+]
 var character_level := 1
+var character_exp := 0
+var exp_bar: ProgressBar
+var exp_label: Label
+var exp_notice: Label
+var exp_notice_time := 0.0
+var progression_debug_override := false
 var dash_speed_remaining := 0.0
 var dash_skill_icon: Button
 var dash_speed_label: Label
@@ -421,7 +472,9 @@ func refresh_profile_preview():
 	human(creation_model,false)
 
 func load_character(record: Dictionary):
-	character_level = clampi(int(record.get("level",1)),1,400)
+	character_level = clampi(int(record.get("level",1)),1,MAX_CHARACTER_LEVEL)
+	character_exp = clampi(int(record.get("exp",0)),0,maxi(0,required_exp(character_level)-1)) if character_level<OPEN_LEVEL_CAP else 0
+	progression_debug_override = false
 	character_name = str(record.get("name","Survivor"))
 	gender = clampi(int(record.get("gender",0)),0,1)
 	hair = clampi(int(record.get("hair",0)),0,2)
@@ -560,7 +613,7 @@ func confirm_creation():
 	if not validate_creation_name():
 		return
 	var records := account_characters().duplicate()
-	records.append({"name":creation_name.text.strip_edges(),"gender":gender,"hair":hair,"face":face,"skin":skin,"height":stature,"level":1})
+	records.append({"name":creation_name.text.strip_edges(),"gender":gender,"hair":hair,"face":face,"skin":skin,"height":stature,"level":1,"exp":0})
 	var next_accounts := local_accounts.duplicate()
 	next_accounts[current_account] = records
 	var config := ConfigFile.new()
@@ -571,6 +624,72 @@ func confirm_creation():
 		return
 	local_accounts = next_accounts
 	character_selection(records.size()-1)
+
+func required_exp(level: int) -> int:
+	if level < 1 or level >= MAX_CHARACTER_LEVEL:
+		return 0
+	return int(EXP_TABLE[level-1])
+
+func mob_exp_reward(mob: Node3D) -> int:
+	if not is_instance_valid(mob) or bool(mob.get_meta("practice",false)):
+		return 0
+	var level := clampi(int(mob.get_meta("level",1)),1,MAX_CHARACTER_LEVEL)
+	var base := 25+5*level
+	if bool(mob.get_meta("is_boss",false)):
+		return base*2
+	return base*3 if bool(mob.get_meta("is_elite",false)) else base
+
+func save_character_progress() -> bool:
+	if progression_debug_override:
+		return true
+	var records := account_characters().duplicate(true)
+	for i in range(records.size()):
+		var record: Dictionary = records[i]
+		if str(record.get("name","")) != character_name:
+			continue
+		record["level"] = character_level
+		record["exp"] = character_exp
+		records[i] = record
+		var next_accounts := local_accounts.duplicate()
+		next_accounts[current_account] = records
+		var config := ConfigFile.new()
+		config.set_value("profiles","accounts",next_accounts)
+		local_accounts = next_accounts
+		return config.save(PROFILE_PATH) == OK
+	return true
+
+func grant_exp(amount: int) -> int:
+	if amount <= 0 or character_level >= OPEN_LEVEL_CAP:
+		return 0
+	var old_level := character_level
+	character_exp += amount
+	while character_level < OPEN_LEVEL_CAP and character_exp >= required_exp(character_level):
+		character_exp -= required_exp(character_level)
+		character_level += 1
+	if character_level >= OPEN_LEVEL_CAP:
+		character_exp = 0
+	var saved := save_character_progress()
+	refresh_exp_ui()
+	if is_instance_valid(exp_notice):
+		exp_notice.text = "+"+str(amount)+" EXP"
+		if character_level > old_level:
+			exp_notice.text += "  |  "+tr3("เลเวลอัป!","Level up!","升级！")+" Lv."+str(character_level)
+		if not saved:
+			exp_notice.text += "  |  "+tr3("บันทึกไม่สำเร็จ","Save failed","保存失败")
+		exp_notice_time = 3.0
+		exp_notice.show()
+	if is_instance_valid(bag) and bag.visible and bag_tab==2:
+		draw_bag()
+	return character_level-old_level
+
+func refresh_exp_ui():
+	if not is_instance_valid(exp_bar) or not is_instance_valid(exp_label):
+		return
+	var capped := character_level >= OPEN_LEVEL_CAP
+	var needed := required_exp(character_level)
+	exp_bar.max_value = float(maxi(1,needed))
+	exp_bar.value = exp_bar.max_value if capped else float(character_exp)
+	exp_label.text = "EXP  "+(tr3("ถึงเลเวลสูงสุดของแพตช์","Patch level cap","当前版本等级上限") if capped else str(character_exp)+" / "+str(needed)+"  ("+str(snappedf(100.0*float(character_exp)/maxi(1,needed),0.1))+"%)")
 
 func mesh(parent: Node3D, size: Vector3, pos: Vector3, color: Color, sphere := false) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
@@ -729,6 +848,7 @@ func spawn_mob(pos: Vector3, kind: int, size_factor: float, practice := false):
 	mob.set_meta("level",1 if practice else (100 if kind==10 else (kind+1)*10))
 	mob.set_meta("spawn_pos",pos)
 	mob.set_meta("is_boss",kind==10)
+	mob.set_meta("is_elite",kind!=10 and size_factor>1.0)
 	mob.set_meta("base_def",50.0 if kind==10 else 0.0)
 	mob.set_meta("armor_break",{})
 	mob.set_meta("practice",practice)
@@ -768,6 +888,21 @@ func hud():
 	name_label.position = Vector2(20,15)
 	ui.add_child(name_label)
 	combat_health_label = name_label
+	exp_bar = ProgressBar.new()
+	exp_bar.show_percentage = false
+	exp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	exp_bar.add_theme_stylebox_override("background",flat(Color("#323c43")))
+	exp_bar.add_theme_stylebox_override("fill",flat(Color("#e5b34f")))
+	at(ui,exp_bar,Vector2(20,111),Vector2(300,15))
+	exp_label = label_at(ui,"",Vector2(20,128),Vector2(330,24))
+	exp_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	exp_label.add_theme_font_size_override("font_size",14)
+	exp_notice = label_at(ui,"",Vector2(20,153),Vector2(340,28))
+	exp_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	exp_notice.add_theme_color_override("font_color",Color("#ffe078"))
+	exp_notice.add_theme_font_size_override("font_size",15)
+	exp_notice.hide()
+	refresh_exp_ui()
 	hud_bag_button = fixed_button(ui,tr3("กระเป๋า","Bag","背包"),Vector2(1004,8),Vector2(110,42),toggle_bag)
 	hud_bag_button.focus_mode = Control.FOCUS_NONE
 	hud_bag_button.add_theme_font_size_override("font_size",16)
@@ -851,6 +986,7 @@ func change_tab(tab: int):
 
 func change_lang(lang: int):
 	bag_lang = lang
+	refresh_exp_ui()
 	if is_instance_valid(hud_bag_button):
 		hud_bag_button.text = tr3("กระเป๋า","Bag","背包")
 	if is_instance_valid(hud_trade_button):
@@ -1202,6 +1338,7 @@ func draw_character_info():
 	stat_card(tr3("พลังชีวิตและมานา","Health & Mana","生命与法力"),[
 		["HP · "+tr3("พลังชีวิต","Health","生命"),stats["HP"]],
 		["MP · "+tr3("มานา","Mana","法力"),stats["MP"]],
+		["EXP",str(character_exp)+" / "+str(required_exp(character_level)) if character_level<OPEN_LEVEL_CAP else "MAX"],
 		[tr3("ฟื้นฟู HP","HP Regen","生命恢复"),stats["HP Regen"]],
 		[tr3("ฟื้นฟู MP","MP Regen","法力恢复"),stats["MP Regen"]]
 	],Vector2(438,78))
@@ -3221,6 +3358,8 @@ func effective_mob_def(mob: Node3D) -> float:
 	return float(mob.get_meta("base_def",0.0))*(1.0-boss_armor_break(mob)/100.0)
 
 func damage_mob(mob: Node3D, damage: int):
+	if not is_live_mob(mob) or damage<=0:
+		return
 	var actual := maxi(1,roundi(float(damage)*100.0/(100.0+effective_mob_def(mob))))
 	var hp := maxi(0,int(mob.get_meta("hp",0))-actual)
 	mob.set_meta("hp",hp)
@@ -3228,6 +3367,7 @@ func damage_mob(mob: Node3D, damage: int):
 	if label!=null:
 		label.text = str(mob.get_meta("title"))+"  "+str(hp)+"/"+str(mob.get_meta("max_hp"))
 	if hp==0:
+		grant_exp(mob_exp_reward(mob))
 		clear_mob_windup(mob)
 		mob.hide()
 		if combat_target==mob:
@@ -3313,7 +3453,10 @@ func gm_cycle_dash_level():
 	if not gm_test_enabled() or not active or player_dead:
 		return
 	var rank := dash_rank()
+	progression_debug_override = true
 	character_level = int(DASH_LEVELS[rank%5])
+	character_exp = 0
+	refresh_exp_ui()
 	combat_tick(0.0)
 	combat_message("GM TEST Lv."+str(character_level)+" · Dash "+str(dash_rank()))
 
@@ -3699,6 +3842,10 @@ func mob_combat_tick(delta: float):
 			mob.set_meta("attack_wait",1.2)
 
 func combat_tick(delta: float):
+	if exp_notice_time>0.0:
+		exp_notice_time = maxf(0.0,exp_notice_time-delta)
+		if exp_notice_time==0.0 and is_instance_valid(exp_notice):
+			exp_notice.hide()
 	# The boost starts after Dash landing and keeps counting through other skills.
 	if motion_duration<=0.0 or dash_left<=0.0:
 		dash_speed_remaining = maxf(0.0,dash_speed_remaining-delta)
