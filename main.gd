@@ -1044,12 +1044,12 @@ func normal_attack_cooldown() -> float:
 func weapon_dps_factor(job: int, branch: int) -> float:
 	return float(CLASS_DPS_FACTOR[clampi(job,0,4)])*float(BRANCH_DPS_FACTOR[clampi(branch,0,1)])
 
-func normal_attack_raw() -> int:
+func normal_attack_raw(pvp: bool = false) -> int:
 	var weapon := active_weapon()
 	if weapon.is_empty():
-		return base_damage()
+		return base_damage(pvp)
 	var job := int(weapon["job"])
-	var raw := raw_attack_value(job==3)
+	var raw := raw_attack_value(job==3,pvp)
 	return maxi(1,roundi(raw*float(weapon["cooldown"])/REFERENCE_ATTACK_INTERVAL*weapon_dps_factor(job,int(weapon["branch"]))))
 
 func normal_attack_dps() -> float:
@@ -2339,18 +2339,28 @@ func core_attribute(key: String, level: int = -1, job: int = -1) -> float:
 func total_attribute(key: String) -> float:
 	return core_attribute(key)+equipment_stat(key)+support_value(key)
 
-func raw_attack_value(chemical: bool = false) -> float:
-	var raw := 5+roundi(equipment_stat("CHEM_ATK" if chemical else "ATK"))+roundi((total_attribute("INT" if chemical else "STR")-10.0)*0.2)
-	return maxf(1.0,float(raw)*(1.0+support_value("DMG")/100.0)*(1.0+support_value("POWER SURGE")/100.0))
+# Combat mode is determined by the target, never by a global speed toggle.
+func mode_equipment_stat(key: String, pvp: bool = false) -> float:
+	return equipment_stat(key)+equipment_stat(("PVP_" if pvp else "PVE_")+key)
 
-func base_damage() -> int:
-	return maxi(1,roundi(raw_attack_value()))
+func mode_support_value(key: String, pvp: bool = false, unit: Node3D = null) -> float:
+	var record: Dictionary = support_buffs(unit).get(key,{})
+	if float(record.get("remaining",0.0))<=0.0:
+		return 0.0
+	return float(record.get("pvp_amount" if pvp else "amount",record.get("amount",0.0)))
+
+func raw_attack_value(chemical: bool = false, pvp: bool = false) -> float:
+	var raw := 5+roundi(mode_equipment_stat("CHEM_ATK" if chemical else "ATK",pvp))+roundi((total_attribute("INT" if chemical else "STR")-10.0)*0.2)
+	return maxf(1.0,float(raw)*(1.0+mode_support_value("DMG",pvp)/100.0)*(1.0+mode_support_value("POWER SURGE",pvp)/100.0))
+
+func base_damage(pvp: bool = false) -> int:
+	return maxi(1,roundi(raw_attack_value(false,pvp)))
 
 func chemical_damage() -> int:
 	return maxi(1,roundi(raw_attack_value(true)))
 
-func skill_damage(power: float, job: int = 0) -> int:
-	return maxi(1,roundi(raw_attack_value(job==3)*power))
+func skill_damage(power: float, job: int = 0, pvp: bool = false) -> int:
+	return maxi(1,roundi(raw_attack_value(job==3,pvp)*power))
 
 func critical_rate() -> float:
 	# Attribute growth has diminishing impact; equipment can reach the hard cap.
@@ -2377,10 +2387,10 @@ func status_resistance() -> float:
 
 func attack_speed_bonus() -> float:
 	var extra := maxf(0.0,core_attribute("AGI")-10.0+equipment_stat("AGI"))
-	return clampf(50.0*extra/(100.0+extra)+support_value("AGI")+equipment_stat("ATK_SPEED"),0.0,100.0)
+	return clampf(50.0*extra/(100.0+extra)+minf(20.0,support_value("AGI"))+equipment_stat("ATK_SPEED"),0.0,100.0)
 
-func chemical_defense() -> float:
-	return maxf(0.0,(equipment_stat("CHEM_DEF")+floorf((total_attribute("INT")-10.0)*0.15))*(1.0+support_value("DEF")/100.0))
+func chemical_defense(pvp: bool = false) -> float:
+	return maxf(0.0,(mode_equipment_stat("CHEM_DEF",pvp)+floorf((total_attribute("INT")-10.0)*0.15))*(1.0+support_value("DEF")/100.0))
 
 # Shared deterministic damage formula. Rolls are provided by the caller, not by the UI.
 func calculate_damage(raw: float, defense: float, flat_pen: float = 0.0, pct_pen: float = 0.0, variance: float = 1.0, crit_mult: float = 1.0, block_pct: float = 0.0) -> int:
@@ -2390,7 +2400,7 @@ func calculate_damage(raw: float, defense: float, flat_pen: float = 0.0, pct_pen
 	return maxi(1,roundi(raw*clampf(variance,0.95,1.05)*clampf(crit_mult,1.0,3.0)*100.0/(100.0+effective)*(1.0-clampf(block_pct,0.0,50.0)/100.0)))
 
 func character_stat_values() -> Dictionary:
-	return {"HP":str(roundi(combat_health))+" / "+str(roundi(max_health())),"MP":str(roundi(combat_energy))+" / "+str(roundi(max_mana())),"ATK":str(base_damage()),"DMG":str(normal_attack_raw()),"DPS":str(snappedf(normal_attack_dps(),0.1)),"DEF":str(roundi(player_defense())),"Chem DMG":str(chemical_damage()),"Chem DEF":str(roundi(chemical_defense())),"Crit Rate":str(snappedf(critical_rate(),0.1))+"%","Crit DMG":str(roundi(critical_multiplier()*100.0))+"%","ATK Speed":str(snappedf(1.0/normal_attack_cooldown(),0.01))+" / s","Penetration":str(roundi(penetration_flat()))+" + "+str(roundi(penetration_percent()))+"%","Block":str(roundi(block_rate()))+"%","HP Regen":str(support_value("REGEN"))+" / s","MP Regen":str(6.0+support_mana_regen())+" / s","Walk Speed":str(snappedf(2.5*(1.0+support_value("SPEED")/100.0),0.1))+" m/s","Run Speed":str(snappedf(7.0*(1.0+run_speed_bonus()/100.0),0.1))+" m/s","Range":str(normal_attack_range())+" m","Resistance":str(roundi(status_resistance()))+"%"}
+	return {"HP":str(roundi(combat_health))+" / "+str(roundi(max_health())),"MP":str(roundi(combat_energy))+" / "+str(roundi(max_mana())),"ATK":str(base_damage()),"DMG":str(normal_attack_raw()),"PvE DMG":str(normal_attack_raw(false)),"PvP DMG":str(normal_attack_raw(true)),"PvP DEF":str(roundi(player_defense(true))),"DPS":str(snappedf(normal_attack_dps(),0.1)),"DEF":str(roundi(player_defense())),"Chem DMG":str(chemical_damage()),"Chem DEF":str(roundi(chemical_defense())),"Crit Rate":str(snappedf(critical_rate(),0.1))+"%","Crit DMG":str(roundi(critical_multiplier()*100.0))+"%","ATK Speed":str(snappedf(1.0/normal_attack_cooldown(),0.01))+" / s","Penetration":str(roundi(penetration_flat()))+" + "+str(roundi(penetration_percent()))+"%","Block":str(roundi(block_rate()))+"%","HP Regen":str(support_value("REGEN"))+" / s","MP Regen":str(6.0+support_mana_regen())+" / s","Walk Speed":str(snappedf(2.5*(1.0+support_value("SPEED")/100.0),0.1))+" m/s","Run Speed":str(snappedf(7.0*(1.0+run_speed_bonus()/100.0),0.1))+" m/s","Range":str(normal_attack_range())+" m","Resistance":str(roundi(status_resistance()))+"%"}
 
 func stat_card(title: String, rows: Array, pos: Vector2):
 	var panel := Panel.new()
@@ -4030,10 +4040,12 @@ func apply_support_buff(unit: Node3D, item: Dictionary):
 	var old_mp := max_mana(unit)
 	var amount := float(item["amount"])
 	if key=="POWER SURGE":
-		amount=surge_bonus_percent(character_job if unit==player else int(unit.get_meta("job",2)),amount)
+		amount=(30.0 if unit==player else 70.0)*clampf(amount/100.0,0.0,1.0)
 	if support_value(key,unit)>amount:
 		return
 	buffs[key] = {"amount":amount,"remaining":float(item["duration"]),"mp_regen":float(item.get("mp_regen",0.0)),"level":int(item.get("skill_level",1))}
+	if key=="POWER SURGE":
+		buffs[key]["pvp_amount"] = amount*(10.0/30.0 if unit==player else 15.0/70.0)
 	if unit==player:
 		combat_health = minf(max_health(),combat_health+maxf(0.0,max_health()-old_hp))
 		combat_energy = minf(max_mana(),combat_energy+maxf(0.0,max_mana()-old_mp))
@@ -5335,8 +5347,8 @@ func update_death_ui():
 	death_scroll_button.disabled = count<=0
 	death_notice.text = tr3("ไม่มีใบชุบในกระเป๋า","No revive scroll in bag","背包内没有复活券") if count<=0 else tr3("ใช้ใบชุบ 1 ใบเพื่อฟื้นที่เดิม","Consumes 1 scroll to revive here","消耗1张复活券原地复活")
 
-func player_defense() -> float:
-	return maxf(0.0,(equipment_stat("DEF")+floorf((total_attribute("STA")-10.0)*0.2))*(1.0+support_value("DEF")/100.0))
+func player_defense(pvp: bool = false) -> float:
+	return maxf(0.0,(mode_equipment_stat("DEF",pvp)+floorf((total_attribute("STA")-10.0)*0.2))*(1.0+support_value("DEF")/100.0))
 
 func in_safe_zone(pos: Vector3) -> bool:
 	return absf(pos.x)<=15.0 and absf(pos.z)<=15.0
@@ -5356,7 +5368,8 @@ func receive_player_damage(raw_damage: float, attacker: String, source_type: Str
 		return 0
 	var blocked := randf()*100.0<block_rate()
 	var block_pct := block_reduction() if blocked else 0.0
-	var result := damage_breakdown(raw_damage,chemical_defense() if chemical else player_defense(),flat_pen,pct_pen,1.0,1.0,block_pct)
+	var pvp := source_type.to_lower() in ["player","pvp"]
+	var result := damage_breakdown(raw_damage,chemical_defense(pvp) if chemical else player_defense(pvp),flat_pen,pct_pen,1.0,1.0,block_pct)
 	var damage := int(result["actual"])
 	combat_health = maxf(0.0,combat_health-float(damage))
 	show_damage_breakdown(player,damage,3 if chemical else 0,false,int(result["armor"]),block_pct,true)
