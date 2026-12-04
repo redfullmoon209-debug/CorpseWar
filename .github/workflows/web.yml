@@ -199,7 +199,7 @@ jobs:
                   return
               scene.character_job = 3
               scene.equipped["Right weapon"] = "Test chemical weapon"
-              if scene.equipment_stat("CHEM_ATK")!=17.0 or scene.normal_attack_range()!=7.0:
+              if scene.equipment_stat("CHEM_ATK")!=18.0 or scene.normal_attack_range()!=7.0:
                   fail("Catalyst chemical weapon failed")
                   return
               scene.character_job = 4
@@ -731,18 +731,18 @@ jobs:
               scene.support_weapon_path = 1
               scene.support_levels[129] = 5
               scene.support_recipient = ally
-              if not scene.cast_special_support() or scene.support_value("POWER SURGE",ally)!=100.0:
+              if not scene.cast_special_support() or absf(scene.support_value("POWER SURGE",ally)-70.0)>0.001:
                   fail("Gauntlet did not buff selected ally")
                   return
               scene.apply_support_buff(ally,scene.support_scaled_item(129,1))
-              if scene.support_value("POWER SURGE",ally)!=100.0:
+              if absf(scene.support_value("POWER SURGE",ally)-70.0)>0.001:
                   fail("Weaker surge overwrote stronger effect")
                   return
               scene.support_cooldowns[129] = 0.0
               scene.support_recipient = scene.player
-              var raw_damage = scene.base_damage()
-              if not scene.cast_special_support() or scene.base_damage()!=raw_damage*2:
-                  fail("Gauntlet did not increase self damage")
+              var raw_damage = scene.raw_attack_value()/(1.0+scene.support_value("POWER SURGE")/100.0)
+              if not scene.cast_special_support() or absf(scene.raw_attack_value()-raw_damage*1.7/1.1)>0.001 or absf(scene.support_value("POWER SURGE")-54.5454545455)>0.001:
+                  fail("Gauntlet self buff must equalize DPS without doubling it")
                   return
               scene.support_tick(20.1)
               if scene.boss_armor_break(boss)!=0.0 or scene.support_value("POWER SURGE",ally)!=0.0 or scene.support_value("POWER SURGE")!=0.0:
@@ -1633,6 +1633,14 @@ jobs:
               scene.equipped=balance_gear
               scene.player_buffs=balance_buffs
               print("PASS: Equal base stats, cadence-normalized DPS at four levels, melee hammer/fist paths")
+              for strength in scene.SPECIAL_VALUES:
+                  for job in range(1,5):
+                      var factor = scene.CLASS_DPS_FACTOR[job]*(1.0+scene.surge_bonus_percent(job,float(strength))/100.0)
+                      if absf(factor-scene.surge_target_factor(float(strength)))>0.00001:
+                          fail("Surge must equalize every class at every rank")
+                          return
+              print("PASS: Exact theoretical post-Surge equality for all four classes and five ranks")
+
 
 
 
