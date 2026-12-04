@@ -1525,9 +1525,16 @@ func apply_gameplay_layout(extent: Vector2):
 	place_scaled(combat_status,Vector2((w-580*k)*0.5,h-(382 if layout_portrait else 110)*k),k)
 	place_scaled(revive_label,Vector2((w-400*k)*0.5,h*0.58),k)
 	place_scaled(revive_bar,Vector2((w-400*k)*0.5,h*0.58+32*k),k)
-	# Existing wide inventory/trade layouts retain their item slots and are fitted intact.
-	fit_centered(bag,Vector2(1192,650),extent)
-	fit_centered(hud_menu_panel,Vector2(720,400),extent)
+	var design := Vector2(704,1200) if layout_portrait else Vector2(1192,650)
+	bag.size = design
+	fit_centered(bag,design,extent)
+	if is_instance_valid(bag_content):
+		layout_split_bag()
+	var menu_design := Vector2(704,1100) if layout_portrait and hud_menu_kind==2 else Vector2(720,400)
+	hud_menu_panel.size = menu_design
+	fit_centered(hud_menu_panel,menu_design,extent)
+	if hud_menu_open():
+		draw_hud_menu()
 	if is_instance_valid(gm_panel):
 		if layout_portrait:
 			fit_centered(gm_panel,Vector2(382,540),extent)
@@ -1618,6 +1625,7 @@ func draw_bag():
 	at(bag,bag_content,Vector2.ZERO,bag.size)
 	if trade_active:
 		draw_trade()
+		layout_split_bag()
 		return
 	var tabs := [tr3("กระเป๋า","Bag","背包"),tr3("คลังเก็บของ","Storage","仓库"),tr3("ข้อมูลตัวละคร","Character","角色"),tr3("สกิล","Skills","技能")]
 	for i in range(4):
@@ -1640,6 +1648,7 @@ func draw_bag():
 	else:
 		draw_skills()
 	label_at(bag_content,tr3("เงิน: ","Gold: ","金币: ")+str(gold)+"     Cash (Test): "+str(test_cash)+"     Bonus Cash: 0",Vector2(22,600),Vector2(850,38))
+	layout_split_bag()
 
 func refresh_hud_menu_labels():
 	var names := [tr3("ร้านค้า","Shop","商店"),tr3("เควส","Quest","任务"),tr3("โซเชียล","Social","社交"),tr3("แผนที่","Map","地图"),tr3("จัดอันดับ","Ranking","排行"),tr3("ประกาศ","Notices","公告"),tr3("ตั้งค่า","Settings","设置")]
@@ -1807,6 +1816,10 @@ func draw_hud_menu():
 	hud_menu_content = Control.new()
 	at(hud_menu_panel,hud_menu_content,Vector2.ZERO,hud_menu_panel.size)
 	var titles := [tr3("ร้านค้า","Shop","商店"),tr3("เควส","Quest","任务"),tr3("โซเชียล","Social","社交"),tr3("แผนที่","Map","地图"),tr3("จัดอันดับ","Ranking","排行"),tr3("ประกาศจากเซิร์ฟเวอร์","Server notices","服务器公告"),tr3("ตั้งค่า","Settings","设置")]
+	var design := Vector2(704,1100) if layout_portrait and hud_menu_kind==2 else Vector2(720,400)
+	hud_menu_panel.size = design
+	hud_menu_content.size = design
+	fit_centered(hud_menu_panel,design,responsive_size if responsive_size.x>0 else get_viewport().get_visible_rect().size)
 	var heading := label_at(hud_menu_content,titles[hud_menu_kind],Vector2(16,10),Vector2(400,38))
 	heading.add_theme_font_size_override("font_size",23)
 	for i in range(3):
@@ -5505,3 +5518,45 @@ func update_camera():
 	rig.rotation.y = yaw
 	camera.position = Vector3(0,sin(pitch)*distance,cos(pitch)*distance)
 	camera.look_at(rig.global_position)
+
+# Reflow independent logical panels into two vertical regions, preserving control signals.
+func layout_split_bag():
+	bag_content.size = bag.size
+	for node in bag_content.get_children():
+		if not node is Control:
+			continue
+		var c := node as Control
+		if not c.has_meta("landscape_pos"):
+			c.set_meta("landscape_pos",c.position)
+		var pos: Vector2 = c.get_meta("landscape_pos")
+		c.position = pos
+		c.scale = Vector2.ONE
+		if not layout_portrait:
+			continue
+		if trade_active and c==trade_review_panel:
+			fit_centered(c,Vector2(700,480),Vector2(704,1200))
+			continue
+		if pos.y<64.0:
+			if pos.x>=895.0:
+				c.position=Vector2(480+(pos.x-895)*0.72,8)
+				c.scale=Vector2.ONE*0.72
+			elif not trade_active:
+				c.position=Vector2(8+(pos.x-18)*0.98,48)
+				c.scale=Vector2.ONE*0.98
+			else:
+				c.position=Vector2(8+pos.x*0.5,8 if pos.x<350 else 44)
+				c.scale=Vector2.ONE*0.5
+			continue
+		if pos.y>=600.0 and not trade_active:
+			c.position=Vector2(12,1160)
+			c.scale=Vector2.ONE*0.78
+			continue
+		var left_width := 596.0 if trade_active or bag_tab==1 else (432.0 if bag_tab==2 else 480.0)
+		var left := pos.x<left_width
+		var top := not left if trade_active else left
+		var source_width := left_width if left else 1192.0-left_width
+		var source_x := 0.0 if left else left_width
+		var factor := minf(684.0/source_width,526.0/(576.0 if trade_active else 536.0))
+		var base_y := 104.0 if top else 640.0
+		c.position=Vector2((704.0-source_width*factor)*0.5+(pos.x-source_x)*factor,base_y+(pos.y-64.0)*factor)
+		c.scale=Vector2.ONE*factor
