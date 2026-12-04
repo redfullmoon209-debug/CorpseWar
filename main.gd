@@ -97,6 +97,12 @@ var mouse_orbit_active := false
 var target_minimap: Panel
 var hud_bag_button: Button
 var hud_menu_buttons: Array[Button] = []
+var hud_menu_toggle: Button
+var hud_menu_grid: Control
+var hud_menu_expanded := false
+var hud_buff_tiles: Array[Panel] = []
+var hud_buff_labels: Array[Label] = []
+var target_hp_text: Label
 var hud_profile_panel: Panel
 var hud_hp_bar: ProgressBar
 var hud_mp_bar: ProgressBar
@@ -386,6 +392,7 @@ func _ready():
 	loading("CORPSE WAR", login)
 
 func reset_ui():
+	hud_menu_expanded = false
 	hud_menu_kind = -1
 	hud_tracker_tab = 0
 	hud_social_tab = 0
@@ -1229,11 +1236,11 @@ func make_hud_bar(parent: Control, pos: Vector2, color: Color) -> ProgressBar:
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_theme_stylebox_override("background",flat(Color("#323c43")))
 	bar.add_theme_stylebox_override("fill",flat(color))
-	at(parent,bar,pos,Vector2(306,18))
+	at(parent,bar,pos,Vector2(224,18))
 	return bar
 
 func hud_overlay_text(parent: Control, pos: Vector2) -> Label:
-	var label := label_at(parent,"",pos,Vector2(306,18))
+	var label := label_at(parent,"",pos,Vector2(224,18))
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.add_theme_font_size_override("font_size",12)
@@ -1286,19 +1293,19 @@ func set_hud_tracker(tab: int):
 func hud():
 	hud_profile_panel = Panel.new()
 	hud_profile_panel.add_theme_stylebox_override("panel",flat(Color(0.08,0.12,0.14,0.84)))
-	at(ui,hud_profile_panel,Vector2(8,8),Vector2(326,138))
-	combat_health_label = label_at(hud_profile_panel,character_name,Vector2(10,4),Vector2(306,28))
+	at(ui,hud_profile_panel,Vector2(8,8),Vector2(240,134))
+	combat_health_label = label_at(hud_profile_panel,character_name,Vector2(8,4),Vector2(224,28))
 	combat_health_label.add_theme_font_size_override("font_size",19)
 	combat_health_label.clip_text = true
-	hud_job_label = label_at(hud_profile_panel,"",Vector2(10,31),Vector2(306,23))
+	hud_job_label = label_at(hud_profile_panel,"",Vector2(8,31),Vector2(224,23))
 	hud_job_label.add_theme_font_size_override("font_size",15)
-	hud_hp_bar = make_hud_bar(hud_profile_panel,Vector2(10,57),Color("#bd4947"))
-	hud_hp_text = hud_overlay_text(hud_profile_panel,Vector2(10,57))
-	hud_mp_bar = make_hud_bar(hud_profile_panel,Vector2(10,80),Color("#417dc5"))
-	combat_energy_label = hud_overlay_text(hud_profile_panel,Vector2(10,80))
-	exp_bar = make_hud_bar(hud_profile_panel,Vector2(10,103),Color("#c59a3f"))
-	exp_label = hud_overlay_text(hud_profile_panel,Vector2(10,103))
-	exp_notice = label_at(ui,"",Vector2(8,302),Vector2(326,28))
+	hud_hp_bar = make_hud_bar(hud_profile_panel,Vector2(8,57),Color("#bd4947"))
+	hud_hp_text = hud_overlay_text(hud_profile_panel,Vector2(8,57))
+	hud_mp_bar = make_hud_bar(hud_profile_panel,Vector2(8,80),Color("#417dc5"))
+	combat_energy_label = hud_overlay_text(hud_profile_panel,Vector2(8,80))
+	exp_bar = make_hud_bar(hud_profile_panel,Vector2(8,103),Color("#c59a3f"))
+	exp_label = hud_overlay_text(hud_profile_panel,Vector2(8,103))
+	exp_notice = label_at(ui,"",Vector2(8,302),Vector2(240,28))
 	exp_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	exp_notice.add_theme_color_override("font_color",Color("#ffe078"))
 	exp_notice.add_theme_font_size_override("font_size",14)
@@ -1307,37 +1314,30 @@ func hud():
 	refresh_exp_ui()
 	hud_tracker = Panel.new()
 	hud_tracker.add_theme_stylebox_override("panel",flat(Color(0.08,0.12,0.14,0.76)))
-	at(ui,hud_tracker,Vector2(8,152),Vector2(326,146))
+	at(ui,hud_tracker,Vector2(8,148),Vector2(240,146))
 	hud_tracker_buttons.clear()
 	for i in range(4):
-		var button := fixed_button(hud_tracker,"",Vector2(6+i*79,6),Vector2(77,32),func(): set_hud_tracker(i))
+		var button := fixed_button(hud_tracker,"",Vector2(4+i*58,6),Vector2(56,32),func(): set_hud_tracker(i))
 		button.add_theme_font_size_override("font_size",14)
 		button.focus_mode = Control.FOCUS_NONE
 		hud_tracker_buttons.append(button)
 	var scroll := ScrollContainer.new()
-	at(hud_tracker,scroll,Vector2(9,44),Vector2(308,94))
+	at(hud_tracker,scroll,Vector2(8,44),Vector2(224,94))
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	hud_tracker_text = Label.new()
-	hud_tracker_text.custom_minimum_size.x = 288
+	hud_tracker_text.custom_minimum_size.x = 204
 	hud_tracker_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hud_tracker_text.add_theme_font_size_override("font_size",15)
 	scroll.add_child(hud_tracker_text)
-	hud_bag_button = fixed_button(ui,tr3("กระเป๋า","Bag","背包"),Vector2(1004,8),Vector2(110,42),toggle_bag)
-	hud_bag_button.focus_mode = Control.FOCUS_NONE
-	hud_bag_button.add_theme_font_size_override("font_size",16)
-	hud_menu_buttons.clear()
-	for i in range(3):
-		var b := fixed_button(ui,"",Vector2(912-i*92,8),Vector2(88,42),func(): open_hud_menu(i))
-		b.focus_mode = Control.FOCUS_NONE
-		b.add_theme_font_size_override("font_size",15)
-		hud_menu_buttons.append(b)
+	create_hud_menu_launcher()
+	create_hud_buff_display()
 	hud_trade_button = null
 	refresh_hud_menu_labels()
 	set_hud_tracker(0)
 	stick = ColorRect.new()
 	stick.color = Color(1,1,1,0.18)
 	stick.size = Vector2(140,140)
-	stick.position = Vector2(60,530)
+	stick.position = Vector2(90,530)
 	stick.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(stick)
 	knob = ColorRect.new()
@@ -1422,8 +1422,6 @@ func change_lang(lang: int):
 	refresh_hud_profile()
 	refresh_hud_tracker()
 	refresh_exp_ui()
-	if is_instance_valid(hud_bag_button):
-		hud_bag_button.text = tr3("กระเป๋า","Bag","背包")
 	if target_lock_buttons.size()==2:
 		target_lock_buttons[0].text = tr3("ล็อกมอน","Mob","锁怪")
 		target_lock_buttons[1].text = tr3("ล็อกคน","Player","锁人")
@@ -1476,14 +1474,127 @@ func draw_bag():
 	label_at(bag_content,tr3("เงิน: ","Gold: ","金币: ")+str(gold)+"     Cash (Test): "+str(test_cash)+"     Bonus Cash: 0",Vector2(22,600),Vector2(850,38))
 
 func refresh_hud_menu_labels():
-	var names := [tr3("ร้านค้า","Shop","商店"),tr3("เควส","Quest","任务"),tr3("โซเชียล","Social","社交")]
+	var names := [tr3("ร้านค้า","Shop","商店"),tr3("เควส","Quest","任务"),tr3("โซเชียล","Social","社交"),tr3("แผนที่","Map","地图"),tr3("จัดอันดับ","Ranking","排行"),tr3("ประกาศ","Notices","公告"),tr3("ตั้งค่า","Settings","设置")]
 	for i in range(hud_menu_buttons.size()):
-		if is_instance_valid(hud_menu_buttons[i]):
-			hud_menu_buttons[i].text = names[i]
+		set_menu_icon_caption(hud_menu_buttons[i],names[i])
+	set_menu_icon_caption(hud_bag_button,tr3("กระเป๋า","Bag","背包"))
+	if is_instance_valid(hud_menu_toggle):
+		hud_menu_toggle.text = "X" if hud_menu_expanded else tr3("≡ เมนู","≡ Menu","≡ 菜单")
 	var tracker_names := [tr3("เควส","Quest","任务"),tr3("ปาร์ตี้","Party","队伍"),tr3("กิลด์","Guild","公会"),tr3("เพื่อน","Friends","好友")]
 	for i in range(hud_tracker_buttons.size()):
 		if is_instance_valid(hud_tracker_buttons[i]):
 			hud_tracker_buttons[i].text = tracker_names[i]
+
+# The 20% columns are layout guides only; the 3D world stays full-screen.
+func menu_icon_texture(index: int) -> Texture2D:
+	var paths := [
+		"M7 11h18v16H7z M12 11V7h8v4 M10 16h12",
+		"M5 12l4-6h14l4 6v15H5z M5 12h22 M11 27v-9h10v9",
+		"M9 5h10l6 6v17H9z M19 5v6h6 M13 15h8 M13 20h8",
+		"M11 17a5 5 0 1 0 0-10 5 5 0 1 0 0 10 M3 27v-3q8-10 16 0v3 M22 8a4 4 0 0 1 0 8 M22 19q6 1 7 8",
+		"M4 9l8-4 8 4 8-4v20l-8 4-8-4-8 4z M12 5v20 M20 9v20",
+		"M5 27V17h6v10 M13 27V5h6v22 M21 27V12h6v15",
+		"M5 13h7l12-7v20l-12-7H5z M10 19l3 9 M28 12v8",
+		"M16 4l12 5v9q-2 8-12 12Q6 26 4 18V9z M10 16l4 4 8-9",
+		"M16 5v5 M16 22v5 M5 16h5 M22 16h5 M8 8l4 4 M20 20l4 4 M24 8l-4 4 M12 20l-4 4 M16 10a6 6 0 1 0 0 12a6 6 0 1 0 0-12"
+	]
+	var image := Image.new()
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><path d="'+paths[index]+'" fill="none" stroke="#eee3ca" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+	if image.load_svg_from_string(svg)==OK:
+		return ImageTexture.create_from_image(image)
+	return null
+
+func set_menu_icon_caption(button: Button, caption: String):
+	if not is_instance_valid(button):
+		return
+	button.tooltip_text = caption
+	var label := button.get_node_or_null("MenuCaption") as Label
+	if label!=null:
+		label.text = caption
+
+func create_menu_icon(index: int, caption: String, action: Callable) -> Button:
+	var button := fixed_button(hud_menu_grid,"",Vector2((index%3)*80,floori(float(index)/3.0)*66),Vector2(76,62),action)
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_stylebox_override("normal",flat(Color(0.08,0.13,0.16,0.86)))
+	button.add_theme_stylebox_override("hover",flat(Color("#42545c")))
+	var picture := TextureRect.new()
+	picture.texture = menu_icon_texture(index)
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	at(button,picture,Vector2(22,4),Vector2(32,32))
+	var label := label_at(button,caption,Vector2(2,37),Vector2(72,23))
+	label.name = "MenuCaption"
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.clip_text = true
+	label.add_theme_font_size_override("font_size",13)
+	button.tooltip_text = caption
+	return button
+
+func create_hud_menu_launcher():
+	hud_menu_expanded = false
+	hud_menu_toggle = fixed_button(ui,tr3("≡ เมนู","≡ Menu","≡ 菜单"),Vector2(896,8),Vector2(120,36),toggle_hud_menu_grid)
+	hud_menu_toggle.focus_mode = Control.FOCUS_NONE
+	hud_menu_toggle.add_theme_stylebox_override("normal",flat(Color(0.08,0.13,0.16,0.9)))
+	hud_menu_grid = Control.new()
+	hud_menu_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	at(ui,hud_menu_grid,Vector2(776,48),Vector2(240,198))
+	hud_bag_button = create_menu_icon(0,tr3("กระเป๋า","Bag","背包"),toggle_bag)
+	hud_menu_buttons.clear()
+	for kind in range(7):
+		var cell := kind+1 if kind<6 else 8
+		hud_menu_buttons.append(create_menu_icon(cell,"",func(): open_hud_menu(kind)))
+	hud_menu_grid.hide()
+
+func set_hud_menu_expanded(expanded: bool):
+	hud_menu_expanded = expanded
+	if is_instance_valid(hud_menu_grid):
+		hud_menu_grid.visible = expanded
+	if is_instance_valid(hud_menu_toggle):
+		hud_menu_toggle.text = "X" if expanded else tr3("≡ เมนู","≡ Menu","≡ 菜单")
+
+func toggle_hud_menu_grid():
+	if not active or player_dead or trade_active or trade_request_seconds>0.0:
+		return
+	if bag.visible or hud_menu_open():
+		return
+	set_hud_menu_expanded(not hud_menu_expanded)
+
+func create_hud_buff_display():
+	hud_buff_tiles.clear()
+	hud_buff_labels.clear()
+	for i in range(16):
+		var tile := Panel.new()
+		tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tile.add_theme_stylebox_override("panel",flat(Color(0.14,0.24,0.21,0.86)))
+		at(ui,tile,Vector2(264+(i%4)*62,8+floori(float(i)/4.0)*44),Vector2(58,40))
+		var l := label_at(tile,"",Vector2(1,1),Vector2(56,38))
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.add_theme_font_size_override("font_size",12)
+		l.clip_text = true
+		hud_buff_tiles.append(tile)
+		hud_buff_labels.append(l)
+		tile.hide()
+
+func refresh_hud_buffs():
+	var entries: Array = []
+	for key in player_buffs:
+		entries.append([str(key),float(player_buffs[key].get("remaining",0.0))])
+	for key in player_statuses:
+		entries.append([str(key),float(player_statuses[key])])
+	if dash_speed_remaining>0.0:
+		entries.append(["Dash",dash_speed_remaining])
+	for i in range(hud_buff_tiles.size()):
+		if not is_instance_valid(hud_buff_tiles[i]):
+			continue
+		if i>=entries.size():
+			hud_buff_tiles[i].hide()
+		else:
+			var seconds := ceili(float(entries[i][1]))
+			hud_buff_labels[i].text = str(entries[i][0])+"\n"+"%02d:%02d" % [floori(float(seconds)/60.0),seconds%60]
+			hud_buff_tiles[i].show()
 
 func hud_menu_open() -> bool:
 	return is_instance_valid(hud_menu_panel) and hud_menu_panel.visible
@@ -1494,8 +1605,9 @@ func close_hud_menu():
 		hud_menu_panel.hide()
 
 func open_hud_menu(kind: int):
-	if not active or player_dead or trade_active or trade_request_seconds>0.0 or kind<0 or kind>2:
+	if not active or player_dead or trade_active or trade_request_seconds>0.0 or kind<0 or kind>6:
 		return
+	set_hud_menu_expanded(false)
 	if hud_menu_open() and hud_menu_kind==kind:
 		close_hud_menu()
 		return
@@ -1526,7 +1638,7 @@ func draw_hud_menu():
 		child.queue_free()
 	hud_menu_content = Control.new()
 	at(hud_menu_panel,hud_menu_content,Vector2.ZERO,hud_menu_panel.size)
-	var titles := [tr3("ร้านค้า","Shop","商店"),tr3("เควส","Quest","任务"),tr3("โซเชียล","Social","社交")]
+	var titles := [tr3("ร้านค้า","Shop","商店"),tr3("เควส","Quest","任务"),tr3("โซเชียล","Social","社交"),tr3("แผนที่","Map","地图"),tr3("จัดอันดับ","Ranking","排行"),tr3("ประกาศจากเซิร์ฟเวอร์","Server notices","服务器公告"),tr3("ตั้งค่า","Settings","设置")]
 	var heading := label_at(hud_menu_content,titles[hud_menu_kind],Vector2(16,10),Vector2(400,38))
 	heading.add_theme_font_size_override("font_size",23)
 	for i in range(3):
@@ -1538,6 +1650,44 @@ func draw_hud_menu():
 		0: draw_hud_shop()
 		1: draw_hud_quest()
 		2: draw_hud_social()
+		3: draw_hud_world_map()
+		4: label_at(hud_menu_content,tr3("ระบบจัดอันดับออนไลน์ยังไม่เปิด","Online ranking not yet available","在线排行尚未开放"),Vector2(16,70),Vector2(688,60))
+		5: label_at(hud_menu_content,tr3("ยังไม่มีประกาศจากเซิร์ฟเวอร์","No server announcements available","暂无服务器公告"),Vector2(16,70),Vector2(688,60))
+		6: draw_hud_settings()
+
+func draw_hud_world_map():
+	var field := ColorRect.new()
+	field.color = Color("#53664c")
+	at(hud_menu_content,field,Vector2(16,70),Vector2(300,300))
+	field.clip_contents = true
+	var safe := ColorRect.new()
+	safe.color = Color("#a8b7ae")
+	at(field,safe,Vector2(140,140),Vector2(20,20))
+	for mob in combat_mobs:
+		if not is_live_mob(mob):
+			continue
+		var dot := ColorRect.new()
+		dot.color = Color("#e66a59")
+		at(field,dot,Vector2(150,150)+Vector2(mob.position.x,mob.position.z)*(300.0/450.0)-Vector2(2,2),Vector2(4,4))
+	var marker := ColorRect.new()
+	marker.color = Color("#fff0a0")
+	at(field,marker,Vector2(150,150)+Vector2(player.position.x,player.position.z)*(300.0/450.0)-Vector2(4,4),Vector2(8,8))
+	label_at(hud_menu_content,"450 × 450 m\nSafe Zone 30 × 30 m\n"+tr3("ตำแหน่งของคุณ: ","Your position: ","你的位置：")+str(roundi(player.position.x))+", "+str(roundi(player.position.z)),Vector2(338,86),Vector2(360,100))
+	fixed_button(hud_menu_content,tr3("อัปเดตตำแหน่ง","Refresh map","刷新地图"),Vector2(338,208),Vector2(350,48),draw_hud_menu)
+
+func draw_hud_settings():
+	label_at(hud_menu_content,tr3("ภาษา","Language","语言"),Vector2(16,70),Vector2(680,36))
+	for i in range(3):
+		var b := fixed_button(hud_menu_content,["ไทย","English","中文"][i],Vector2(16+i*230,110),Vector2(220,50),func(): change_lang(i))
+		if bag_lang==i:
+			b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
+	var auto := CheckBox.new()
+	auto.text = tr3("ใช้ใบชุบอัตโนมัติ","Auto-use revive scroll","自动使用复活券")
+	auto.button_pressed = auto_revive_scroll
+	auto.add_theme_color_override("font_color",Color("#292923"))
+	auto.toggled.connect(set_auto_revive_scroll)
+	at(hud_menu_content,auto,Vector2(16,190),Vector2(680,50))
+	label_at(hud_menu_content,tr3("ตั้งค่ากล้อง: ใช้ล้อเมาส์หรือสองนิ้วซูมในเกม","Camera: mouse wheel or pinch to zoom in game","镜头：游戏内滚轮或双指缩放"),Vector2(16,260),Vector2(680,60))
 
 func draw_hud_shop():
 	var p := hud_menu_content
@@ -2560,6 +2710,7 @@ func tick_trade_request(delta: float):
 		update_trade_request_label()
 
 func _open_trade_session(partner_name: String = "Test ally", partner: Node3D = null):
+	set_hud_menu_expanded(false)
 	close_hud_menu()
 	cancel_pointer_move()
 	if player_dead or not active or trade_active:
@@ -3079,6 +3230,7 @@ func transfer_gold(amount: int, withdraw: bool):
 	draw_bag()
 
 func toggle_bag():
+	set_hud_menu_expanded(false)
 	close_hud_menu()
 	if trade_request_seconds>0.0 and not trade_request_incoming:
 		cancel_trade_request(tr3("ยกเลิกคำขอแลกเปลี่ยนแล้ว","Trade request cancelled","已取消交易请求"))
@@ -3425,7 +3577,7 @@ func create_support_hud():
 	support_toggle = fixed_button(combat_hud,tr3("บัฟ","Buff","增益"),Vector2(876,535),Vector2(76,76),toggle_support_panel)
 	support_toggle.focus_mode = Control.FOCUS_NONE
 	support_toggle.add_theme_stylebox_override("normal",flat(Color("#367a56")))
-	support_status = label_at(combat_hud,"",Vector2(8,334),Vector2(326,30))
+	support_status = label_at(combat_hud,"",Vector2(264,200),Vector2(248,30))
 	support_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	support_status.add_theme_font_size_override("font_size",15)
 	support_panel = Panel.new()
@@ -3836,7 +3988,7 @@ func pick_world_target(pos: Vector2) -> Node3D:
 	return result
 
 func target_ui_at(pos: Vector2) -> bool:
-	var controls: Array = [target_panel,target_minimap,support_panel,gm_panel,gm_button,hud_bag_button,trade_request_panel,basic_button,support_toggle,hud_profile_panel,hud_tracker,hud_menu_panel]
+	var controls: Array = [target_panel,target_minimap,support_panel,gm_panel,gm_button,hud_bag_button,hud_menu_toggle,trade_request_panel,basic_button,support_toggle,hud_profile_panel,hud_tracker,hud_menu_panel]
 	controls.append_array(hud_menu_buttons)
 	controls.append_array(target_lock_buttons)
 	controls.append_array(combat_buttons)
@@ -4016,30 +4168,34 @@ func create_target_panel():
 	target_actions.clear()
 	target_panel = Panel.new()
 	target_panel.add_theme_stylebox_override("panel",flat(Color(0.08,0.12,0.14,0.87)))
-	at(combat_hud,target_panel,Vector2(364,56),Vector2(552,136))
-	combat_target_label = label_at(target_panel,"",Vector2(8,3),Vector2(536,25))
+	at(combat_hud,target_panel,Vector2(520,8),Vector2(240,168))
+	combat_target_label = label_at(target_panel,"",Vector2(8,2),Vector2(224,23))
 	combat_target_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	combat_target_label.add_theme_font_size_override("font_size",18)
-	target_info = label_at(target_panel,"",Vector2(8,28),Vector2(536,22))
+	combat_target_label.add_theme_font_size_override("font_size",16)
+	combat_target_label.clip_text = true
+	target_info = label_at(target_panel,"",Vector2(8,25),Vector2(224,20))
 	target_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	target_info.add_theme_font_size_override("font_size",14)
+	target_info.add_theme_font_size_override("font_size",12)
+	target_info.clip_text = true
 	target_hp_bar = ProgressBar.new()
 	target_hp_bar.show_percentage = false
 	target_hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	target_hp_bar.add_theme_stylebox_override("background",flat(Color("#492d2c")))
 	target_hp_bar.add_theme_stylebox_override("fill",flat(Color("#cf5149")))
-	at(target_panel,target_hp_bar,Vector2(10,51),Vector2(532,15))
+	at(target_panel,target_hp_bar,Vector2(8,47),Vector2(224,20))
+	target_hp_text = hud_overlay_text(target_panel,Vector2(8,48))
 	var names := [tr3("เพิ่มเพื่อน","Friend","好友"),tr3("ชวนตี้","Party","组队"),tr3("กระซิบ","Whisper","私聊"),tr3("ขอแลกเปลี่ยน","Trade request","请求交易"),tr3("วิ่งตาม","Follow","跟随")]
 	for i in range(5):
-		var b := fixed_button(target_panel,names[i],Vector2(8+i*108,71),Vector2(104,29),func(): target_social_action(i))
+		var b := fixed_button(target_panel,names[i],Vector2(6+(i%3)*77,71+floori(float(i)/3.0)*31),Vector2(75,29),func(): target_social_action(i))
 		b.add_theme_font_size_override("font_size",13)
 		b.focus_mode = Control.FOCUS_NONE
 		target_actions.append(b)
-	target_revive_button = fixed_button(target_panel,"",Vector2(8,103),Vector2(264,29),revive_locked_player)
+	target_revive_button = fixed_button(target_panel,"",Vector2(6,135),Vector2(112,29),revive_locked_player)
 	target_revive_button.add_theme_font_size_override("font_size",14)
 	target_revive_button.focus_mode = Control.FOCUS_NONE
-	target_scroll_label = label_at(target_panel,"",Vector2(280,103),Vector2(264,29))
-	target_scroll_label.add_theme_font_size_override("font_size",14)
+	target_scroll_label = label_at(target_panel,"",Vector2(122,135),Vector2(112,29))
+	target_scroll_label.add_theme_font_size_override("font_size",11)
+	target_scroll_label.clip_text = true
 	target_panel.hide()
 
 func refresh_target_panel():
@@ -4056,11 +4212,12 @@ func refresh_target_panel():
 	var fallen := is_player and hp<=0.0
 	target_panel.show()
 	combat_target_label.text = str(unit.get_meta("title",""))
-	target_info.text = (tr3("ผู้เล่น","Player","玩家") if is_player else tr3("มอนสเตอร์","Monster","怪物"))+" · Lv."+str(unit.get_meta("level",1))+" · HP "+str(roundi(hp))+"/"+str(roundi(maximum))
+	target_info.text = (tr3("ผู้เล่น","Player","玩家") if is_player else tr3("มอนสเตอร์","Monster","怪物"))+" · Lv."+str(unit.get_meta("level",1))
 	if not is_player and boss_armor_break(unit)>0.0:
 		target_info.text += " · DEF -"+str(roundi(boss_armor_break(unit)))+"%"
 	target_hp_bar.max_value = maximum
 	target_hp_bar.value = hp
+	target_hp_text.text = "HP "+str(roundi(hp))+"/"+str(roundi(maximum))
 	for b in target_actions:
 		b.visible = is_player
 	target_actions[3].disabled = fallen or trade_request_seconds>0.0 or trade_active
@@ -4070,7 +4227,7 @@ func refresh_target_panel():
 	target_scroll_label.visible = fallen
 	target_scroll_label.text = tr3("ใบชุบในกระเป๋า: ","Scrolls in bag: ","背包复活券：")+str(revive_scroll_count())
 	target_revive_button.text = tr3("ชุบชีวิต","Revive","复活") if revive_scroll_count()>0 else tr3("ซื้อใบชุบ · Cash","Buy scroll · Cash","购买复活券")
-	target_panel.size.y = 136.0 if fallen else (105.0 if is_player else 70.0)
+	target_panel.size.y = 168.0 if fallen else (135.0 if is_player else 71.0)
 
 func target_social_action(action: int):
 	if player_dead or not target_is_player(locked_player) or bag.visible or hud_menu_open():
@@ -4454,7 +4611,7 @@ func create_gm_ui():
 	gm_panel = null
 	if not gm_test_enabled():
 		return
-	gm_button = fixed_button(ui,"GM · TEST",Vector2(1004,56),Vector2(110,36),toggle_gm_panel)
+	gm_button = create_menu_icon(7,"GM",toggle_gm_panel)
 	gm_button.add_theme_font_size_override("font_size",14)
 	gm_button.focus_mode = Control.FOCUS_NONE
 	gm_button.add_theme_stylebox_override("normal",flat(Color("#875e36")))
@@ -4570,6 +4727,7 @@ func gm_add_gold(amount: int) -> bool:
 func toggle_gm_panel():
 	if not gm_allowed() or bag.visible or hud_menu_open() or not is_instance_valid(gm_panel):
 		return
+	set_hud_menu_expanded(false)
 	gm_refresh_status()
 	gm_panel.visible = not gm_panel.visible
 
@@ -4810,6 +4968,7 @@ func enter_player_death(attacker: String, source_type: String, damage: int):
 	if player_dead:
 		return
 	player_dead = true
+	set_hud_menu_expanded(false)
 	close_hud_menu()
 	clear_trade_request()
 	core_combo = 0
@@ -4996,6 +5155,7 @@ func combat_tick(delta: float):
 		return
 	refresh_hud_profile()
 	refresh_hud_tracker()
+	refresh_hud_buffs()
 	refresh_target_panel()
 	refresh_target_map()
 	for i in range(combat_buttons.size()):
