@@ -1481,8 +1481,8 @@ func apply_gameplay_layout(extent: Vector2):
 		var support_factor := minf(k,(w-16*k)/968.0)
 		place_scaled(support_panel,Vector2((w-968*support_factor)*0.5,h-460*k),support_factor)
 	else:
-		place_scaled(hud_menu_toggle,Vector2(w*0.8-120*k,8*k),k)
-		place_scaled(hud_menu_grid,Vector2(w*0.8-248*k,48*k),k)
+		place_scaled(hud_menu_toggle,Vector2(w*0.85-120*k,8*k),k)
+		place_scaled(hud_menu_grid,Vector2(w*0.85-248*k,48*k),k)
 		for i in range(hud_buff_tiles.size()):
 			place_scaled(hud_buff_tiles[i],Vector2(w*0.2+(8+(i%4)*62)*k,(8+floori(float(i)/4.0)*44)*k),k)
 		place_scaled(stick,Vector2(90*k,h-190*k),k)
@@ -1678,12 +1678,12 @@ func create_menu_icon(index: int, caption: String, action: Callable) -> Button:
 
 func create_hud_menu_launcher():
 	hud_menu_expanded = false
-	hud_menu_toggle = fixed_button(ui,tr3("≡ เมนู","≡ Menu","≡ 菜单"),Vector2(904,8),Vector2(120,36),toggle_hud_menu_grid)
+	hud_menu_toggle = fixed_button(ui,tr3("≡ เมนู","≡ Menu","≡ 菜单"),Vector2(968,8),Vector2(120,36),toggle_hud_menu_grid)
 	hud_menu_toggle.focus_mode = Control.FOCUS_NONE
 	hud_menu_toggle.add_theme_stylebox_override("normal",flat(Color(0.08,0.13,0.16,0.9)))
 	hud_menu_grid = Control.new()
 	hud_menu_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	at(ui,hud_menu_grid,Vector2(776,48),Vector2(240,198))
+	at(ui,hud_menu_grid,Vector2(840,48),Vector2(240,198))
 	hud_bag_button = create_menu_icon(0,tr3("กระเป๋า","Bag","背包"),toggle_bag)
 	hud_menu_buttons.clear()
 	for kind in range(7):
