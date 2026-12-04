@@ -1329,9 +1329,9 @@ jobs:
               print("PASS: Direct PC mouse and mobile tap targeting, selected ring, repeated click attack, ground movement, orbit and pinch isolation")
               print("PASS: Separate nearest/random target locks, target HP and type, social actions, named trade, follow, direct picking, revive scroll purchase and consumption")
               var map_rect = scene.target_minimap.get_global_rect()
-              var bag_rect = scene.hud_bag_button.get_global_rect()
-              if map_rect.position.distance_to(Vector2(1122,8))>0.05 or absf(map_rect.end.x-1272.0)>0.05 or bag_rect.end.x>map_rect.position.x or absf(bag_rect.position.y-map_rect.position.y)>0.05:
-                  fail("Minimap must be top right with bag aligned to its left")
+              var launcher_rect = scene.hud_menu_toggle.get_global_rect()
+              if map_rect.position.x<1024.0 or map_rect.position.y!=8.0 or absf(map_rect.end.x-1272.0)>0.05 or launcher_rect.position.x<768.0 or launcher_rect.end.x>1024.0:
+                  fail("Minimap and menu launcher must stay in their own 20-percent zones")
                   return
               for lock_button in scene.target_lock_buttons:
                   var lock_rect = lock_button.get_global_rect()
@@ -1358,17 +1358,32 @@ jobs:
                   return
               scene.close_hud_menu()
               scene.bag.hide()
-              if scene.hud_menu_buttons.size()!=3 or scene.hud_tracker_buttons.size()!=4:
-                  fail("HUD requires separate shop, quest, social and four tracker tabs")
+              if scene.hud_menu_buttons.size()!=7 or scene.hud_tracker_buttons.size()!=4:
+                  fail("HUD requires bag plus seven system menus, debug GM and four tracker tabs")
                   return
-              var previous_rect = scene.hud_bag_button.get_global_rect()
-              for button in scene.hud_menu_buttons:
+              if scene.hud_menu_expanded or scene.hud_bag_button.is_visible_in_tree() or not scene.hud_menu_toggle.visible:
+                  fail("Default HUD must show only the collapsed menu launcher")
+                  return
+              scene.hud_menu_toggle.pressed.emit()
+              if not scene.hud_menu_expanded or not scene.hud_bag_button.is_visible_in_tree() or not scene.gm_button.is_visible_in_tree():
+                  fail("Menu launcher must expand to show bag and system icon grid")
+                  return
+              var all_menu_icons = [scene.hud_bag_button,scene.gm_button]
+              all_menu_icons.append_array(scene.hud_menu_buttons)
+              for button in all_menu_icons:
                   var menu_rect = button.get_global_rect()
-                  if menu_rect.end.x>previous_rect.position.x or absf(menu_rect.position.y-previous_rect.position.y)>0.05:
-                      fail("HUD menu buttons must align to left of bag and minimap")
+                  if menu_rect.position.x<768.0 or menu_rect.end.x>1024.0 or not button.is_visible_in_tree() or not button.has_node("MenuCaption"):
+                      fail("All expanded icons must be inside fourth zone")
                       return
-                  previous_rect = menu_rect
-              if scene.hud_profile_panel.position!=Vector2(8,8) or scene.hud_tracker.position.y<scene.hud_profile_panel.position.y+scene.hud_profile_panel.size.y:
+              scene.hud_menu_toggle.pressed.emit()
+              if scene.hud_menu_expanded or scene.hud_bag_button.is_visible_in_tree():
+                  fail("Closing menu must hide icons")
+                  return
+              var target_rect = scene.target_panel.get_global_rect()
+              if target_rect.position.x<512.0 or target_rect.end.x>768.0 or target_rect.position.y!=8.0 or absf(target_rect.get_center().x-640.0)>0.05:
+                  fail("Target HP must be centered at the top inside third zone")
+                  return
+              if scene.hud_profile_panel.position!=Vector2(8,8) or scene.hud_profile_panel.get_global_rect().end.x>256.0 or scene.hud_tracker.get_global_rect().end.x>256.0 or scene.hud_tracker.position.y<scene.hud_profile_panel.position.y+scene.hud_profile_panel.size.y:
                   fail("Profile and tracker must be stacked top left")
                   return
               scene.refresh_hud_profile()
@@ -1384,21 +1399,35 @@ jobs:
                   fail("Party tracker not linked to local roster")
                   return
               scene.set_hud_tracker(0)
+              scene.hud_menu_toggle.pressed.emit()
               scene.hud_menu_buttons[0].pressed.emit()
-              if not scene.hud_menu_open() or scene.hud_menu_kind!=0 or scene.bag.visible:
+              if scene.hud_menu_expanded or not scene.hud_menu_open() or scene.hud_menu_kind!=0 or scene.bag.visible:
                   fail("Shop must be independent from inventory")
                   return
+              scene.close_hud_menu()
+              scene.hud_menu_toggle.pressed.emit()
               scene.hud_menu_buttons[1].pressed.emit()
-              if not scene.hud_menu_open() or scene.hud_menu_kind!=1 or scene.bag.visible:
+              if scene.hud_menu_expanded or not scene.hud_menu_open() or scene.hud_menu_kind!=1 or scene.bag.visible:
                   fail("Quest must be independent from shop and inventory")
                   return
+              scene.close_hud_menu()
+              scene.hud_menu_toggle.pressed.emit()
               scene.hud_menu_buttons[2].pressed.emit()
-              if not scene.hud_menu_open() or scene.hud_menu_kind!=2 or scene.bag.visible:
+              if scene.hud_menu_expanded or not scene.hud_menu_open() or scene.hud_menu_kind!=2 or scene.bag.visible:
                   fail("Social must be independent")
                   return
-              scene.toggle_bag()
-              if scene.hud_menu_open() or not scene.bag.visible:
-                  fail("Opening bag must close independent menu")
+              scene.close_hud_menu()
+              for kind in range(3,7):
+                  scene.hud_menu_toggle.pressed.emit()
+                  scene.hud_menu_buttons[kind].pressed.emit()
+                  if not scene.hud_menu_open() or scene.hud_menu_kind!=kind or scene.hud_menu_expanded:
+                      fail("Map, ranking, notices or settings launcher failed")
+                      return
+                  scene.close_hud_menu()
+              scene.hud_menu_toggle.pressed.emit()
+              scene.hud_bag_button.pressed.emit()
+              if scene.hud_menu_open() or not scene.bag.visible or scene.hud_menu_expanded:
+                  fail("Opening bag must collapse the menu icons")
                   return
               scene.change_tab(0)
               scene.change_tab(5)
@@ -1406,7 +1435,19 @@ jobs:
                   fail("Legacy shop quest tab must not be selectable")
                   return
               scene.bag.hide()
-              print("PASS: Independent shop, quest, social menus, character HP/MP/EXP bars and linked left quest/party/guild/friends tracker")
+              scene.dash_speed_remaining = 3.5
+              scene.refresh_hud_buffs()
+              if not scene.hud_buff_tiles[0].visible or scene.hud_buff_tiles[0].position.x<256.0 or scene.hud_buff_tiles[0].get_global_rect().end.x>512.0:
+                  fail("Active buffs must appear in second zone")
+                  return
+              scene.dash_speed_remaining = 0.0
+              scene.player_buffs.clear()
+              scene.player_statuses.clear()
+              scene.refresh_hud_buffs()
+              if scene.hud_buff_tiles[0].visible:
+                  fail("Expired buffs must disappear")
+                  return
+              print("PASS: Collapsible menu icon grid, independent panels, five HUD zones, character bars, target HP and live buff timers")
               print("PASS: Top-right minimap, aligned bag, target locks and five bounded zoom levels")
               quit(0)
           EOF
