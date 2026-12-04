@@ -243,6 +243,7 @@ var exp_label: Label
 var exp_notice: Label
 var exp_notice_time := 0.0
 var progression_debug_override := false
+var gm_sandbox_mode := false
 var dash_speed_remaining := 0.0
 var dash_skill_icon: Button
 var dash_speed_label: Label
@@ -453,6 +454,8 @@ func loading(title: String, next: Callable):
 	tween.tween_callback(next)
 
 func login(draft: Variant = null):
+	gm_sandbox_mode = false
+	progression_debug_override = false
 	var config := ConfigFile.new()
 	if config.load(PROFILE_PATH) == OK:
 		var stored: Variant = config.get_value("profiles","accounts",{})
@@ -479,10 +482,29 @@ func login(draft: Variant = null):
 			current_account = "guest"
 		character_selection()
 	)
+	var gm_entry := button(box,tr3("เข้าโหมด GM (ทดสอบ)","Enter GM Sandbox (test)","进入GM测试模式"),enter_gm_sandbox)
+	gm_entry.custom_minimum_size.y = 58
+	gm_entry.add_theme_stylebox_override("normal",flat(Color("#875e36")))
+	var sandbox_note := Label.new()
+	sandbox_note.text = tr3("โหมด GM แยกจากตัวละครปกติ · ไม่บันทึกความคืบหน้า","GM sandbox · separate, unsaved session","GM沙盒 · 独立且不保存进度")
+	sandbox_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sandbox_note.add_theme_font_size_override("font_size",14)
+	box.add_child(sandbox_note)
 	var note := Label.new()
 	note.text = tr3("ระบบโปรไฟล์ทดสอบในเครื่องเท่านั้น","Local profile test only","仅本地资料测试")
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(note)
+
+func prepare_gm_sandbox():
+	load_character({"name":"GM Test","level":1,"exp":0,"job":0,"gender":0,"gold":0})
+	gm_sandbox_mode = true
+	progression_debug_override = true
+
+func enter_gm_sandbox():
+	if active:
+		return
+	prepare_gm_sandbox()
+	loading(tr3("กำลังเข้าโหมด GM","Entering GM sandbox","进入GM沙盒"),gameplay)
 
 func account_characters() -> Array:
 	var records: Array = local_accounts.get(current_account,[])
@@ -750,7 +772,7 @@ func mob_exp_reward(mob: Node3D) -> int:
 	return base*3 if bool(mob.get_meta("is_elite",false)) else base
 
 func save_character_progress() -> bool:
-	if progression_debug_override:
+	if gm_sandbox_mode or progression_debug_override:
 		return true
 	var records := account_characters().duplicate(true)
 	for i in range(records.size()):
@@ -1095,6 +1117,8 @@ func human(parent: Node3D, track_animation := true):
 
 func gameplay():
 	reset_ui()
+	if gm_sandbox_mode:
+		progression_debug_override = true
 	trade_active = false
 	trade_review = false
 	trade_other_items = {0:"Survivor shirt",1:{"item":REVIVE_SCROLL,"count":10,"stackable":true},2:"Starter sword"}
@@ -3620,6 +3644,9 @@ func load_support_progress():
 	support_levels.clear()
 	support_sp = SUPPORT_TEST_SP
 	skill_pp = TEST_PP
+	if gm_sandbox_mode:
+		support_sp = 100
+		return
 	var cfg := ConfigFile.new()
 	if cfg.load("user://corpsewar_support.cfg")!=OK:
 		award_level_sp()
@@ -3647,7 +3674,7 @@ func award_level_sp():
 	save_support_progress()
 
 func save_support_progress():
-	if progression_debug_override:
+	if gm_sandbox_mode or progression_debug_override:
 		return
 	var cfg := ConfigFile.new()
 	cfg.load("user://corpsewar_support.cfg")
@@ -4732,25 +4759,28 @@ func combat_effect(center: Vector3, radius: float, id: int, core_job: int = -1):
 
 func load_death_preference():
 	auto_revive_scroll = false
+	if gm_sandbox_mode:
+		return
 	var cfg := ConfigFile.new()
 	if cfg.load("user://corpsewar_death.cfg")==OK:
 		auto_revive_scroll = bool(cfg.get_value(support_progress_key(),"auto_scroll",false))
 
 func set_auto_revive_scroll(enabled: bool):
 	auto_revive_scroll = enabled
-	var cfg := ConfigFile.new()
-	cfg.load("user://corpsewar_death.cfg")
-	cfg.set_value(support_progress_key(),"auto_scroll",enabled)
-	cfg.save("user://corpsewar_death.cfg")
+	if not gm_sandbox_mode and not progression_debug_override:
+		var cfg := ConfigFile.new()
+		cfg.load("user://corpsewar_death.cfg")
+		cfg.set_value(support_progress_key(),"auto_scroll",enabled)
+		cfg.save("user://corpsewar_death.cfg")
 	if enabled and player_dead and revive_scroll_count()>0:
 		use_revive_scroll()
 
 func revive_scroll_count() -> int:
 	return item_total(bag_items,REVIVE_SCROLL)
 
-# Development only: public release exports never enable GM commands.
+# Local GM sandbox is intentionally public for testing; never a server-admin role.
 func gm_test_enabled() -> bool:
-	return OS.is_debug_build()
+	return OS.is_debug_build() or gm_sandbox_mode
 
 func create_gm_ui():
 	gm_button = null
@@ -4764,7 +4794,7 @@ func create_gm_ui():
 	gm_panel = Panel.new()
 	gm_panel.add_theme_stylebox_override("panel",flat(Color(0.12,0.16,0.18,0.96)))
 	at(ui,gm_panel,Vector2(730,94),Vector2(382,540))
-	label_at(gm_panel,tr3("GM · ทดสอบในเครื่องเท่านั้น","GM · Local test only","GM · 仅本地测试"),Vector2(12,6),Vector2(320,32))
+	label_at(gm_panel,tr3("GM · โหมดทดสอบ ไม่บันทึก","GM · Unsaved sandbox","GM · 不保存的沙盒"),Vector2(12,6),Vector2(320,32))
 	fixed_button(gm_panel,"X",Vector2(332,8),Vector2(38,34),toggle_gm_panel)
 	gm_status = label_at(gm_panel,"",Vector2(12,42),Vector2(358,32))
 	gm_status.add_theme_font_size_override("font_size",14)
