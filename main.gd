@@ -6631,9 +6631,9 @@ func hud_register_children(prefix: String, parent: Control, group: int):
 		return
 	var n := 0
 	for node in parent.get_children():
-		if node is BaseButton:
-			var b := node as BaseButton
-			var label := b.text if b is Button and not b.text.is_empty() else b.tooltip_text
+		if node is Button:
+			var b := node as Button
+			var label := b.text if not b.text.is_empty() else b.tooltip_text
 			if label.is_empty():
 				label=prefix+" "+str(n+1)
 			hud_register(prefix+"_"+str(n),b,label,group,false)
@@ -6668,7 +6668,7 @@ func register_editable_hud():
 
 func hud_parent_extent(control: Control) -> Vector2:
 	var parent := control.get_parent() as Control
-	return parent.size if is_instance_valid(parent) and parent.size.x>0.0 and parent.size.y>0.0 else responsive_size
+	return parent.size if is_instance_valid(parent) and parent!=ui and parent.size.x>0.0 and parent.size.y>0.0 else responsive_size
 
 func hud_default_restore(key: String):
 	if not hud_edit_controls.has(key) or not hud_edit_defaults.has(key):
@@ -6745,7 +6745,7 @@ func hud_move_resize(key: String, delta: Vector2, factor: float):
 	c.position=parent.get_global_transform().affine_inverse()*desired
 	hud_clamp_control(c)
 	record_hud_control(key)
-	hud_sync_skill_labels()
+	apply_hud_custom()
 	refresh_editor_proxies()
 
 func reset_hud_orientation():
@@ -6800,7 +6800,7 @@ func build_hud_editor():
 		ui.remove_child(hud_edit_overlay)
 		hud_edit_overlay.queue_free()
 	hud_edit_overlay=Control.new()
-	hud_edit_overlay.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	hud_edit_overlay.mouse_filter=Control.MOUSE_FILTER_STOP
 	hud_edit_overlay.z_index=100
 	at(ui,hud_edit_overlay,Vector2.ZERO,responsive_size)
 	var shade := ColorRect.new()
@@ -6833,6 +6833,7 @@ func build_hud_editor():
 	at(hud_edit_overlay,hud_edit_toolbar,Vector2((responsive_size.x-w)*0.5,responsive_size.y-h-6.0 if hud_edit_toolbar_bottom else 6.0),Vector2(w,h))
 	var title := label_at(hud_edit_toolbar,tr3("ลากปุ่ม · จีบ/ถ่างเพื่อย่อขยาย","Drag · pinch to resize","拖动 · 双指缩放")+"  |  "+hud_orientation_key(),Vector2(8,2),Vector2(w-16,28))
 	title.add_theme_font_size_override("font_size",15)
+	title.add_theme_color_override("font_color",Color.WHITE)
 	var groups := OptionButton.new()
 	for caption in [tr3("ปุ่มหลัก","Main HUD","主界面"),tr3("เมนูย่อย","Menu buttons","菜单按键"),tr3("มินิแมพ","Map buttons","地图按键"),tr3("เป้าหมาย","Target actions","目标按键"),tr3("บัฟ","Support buttons","增益按键"),tr3("ติดตาม/บัฟ","Tracker / buffs","追踪/增益")]:
 		groups.add_item(caption)
@@ -6921,6 +6922,8 @@ func hud_editor_input(event: InputEvent):
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton:
 		if event.device==-1:
+			if not is_instance_valid(hud_edit_toolbar) or not hud_edit_toolbar.get_global_rect().has_point(event.position):
+				get_viewport().set_input_as_handled()
 			return
 		if event.pressed and is_instance_valid(hud_edit_toolbar) and hud_edit_toolbar.get_global_rect().has_point(event.position):
 			return
