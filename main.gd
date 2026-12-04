@@ -169,7 +169,7 @@ const EQUIPMENT_STATS := {"Starter sword":{"ATK":10.0},"Survivor shirt":{"DEF":5
 const CORE_LEVELS := [1,3,5,7,9,13,15,17,19,20,22,25]
 const CORE_MULTIPLIERS := [2.0,2.1,2.2,2.3,2.4,2.5,2.6,2.7,2.8,2.9,3.0,3.25]
 const CORE_PATCH_MAX := 9
-const CORE_REQUIRED_LEVEL := 35
+const CORE_REQUIRED_LEVEL := 44
 const CORE_JOB_NAMES := ["Survivor","Striker","Ranger","Catalyst","Specialist"]
 const CORE_PRICES := {1:500,3:2500,5:10000}
 const CORE_ELITE_CHANCE := 0.01
@@ -1207,7 +1207,7 @@ func draw_bag():
 
 func draw_core_shop():
 	label_at(bag_content,tr3("แกนพลังต่อสู้ · แพตช์ Lv.1–100","Combat Core · Lv.1–100 patch","战斗核心 · 1–100级版本"),Vector2(24,78),Vector2(1120,40))
-	label_at(bag_content,tr3("สวมใส่ Lv.35 · ตีปกติ 3 ครั้ง ครั้งที่ 4 ปลดปล่อยพลัง","Equip Lv.35 · 3 normal hits, empowered fourth hit","35级装备 · 三次普攻后第四次强化"),Vector2(24,120),Vector2(1120,35))
+	label_at(bag_content,tr3("สวมใส่ Lv.44 · ตีปกติ 3 ครั้ง ครั้งที่ 4 ปลดปล่อยพลัง","Equip Lv.44 · 3 normal hits, empowered fourth hit","44级装备 · 三次普攻后第四次强化"),Vector2(24,120),Vector2(1120,35))
 	var access := core_access()
 	if not access:
 		label_at(bag_content,tr3("กลับเซฟโซนเพื่อใช้ร้านและรับรางวัล","Return to safe zone to shop and claim","返回安全区购买和领取"),Vector2(24,160),Vector2(1120,30))
@@ -2536,7 +2536,7 @@ func equip_selected():
 	var item := item_name(bag_items[selected])
 	var is_core := not core_item_data(item).is_empty()
 	if is_core and not can_equip_core(item):
-		core_feedback(tr3("ต้อง Lv.35 และตรงอาชีพ","Requires Lv.35 and matching class","需要35级及对应职业"))
+		core_feedback(tr3("ต้อง Lv.44 และตรงอาชีพ","Requires Lv.44 and matching class","需要44级及对应职业"))
 		return
 	var key := "Combat Core" if is_core else ("Right weapon" if item.contains("sword") else "Shirt")
 	if equipped.has(key):
