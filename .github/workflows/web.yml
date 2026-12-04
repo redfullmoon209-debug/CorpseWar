@@ -164,6 +164,51 @@ jobs:
               if not scene.choose_character_job(1) or scene.choose_character_job(2):
                   fail("Class selection must be one-time and start at Lv10")
                   return
+              if scene.item_total(scene.bag_items,"Test greatsword")!=1 or scene.item_total(scene.bag_items,"Test dual swords")!=1 or scene.claim_test_weapons():
+                  fail("Class change must grant exactly two matching test weapons once")
+                  return
+              if scene.can_equip_weapon("Test sniper gun") or not scene.can_equip_weapon("Test greatsword"):
+                  fail("Test weapon class gate failed")
+                  return
+              for slot in scene.bag_items:
+                  if scene.item_name(scene.bag_items[slot])=="Test greatsword":
+                      scene.selected = slot
+                      break
+              scene.equip_selected()
+              if scene.active_weapon().get("radius",0.0)<=0.0 or scene.equipment_stat("ATK")!=18.0 or scene.arms[0].get_node_or_null("HeldWeapon")==null:
+                  fail("Greatsword equip, stats, AOE and visible model failed")
+                  return
+              for slot in scene.bag_items:
+                  if scene.item_name(scene.bag_items[slot])=="Test dual swords":
+                      scene.selected = slot
+                      break
+              scene.equip_selected()
+              if scene.active_weapon().get("radius",1.0)!=0.0 or scene.equipment_stat("ATK")!=16.0 or scene.item_total(scene.bag_items,"Test greatsword")!=1 or scene.arms[1].get_node_or_null("HeldWeapon")==null:
+                  fail("Dual weapon swap, single target and paired model failed")
+                  return
+              scene.unequip("Right weapon")
+              if scene.equipment_stat("ATK")!=0.0 or scene.arms[0].get_node_or_null("HeldWeapon")!=null:
+                  fail("Weapon unequip failed")
+                  return
+              scene.character_job = 2
+              scene.equipped["Right weapon"] = "Test sniper gun"
+              if scene.normal_attack_range()!=14.0 or scene.equipment_stat("ATK")!=24.0:
+                  fail("Ranger range and damage failed")
+                  return
+              scene.character_job = 3
+              scene.equipped["Right weapon"] = "Test chemical weapon"
+              if scene.equipment_stat("CHEM_ATK")!=17.0 or scene.normal_attack_range()!=7.0:
+                  fail("Catalyst chemical weapon failed")
+                  return
+              scene.character_job = 4
+              scene.equipped["Right weapon"] = "Test energy hammer"
+              if scene.equipment_stat("ATK")!=16.0 or scene.active_weapon().get("radius",0.0)<=0.0:
+                  fail("Specialist hammer failed")
+                  return
+              scene.character_job = 1
+              scene.equipped.erase("Right weapon")
+              scene.refresh_weapon_model()
+              print("PASS: 8 provisional class weapons, class reward, equip swap, melee/ranged/chemical profiles and visible held meshes")
               scene.character_level = 34
               scene.gold = 20000
               scene.support_sp = 30
@@ -243,6 +288,7 @@ jobs:
               scene.character_exp = 0
               scene.core_combo = 0
               scene.core_skill_rank = 0
+              scene.test_weapons_claimed = false
               scene.support_sp = 20
               scene.core_quest_kills = 0
               scene.core_quest_claimed = false
