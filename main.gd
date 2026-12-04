@@ -19,6 +19,8 @@ var creation_model: Node3D
 var creation_name: LineEdit
 var creation_status: Label
 var creation_confirm: Button
+var creation_last_checked := ""
+var hud_control_hint: Label
 var male_button: Button
 var female_button: Button
 var yaw := 0.0
@@ -304,25 +306,35 @@ func loading(title: String, next: Callable):
 	tween.tween_property(bar,"value",100.0,0.7)
 	tween.tween_callback(next)
 
-func login():
+func login(draft: Variant = null):
 	var config := ConfigFile.new()
 	if config.load(PROFILE_PATH) == OK:
 		var stored: Variant = config.get_value("profiles","accounts",{})
 		if stored is Dictionary:
 			local_accounts = stored
-	var box := screen("CORPSE WAR | Login")
+	var box := screen(tr3("CORPSE WAR | เข้าสู่เกม","CORPSE WAR | Login","CORPSE WAR | 登录"))
 	var field := LineEdit.new()
-	field.placeholder_text = "Player ID (local test)"
-	field.text = "" if current_account=="guest" else current_account
+	field.placeholder_text = tr3("ไอดีผู้เล่น (ทดสอบ)","Player ID (local test)","玩家ID（本地测试）")
+	field.text = str(draft) if draft != null else ("" if current_account=="guest" else current_account)
+	field.virtual_keyboard_enabled = true
 	box.add_child(field)
-	button(box,"Login / Guest",func():
+	var languages := HBoxContainer.new()
+	languages.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(languages)
+	for i in range(3):
+		var lang_button := button(languages,["TH","EN","CN"][i],func():
+			bag_lang = i
+			login(field.text)
+		)
+		lang_button.disabled = bag_lang == i
+	button(box,tr3("เข้าสู่เกม / ผู้เยี่ยมชม","Login / Guest","登录 / 游客"),func():
 		current_account = field.text.strip_edges().to_lower()
 		if current_account.is_empty():
 			current_account = "guest"
 		character_selection()
 	)
 	var note := Label.new()
-	note.text = "Local profile test only"
+	note.text = tr3("ระบบโปรไฟล์ทดสอบในเครื่องเท่านั้น","Local profile test only","仅本地资料测试")
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(note)
 
@@ -341,6 +353,14 @@ func profile_screen(title: String) -> Control:
 	heading.add_theme_font_size_override("font_size",32)
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	return bg
+
+func profile_languages(parent: Control, redraw: Callable):
+	for i in range(3):
+		var b := fixed_button(parent,["TH","EN","CN"][i],Vector2(1010+i*70,30),Vector2(64,42),func():
+			bag_lang = i
+			redraw.call()
+		)
+		b.disabled = bag_lang == i
 
 func profile_text(parent: Control, text: String, pos: Vector2, extent: Vector2) -> Label:
 	var l := label_at(parent,text,pos,extent)
@@ -439,6 +459,7 @@ func character_selection(index: int = -1):
 	var enter := profile_button(bg,tr3("เข้าเกม","Enter world","进入游戏"),Vector2(870,570),Vector2(350,62),Color("#ffc629"),func(): loading("Entering world",gameplay))
 	enter.disabled = records.is_empty()
 	profile_button(bg,tr3("กลับ","Back","返回"),Vector2(35,645),Vector2(160,45),Color("#49545b"),login)
+	profile_languages(bg,func(): character_selection(index))
 
 func begin_creation():
 	gender = 0
@@ -454,7 +475,7 @@ func select_gender(value: int):
 	female_button.text = ("✓ " if gender==1 else "")+tr3("หญิง","Female","女性")
 	refresh_profile_preview()
 
-func customize():
+func customize(draft: String = ""):
 	var bg := profile_screen(tr3("สร้างตัวละคร","Character Creation","创建角色"))
 	male_button = profile_button(bg,tr3("ชาย","Male","男性"),Vector2(65,128),Vector2(265,86),Color("#eb2027"),func(): select_gender(0))
 	female_button = profile_button(bg,tr3("หญิง","Female","女性"),Vector2(65,268),Vector2(265,86),Color("#ffa9c7"),func(): select_gender(1))
@@ -464,6 +485,8 @@ func customize():
 	creation_name.placeholder_text = tr3("ตั้งชื่อ","Enter name","输入名称")
 	creation_name.add_theme_font_size_override("font_size",24)
 	creation_name.max_length = 20
+	creation_name.virtual_keyboard_enabled = true
+	creation_name.text = draft
 	at(bg,creation_name,Vector2(850,147),Vector2(365,54))
 	creation_status = profile_text(bg,"",Vector2(850,202),Vector2(365,38))
 	creation_status.add_theme_font_size_override("font_size",19)
@@ -475,6 +498,7 @@ func customize():
 		choices.add_theme_font_size_override("font_size",20)
 		for j in range(3):
 			choices.add_item(labels[i]+" "+str(j+1))
+		choices.select([hair,face,skin][i])
 		at(bg,choices,Vector2(990,254+i*63),Vector2(225,48))
 		choices.item_selected.connect(func(v): change_appearance(i,v))
 	profile_text(bg,tr3("ความสูง","Height","身高"),Vector2(850,450),Vector2(138,48))
@@ -488,7 +512,12 @@ func customize():
 		stature = v
 		refresh_profile_preview()
 	)
-	creation_confirm = profile_button(bg,tr3("ตกลงเลือก","Confirm","确认创建"),Vector2(850,570),Vector2(365,65),Color("#ffc629"),confirm_creation)
+	creation_confirm = profile_button(bg,tr3("สร้างตัวละคร","Create character","创建角色"),Vector2(850,570),Vector2(365,65),Color("#ffc629"),confirm_creation)
+	creation_name.text_submitted.connect(func(_value):
+		creation_name.release_focus()
+		validate_creation_name()
+	)
+	profile_languages(bg,func(): customize(creation_name.text))
 	profile_button(bg,tr3("กลับ","Back","返回"),Vector2(65,570),Vector2(265,65),Color("#49545b"),character_selection)
 	select_gender(gender)
 	validate_creation_name()
@@ -511,6 +540,7 @@ func name_available(candidate: String) -> bool:
 
 func validate_creation_name() -> bool:
 	var candidate := creation_name.text.strip_edges()
+	creation_last_checked = creation_name.text
 	var valid := candidate.length()>=2 and candidate.length()<=20
 	if not valid:
 		creation_status.text = tr3("กรอกชื่อ 2–20 ตัวอักษร","Enter 2–20 characters","请输入2–20个字符")
@@ -522,10 +552,11 @@ func validate_creation_name() -> bool:
 	else:
 		creation_status.text = tr3("ใช้ชื่อนี้ได้","Name available","名称可用")
 		creation_status.add_theme_color_override("font_color",Color("#66e68b"))
-	creation_confirm.disabled = not valid
+	creation_confirm.disabled = false
 	return valid
 
 func confirm_creation():
+	creation_name.release_focus()
 	if not validate_creation_name():
 		return
 	var records := account_characters().duplicate()
@@ -756,7 +787,8 @@ func hud():
 	knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stick.add_child(knob)
 	var hint := Label.new()
-	hint.text = "Left: move  |  Right: orbit  |  Pinch: zoom"
+	hint.text = tr3("ซ้าย: เดิน | ขวา: หมุนกล้อง | สองนิ้ว: ซูม","Left: move | Right: orbit | Pinch: zoom","左侧：移动 | 右侧：旋转 | 双指：缩放")
+	hud_control_hint = hint
 	hint.position = Vector2(350,675)
 	ui.add_child(hint)
 	create_combat_hud()
@@ -826,7 +858,14 @@ func change_lang(lang: int):
 	if target_lock_buttons.size()==2:
 		target_lock_buttons[0].text = tr3("ล็อกมอน","Mob","锁怪")
 		target_lock_buttons[1].text = tr3("ล็อกคน","Player","锁人")
+	if is_instance_valid(hud_control_hint):
+		hud_control_hint.text = tr3("ซ้าย: เดิน | ขวา: หมุนกล้อง | สองนิ้ว: ซูม","Left: move | Right: orbit | Pinch: zoom","左侧：移动 | 右侧：旋转 | 双指：缩放")
+	if target_actions.size() == 5:
+		var names := [tr3("เพิ่มเพื่อน","Friend","好友"),tr3("ชวนตี้","Party","组队"),tr3("กระซิบ","Whisper","私聊"),tr3("แลกเปลี่ยน","Trade","交易"),tr3("วิ่งตาม","Follow","跟随")]
+		for i in range(5):
+			target_actions[i].text = names[i]
 	refresh_combat_slots()
+	refresh_target_panel()
 	draw_bag()
 
 func draw_bag():
@@ -3776,6 +3815,8 @@ func _input(event):
 
 func _process(delta):
 	if not active:
+		if is_instance_valid(creation_name) and creation_name.is_inside_tree() and is_instance_valid(creation_confirm) and creation_name.text != creation_last_checked:
+			validate_creation_name()
 		return
 	if player_dead:
 		death_tick(delta)
