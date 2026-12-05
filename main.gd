@@ -81,6 +81,15 @@ var control_immunity: Dictionary = {}
 var story_chapter := 0
 var story_kills := 0
 var character_faction := ""
+var hunt_data: Dictionary = {}
+var hunt_bosses: Dictionary = {}
+var hunt_clock := 0.0
+const HUNT_SCROLL := "Special hunt permit"
+const HUNT_KILLS := 20
+const HUNT_COLORS := ["#eeeeee","#50bc68","#4d9be8","#b47ae4","#ed9c43","#e65353","#e9bd46","#52d4ca","#e479c1","#83849c","#e6c878"]
+const DAILY_WEIGHTS := [28,21,16,12,8,6,4,2,1.5,1,0.5]
+const SPECIAL_WEIGHTS := [35,25,18,12,7,3]
+const ONLINE_REWARDS := ["Attack buff","Defense buff","HP buff","Move speed buff","Attack speed buff","EXP x2 1h"]
 # Provisional story milestones; content/rewards can be replaced independently.
 const STORY_CHAPTERS := [[10,5,"สัญญาณจากซากเมือง","Signals from the ruins","废墟信号"],[20,10,"เส้นทางเสบียง","Supply route","补给路线"],[35,10,"แนวรบผู้รอดชีวิต","Survivor front","幸存者前线"],[50,15,"เขตกักกัน","Quarantine zone","隔离区"],[70,20,"ต้นตอการระบาด","Outbreak source","疫情源头"],[90,25,"สงครามซากผีดิบ","Corpse War","尸潮战争"]]
 var skill_slot_selected := 0
@@ -221,7 +230,7 @@ var hud_tracker_buttons: Array[Button] = []
 var hud_tracker_text: Label
 var hud_tracker_tab := 0
 var tracker_focus := false
-var quest_sections := [true,false,false]
+var quest_sections := [true,false,false,false,false]
 var quest_tracker_list: VBoxContainer
 var quest_tracker_headers: Array[Button] = []
 var quest_tracker_rows: Array[Control] = []
@@ -624,7 +633,7 @@ func reset_ui():
 	hud_menu_kind = -1
 	hud_tracker_tab = 0
 	tracker_focus=false
-	quest_sections=[true,false,false]
+	quest_sections=[true,false,false,false,false]
 	quest_page_tab=0
 	quest_tracker_headers.clear()
 	quest_tracker_rows.clear()
@@ -835,6 +844,7 @@ func load_character(record: Dictionary):
 	skill_slot_selected = 0
 	story_chapter = clampi(int(record.get("story_chapter",0)),0,STORY_CHAPTERS.size())
 	story_kills = clampi(int(record.get("story_kills",0)),0,int(STORY_CHAPTERS[story_chapter][1]) if story_chapter<STORY_CHAPTERS.size() else 0)
+	hunt_data=record.get("hunt_data",{}).duplicate(true)
 	character_faction = str(record.get("faction",""))
 	if not character_faction in ["Eden","Hades"]:
 		character_faction=""
@@ -1037,6 +1047,7 @@ func save_character_progress() -> bool:
 		record["skill_slots"] = skill_slots.duplicate()
 		record["story_chapter"] = story_chapter
 		record["story_kills"] = story_kills
+		record["hunt_data"]=hunt_data.duplicate(true)
 		record["faction"]=character_faction
 		record["level"] = character_level
 		record["exp"] = character_exp
@@ -1294,11 +1305,11 @@ func core_kill_rewards(mob: Node3D):
 		else:
 			core_feedback(tr3("กระเป๋าเต็ม: ไม่ได้รับ ","Bag full: missed ","背包已满：未获得 ")+item)
 
-func grant_exp(amount: int) -> int:
+func grant_exp(amount: int, multiply: bool = true) -> int:
 	if in_training_map or amount <= 0 or character_level >= OPEN_LEVEL_CAP:
 		return 0
 	var old_level := character_level
-	if float(survival.get("exp_remaining",0.0))>0.0 and not bool(survival.get("exp_paused",false)):
+	if multiply and float(survival.get("exp_remaining",0.0))>0.0 and not bool(survival.get("exp_paused",false)):
 		amount*=clampi(int(survival.get("exp_multiplier",1)),1,5)
 	var old_hp_max := max_health()
 	var old_mp_max := max_mana()
@@ -1440,6 +1451,8 @@ func gameplay():
 		bag_tab = 0
 	core_combo = 0
 	combat_mobs.clear()
+	hunt_bosses.clear()
+	hunt_clock=0.0
 	combat_target = null
 	locked_player = null
 	follow_player = null
@@ -1671,6 +1684,7 @@ func spawn_mob(pos: Vector3, kind: int, size_factor: float, practice := false):
 	var profile := reference_mob_profile(level,"world_boss" if kind==10 else ("elite" if size_factor>1.0 else "normal"))
 	var max_hp := 300 if practice else int(profile["hp"])
 	var title := "Training dummy" if practice else ("WORLD BOSS" if kind==10 else ("ELITE "+str(kind+1) if size_factor>1.0 else "Zombie "+str(kind+1)))
+	mob.set_meta("hunt_kind",kind)
 	mob.set_meta("max_hp",max_hp)
 	mob.set_meta("hp",max_hp)
 	mob.set_meta("title",title)
@@ -5510,6 +5524,10 @@ func apply_mob_damage(mob: Node3D, actual: int, damage_job: int = 0, critical :=
 	if label!=null:
 		label.text = str(mob.get_meta("title"))+"  "+str(hp)+"/"+str(mob.get_meta("max_hp"))
 	if hp==0:
+		if mob.has_meta("quest_hunt"):
+			finish_hunt(mob)
+			return
+		advance_hunt(mob)
 		advance_story_kill(mob)
 		core_kill_rewards(mob)
 		grant_exp(mob_exp_reward(mob))
@@ -6324,6 +6342,7 @@ func _process(delta):
 			validate_creation_name()
 		return
 	survival_tick(delta)
+	hunt_tick(delta)
 	if hud_editing:
 		return
 	if player_dead:
@@ -7064,6 +7083,9 @@ func open_city_service(id: int):
 	if id!=4:
 		storage_remote=false
 	shop_mode=-1 if id==4 else id
+	if id in [2,3] and int(hunt_data.get("tutorial",0))==1:
+		hunt_data["visited"]=true
+		save_character_progress()
 	forge_primary=-1
 	forge_secondary=-1
 	forge_protect=false
@@ -7116,6 +7138,7 @@ func city_stock(id: int) -> Array:
 			for part in ACCESSORY_PARTS:
 				out.append(["Normal Lv."+str(lv)+" "+str(part),lv*100])
 	elif id==3:
+		out.append([HUNT_SCROLL,5000])
 		out.append([SKILL_EXP_ITEM,SKILL_EXP_ITEM_PRICE])
 		for i in range(SKILL_SCROLLS.size()):
 			out.append([SKILL_SCROLLS[i],SKILL_SCROLL_PRICES[i]])
@@ -7910,7 +7933,7 @@ func hud_editor_input(event: InputEvent):
 
 # Compact quest tracker: only live progression from existing quests is displayed.
 func quest_category_names() -> Array:
-	return [tr3("เควสหลัก","Main quests","主线任务"),tr3("เควสรอง","Side quests","支线任务"),tr3("เควสรายวัน","Daily quests","每日任务")]
+	return [tr3("เควสหลัก","Main","主线"),tr3("เควสรอง","Side","支线"),tr3("เควสล่าพิเศษ","Special hunt","特别狩猎"),tr3("เควสล่า","Hunt","狩猎"),tr3("รางวัลออนไลน์","Online rewards","在线奖励")]
 
 func set_tracker_focus(on: bool):
 	tracker_focus=on
@@ -7936,14 +7959,14 @@ func build_quick_quests(parent: VBoxContainer):
 	quest_tracker_rows.clear()
 	quest_tracker_labels.clear()
 	quest_tracker_go.clear()
-	for i in range(3):
+	for i in range(5):
 		var header := Button.new()
 		header.custom_minimum_size.y=26
 		header.focus_mode=Control.FOCUS_NONE
 		header.alignment=HORIZONTAL_ALIGNMENT_LEFT
 		header.add_theme_font_size_override("font_size",14)
 		header.add_theme_stylebox_override("normal",flat(Color("#34413c")))
-		header.add_theme_color_override("font_color",[Color("#f0cd79"),Color("#9cccf4"),Color("#a4e3aa")][i])
+		header.add_theme_color_override("font_color",[Color("#f0cd79"),Color("#9cccf4"),Color("#d5a7ff"),Color("#a4e3aa"),Color("#f4c88d")][i])
 		header.pressed.connect(func(): set_tracker_focus(true); quest_sections[i]=not bool(quest_sections[i]); refresh_quick_quests())
 		quest_tracker_list.add_child(header)
 		quest_tracker_headers.append(header)
@@ -7970,7 +7993,7 @@ func story_text() -> String:
 	if story_chapter>=STORY_CHAPTERS.size():
 		return tr3("จบบทเนื้อเรื่องทดลอง","Prototype story complete","测试剧情完成")
 	var chapter: Array = STORY_CHAPTERS[story_chapter]
-	var title := str(chapter[2+bag_lang])
+	var title := "[Lv."+str(chapter[0])+"] "+str(chapter[2+bag_lang])+" · "+tr3("หัวหน้าค่าย","Camp leader","营地队长")
 	if character_level<int(chapter[0]):
 		return title+" · Lv."+str(chapter[0])
 	return title+"\n"+tr3("กำจัดซอมบี้ปกติ","Defeat normal zombies","击败普通丧尸")+" "+str(story_kills)+"/"+str(chapter[1])
@@ -7999,10 +8022,12 @@ func quest_main_text() -> String:
 	if character_job>0:
 		if character_faction.is_empty() and character_level>=35:
 			return tr3("[Lv.35] เลือกฝ่าย Eden / Hades · หัวหน้าค่าย","[Lv.35] Choose Eden / Hades · Camp leader","[35级] 选择阵营 · 营地队长")
+		if character_level>=20 and int(hunt_data.get("tutorial",0))<3:
+			return tr3("[Lv.20] เรียนรู้เควสล่าพิเศษ · ร้านไอเทม","[Lv.20] Special hunt tutorial · Item merchant","[20级] 特别狩猎教学 · 道具商人")
 		return story_text()+("\n"+tr3("[Lv.35] เลือกฝ่าย","[Lv.35] Choose faction","[35级] 选择阵营") if character_faction.is_empty() else "")
 	if character_level>=10:
 		return tr3("Lv.10 ครบแล้ว · เปลี่ยนอาชีพ","Lv.10 reached · choose class","已达10级 · 转职")
-	return tr3("เปลี่ยนอาชีพ Lv.10","Class change Lv.10","10级转职")+"\nLv."+str(character_level)+"/10"
+	return tr3("เปลี่ยนอาชีพ Lv.10 · พบหัวหน้าค่าย","Class change Lv.10 · Camp leader","10级转职 · 营地队长")+"\nLv."+str(character_level)+"/10"
 
 func quest_side_text() -> String:
 	if core_quest_claimed:
@@ -8014,20 +8039,20 @@ func quest_side_text() -> String:
 	return tr3("กำจัดมอนสเตอร์ปกติ","Defeat normal monsters","击败普通怪物")+" "+str(core_quest_kills)+"/"+str(CORE_QUEST_KILLS)
 
 func refresh_quick_quests():
-	if not is_instance_valid(quest_tracker_list) or quest_tracker_headers.size()!=3:
+	if not is_instance_valid(quest_tracker_list) or quest_tracker_headers.size()!=5:
 		return
 	var is_quest := hud_tracker_tab==0
 	quest_tracker_list.visible=is_quest
 	hud_tracker_text.visible=not is_quest
 	var names := quest_category_names()
-	var counts := [1 if character_job==0 or story_chapter<STORY_CHAPTERS.size() else 0,1 if character_job>0 and character_level>=CORE_REQUIRED_LEVEL and not core_quest_claimed else 0,0]
-	var texts := [quest_main_text(),quest_side_text(),tr3("ยังไม่เปิดเควสรายวัน","Daily quests not open yet","每日任务尚未开放")]
-	for i in range(3):
+	var counts := [1 if character_job==0 or story_chapter<STORY_CHAPTERS.size() or character_faction.is_empty() else 0,1 if character_job>0 and character_level>=CORE_REQUIRED_LEVEL and not core_quest_claimed else 0,1 if hunt_data.has("special") else 0,int(hunt_data.get("done",0)),int(hunt_data.get("claimed",[]).size())]
+	var texts := [quest_main_text(),quest_side_text(),hunt_text("special"),hunt_text("daily"),str(floori(float(hunt_data.get("online",0.0))/60.0))+"/60 min"]
+	for i in range(5):
 		quest_tracker_headers[i].text=("▼ " if quest_sections[i] else "▶ ")+str(names[i])+" ("+str(counts[i])+")"
 		quest_tracker_rows[i].visible=bool(quest_sections[i])
 		quest_tracker_labels[i].text=texts[i]
 		quest_tracker_labels[i].add_theme_color_override("font_color",Color("#98e9aa") if (i==0 and character_level>=10) or (i==1 and core_quest_kills>=CORE_QUEST_KILLS) else Color.WHITE)
-		quest_tracker_go[i].visible=i<2 and counts[i]>0 and (i!=0 or character_job==0)
+		quest_tracker_go[i].visible=true
 		quest_tracker_go[i].disabled=i==0 and character_level<10
 	if is_instance_valid(tracker_detail_button):
 		tracker_detail_button.text=tr3("รายละเอียดเควส","Quest details","任务详情") if is_quest else tr3("เปิดหน้ารายชื่อ","Open social menu","打开社交")
@@ -8041,9 +8066,13 @@ func open_tracker_details():
 		open_hud_menu(2)
 
 func quest_run_to(category: int):
-	if in_training_map or not active or player_dead or trade_active or category<0 or category>1:
+	if in_training_map or not active or player_dead or trade_active or category<0 or category>4:
 		return
-	if category==0 and (character_job>0 or character_level<10):
+	if category>=2 or (category==0 and character_job>0):
+		quest_page_tab=category
+		open_hud_menu(1)
+		return
+	if category==0 and character_level<10:
 		return
 	if category==1 and (character_job==0 or character_level<CORE_REQUIRED_LEVEL or core_quest_claimed):
 		return
@@ -8093,13 +8122,18 @@ func draw_full_quest_page():
 			social_label(list,tr3("เควสเนื้อเรื่องทดลอง · กลับเซฟโซนเมื่อทำครบ","Prototype story · return to safe zone when complete","测试剧情 · 完成后返回安全区"))
 			social_button(list,tr3("ส่งเควสและเปิดบทถัดไป","Complete chapter","提交任务并开启下一章"),claim_story_chapter,not story_ready() or not core_access())
 			draw_faction_quest(list)
+			draw_hunt_tutorial(list)
 	elif quest_page_tab==1:
 		social_label(list,quest_side_text())
 		social_label(list,tr3("รางวัล: Combat Core ขั้น 1 · กำจัดมอนสเตอร์ปกติ 10 ตัว หลัง Lv.35","Reward: Combat Core tier 1 · defeat 10 normal monsters after Lv.35","奖励：核心1阶 · 35级后击败10只普通怪物"))
 		social_button(list,tr3("วิ่งไปเป้าหมาย","Run to objective","前往目标"),func(): quest_run_to(1),character_job==0 or character_level<CORE_REQUIRED_LEVEL or core_quest_claimed)
 		social_button(list,tr3("รับรางวัล Core 1","Claim Core 1 reward","领取核心1奖励"),func(): claim_core_quest(),not core_access() or character_level<CORE_REQUIRED_LEVEL or character_job==0 or core_quest_claimed or core_quest_kills<CORE_QUEST_KILLS)
+	elif quest_page_tab==2:
+		draw_hunt_page(list,"special")
+	elif quest_page_tab==3:
+		draw_hunt_page(list,"daily")
 	else:
-		social_label(list,tr3("ยังไม่เปิดเควสรายวัน · รอกำหนดเงื่อนไขและรางวัล","Daily quests not open · requirements and rewards pending","每日任务尚未开放 · 条件和奖励待定"))
+		draw_online_rewards(list)
 	if not core_status.is_empty():
 		social_label(list,core_status)
 
@@ -9111,7 +9145,7 @@ func potion_value(key: String) -> float:
 	return float(record.get("value",0.0)) if float(record.get("remaining",0.0))>0.0 else 0.0
 
 func usable_consumable(name: String) -> bool:
-	if name in ["HP potion","MP potion","Robot boost 1h","EXP x2 30m"]:
+	if name in ["HP potion","MP potion","Robot boost 1h","EXP x2 30m",HUNT_SCROLL]:
 		return true
 	for row in POTION_STOCK:
 		if name==str(row[0]):
@@ -9131,6 +9165,14 @@ func use_consumable(index: int) -> bool:
 	var name := item_name(bag_items[index])
 	if not usable_consumable(name):
 		return false
+	if name==HUNT_SCROLL:
+		if int(hunt_data.get("tutorial",0))<2 or character_level<20:
+			return false
+		bag.hide()
+		shop_mode=-1
+		quest_page_tab=2
+		open_hud_menu(1)
+		return true
 	if name in ["HP potion","MP potion"]:
 		if float(survival.get("heal_cd",0.0))>0.0 or (combat_health>=max_health() if name=="HP potion" else combat_energy>=max_mana()):
 			return false
@@ -9278,4 +9320,269 @@ func choose_faction(faction: String):
 	character_faction=faction
 	save_character_progress()
 	refresh_hud_profile()
+	draw_hud_menu()
+
+
+# Offline hunt prototype; production requires authoritative server identity,
+# clock, RNG, purchases and kill validation.
+func hunt_reset_day():
+	var today := floori((Time.get_unix_time_from_system()+25200.0)/86400.0)
+	if today<=int(hunt_data.get("day",-1)):
+		return
+	hunt_data["day"]=today
+	hunt_data["done"]=0
+	hunt_data["rolls"]=0
+	hunt_data["online"]=0.0
+	hunt_data["claimed"]=[]
+	var q: Dictionary=hunt_data.get("daily",{})
+	if not bool(q.get("accepted",false)):
+		hunt_data.erase("daily")
+	save_character_progress()
+
+func hunt_tick(delta: float):
+	hunt_reset_day()
+	if not gm_sandbox_mode and not progression_debug_override:
+		hunt_data["online"]=minf(3600.0,float(hunt_data.get("online",0.0))+delta)
+		hunt_clock+=delta
+		if hunt_clock>=10.0:
+			hunt_clock=0.0
+			save_character_progress()
+	if character_level>=10 and int(hunt_data.get("done",0))<3 and not hunt_data.has("daily"):
+		hunt_data["daily"]=new_hunt("daily")
+		save_character_progress()
+	if not in_training_map and not player_dead and is_instance_valid(field_map):
+		for mode in ["special","daily"]:
+			var q: Dictionary=hunt_data.get(mode,{})
+			if bool(q.get("accepted",false)) and int(q.get("kills",0))>=HUNT_KILLS and not is_instance_valid(hunt_bosses.get(mode)):
+				spawn_hunt_boss(mode,q)
+
+func hunt_tier(mode: String) -> int:
+	var weights: Array=DAILY_WEIGHTS if mode=="daily" else SPECIAL_WEIGHTS
+	var value := randf()*100.0
+	var total := 0.0
+	for i in range(weights.size()):
+		total+=float(weights[i])
+		if value<total:
+			return i+5
+	return weights.size()+4
+
+func new_hunt(mode: String) -> Dictionary:
+	var level := clampi(floori(float(character_level+2)/10.0)*10,10,100)
+	return {"level":level,"kind":floori(float(level)/10.0)-1,"tier":hunt_tier(mode),"kills":0,"accepted":false}
+
+func hunt_text(mode: String) -> String:
+	var q: Dictionary=hunt_data.get(mode,{})
+	if mode=="special" and int(hunt_data.get("tutorial",0))<2:
+		return tr3("ปลดล็อกเควสหลัก Lv.20","Unlock main quest Lv.20","20级主线解锁")
+	if mode=="daily" and character_level<10:
+		return "Lv.10"
+	if mode=="daily" and int(hunt_data.get("done",0))>=3:
+		return "3/3 · "+tr3("ครบโควต้า","Quota complete","次数已满")
+	if q.is_empty():
+		return tr3("ยังไม่เปิดภารกิจ","No mission yet","尚未开启任务")
+	var desc := str(q.get("tier",5))+" ★ · Zombie "+str(int(q.get("kind",0))+1)+" Lv."+str(q.get("level",10))
+	if bool(q.get("accepted",false)):
+		desc+="\n"+(tr3("กำจัดบอสเควส","Defeat quest boss","击败任务首领") if int(q.get("kills",0))>=HUNT_KILLS else str(q.get("kills",0))+"/"+str(HUNT_KILLS))
+	return desc
+
+func hunt_can_roll(mode: String) -> bool:
+	var q: Dictionary=hunt_data.get(mode,{})
+	if not active or player_dead or trade_active or bool(q.get("accepted",false)):
+		return false
+	if mode=="special":
+		return character_level>=20 and int(hunt_data.get("tutorial",0))>=2 and (int(hunt_data.get("charges",0))>0 or item_total(bag_items,HUNT_SCROLL)>0)
+	return character_level>=10 and int(hunt_data.get("done",0))<3 and int(hunt_data.get("rolls",0))<5
+
+func hunt_roll(mode: String):
+	if not hunt_can_roll(mode):
+		return
+	if mode=="special":
+		var charges := int(hunt_data.get("charges",0))
+		if charges<=0:
+			if not consume_named_item(HUNT_SCROLL):
+				return
+			charges=10
+		hunt_data["charges"]=charges-1
+	else:
+		hunt_data["rolls"]=int(hunt_data.get("rolls",0))+1
+	var q: Dictionary=hunt_data.get(mode,{})
+	if q.is_empty():
+		q=new_hunt(mode)
+	else:
+		q["tier"]=hunt_tier(mode)
+	hunt_data[mode]=q
+	save_character_progress()
+	draw_hud_menu()
+
+func hunt_request_roll(mode: String):
+	if not hunt_can_roll(mode):
+		return
+	var q: Dictionary=hunt_data.get(mode,{})
+	var stars := int(q.get("tier",0))
+	if stars>=8:
+		social_confirm(str(stars)+" ★ · "+tr3("สุ่มใหม่อาจได้สีต่ำกว่าเดิม ยืนยันหรือไม่?","Reroll may lower the tier. Confirm?","重抽可能降低星级，确认？"),func(): hunt_roll(mode))
+	else:
+		hunt_roll(mode)
+
+func hunt_accept(mode: String):
+	var q: Dictionary=hunt_data.get(mode,{})
+	if not active or player_dead or trade_active or q.is_empty() or bool(q.get("accepted",false)):
+		return
+	if mode=="special" and (character_level<20 or int(hunt_data.get("tutorial",0))<2):
+		return
+	if mode=="daily" and (character_level<10 or int(hunt_data.get("done",0))>=3):
+		return
+	q["accepted"]=true
+	hunt_data[mode]=q
+	save_character_progress()
+	draw_hud_menu()
+
+func advance_hunt(mob: Node3D):
+	if in_training_map or bool(mob.get_meta("practice",false)) or bool(mob.get_meta("is_elite",false)) or bool(mob.get_meta("is_boss",false)):
+		return
+	for mode in ["special","daily"]:
+		var q: Dictionary=hunt_data.get(mode,{})
+		if bool(q.get("accepted",false)) and int(q.get("kind",-1))==int(mob.get_meta("hunt_kind",-2)) and int(q.get("kills",0))<HUNT_KILLS:
+			q["kills"]=int(q.get("kills",0))+1
+			q["pos"]=[mob.position.x,mob.position.z]
+			hunt_data[mode]=q
+
+func spawn_hunt_boss(mode: String,q: Dictionary):
+	var kind := int(q.get("kind",0))
+	var pos: Array=q.get("pos",[22.0,22.0])
+	var point := Vector3(float(pos[0]),0,float(pos[1]))
+	if mode=="special":
+		point+=Vector3(3,0,0)
+	var old_world := world
+	world=field_map
+	spawn_mob(point,kind,1.35)
+	world=old_world
+	var mob: Node3D=combat_mobs.back()
+	var profile := reference_mob_profile(int(q.get("level",10)),"normal")
+	var hp := roundi(float(profile["hp"])*1.2)
+	mob.set_meta("max_hp",hp)
+	mob.set_meta("hp",hp)
+	mob.set_meta("base_def",float(profile["def"])*1.2)
+	mob.set_meta("chem_def",float(profile["def"])*1.2)
+	mob.set_meta("attack_damage",roundi(float(profile["damage"])*1.2))
+	mob.set_meta("is_elite",false)
+	mob.set_meta("is_boss",false)
+	mob.set_meta("quest_hunt",mode)
+	var stars := clampi(int(q.get("tier",5)),5,15)
+	var title := ("Special Hunt" if mode=="special" else "Hunt")+" "+str(stars)+" ★"
+	mob.set_meta("title",title)
+	var label := mob.get_node_or_null("CombatHP") as Label3D
+	if label:
+		label.text=title+" "+str(hp)+"/"+str(hp)
+		label.modulate=Color(HUNT_COLORS[stars-5])
+	hunt_bosses[mode]=mob
+
+func finish_hunt(mob: Node3D):
+	var mode := str(mob.get_meta("quest_hunt",""))
+	var q: Dictionary=hunt_data.get(mode,{})
+	if not bool(q.get("accepted",false)) or hunt_bosses.get(mode)!=mob:
+		return
+	var reward := (25+5*int(q.get("level",10)))*int(q.get("tier",5))
+	hunt_data.erase(mode)
+	hunt_bosses.erase(mode)
+	if mode=="daily":
+		hunt_data["done"]=mini(3,int(hunt_data.get("done",0))+1)
+	elif int(hunt_data.get("tutorial",0))==2:
+		hunt_data["tutorial"]=3
+	combat_mobs.erase(mob)
+	if combat_target==mob:
+		combat_target=null
+	clear_mob_windup(mob)
+	mob.hide()
+	mob.queue_free()
+	grant_exp(reward,false)
+	save_character_progress()
+
+func draw_hunt_page(list: VBoxContainer,mode: String):
+	hunt_reset_day()
+	var q: Dictionary=hunt_data.get(mode,{})
+	social_label(list,hunt_text(mode))
+	if mode=="daily":
+		social_label(list,str(hunt_data.get("done",0))+"/3 · "+tr3("สุ่มฟรีคงเหลือ ","Free rerolls left ","剩余免费重抽 ")+str(5-int(hunt_data.get("rolls",0))))
+		social_label(list,tr3("สุ่มเพิ่มหลังหมดสิทธิ์: ยังไม่เปิด","Paid rerolls: not enabled yet","付费重抽尚未开放"))
+	else:
+		social_label(list,tr3("สิทธิ์ในใบที่เปิดแล้ว ","Loaded permit charges ","当前狩猎券次数 ")+str(hunt_data.get("charges",0))+"/10 · "+str(item_total(bag_items,HUNT_SCROLL))+" permit")
+	if not q.is_empty():
+		var tier := int(q.get("tier",5))
+		var label := social_label(list,"EXP ×"+str(tier)+" · "+str(tier)+" ★ · "+str(HUNT_KILLS)+" kills")
+		label.add_theme_color_override("font_color",Color(HUNT_COLORS[tier-5]))
+	social_label(list,tr3("อัตราสุ่ม (%)","Roll odds (%)","抽取概率 (%)")+": "+str(DAILY_WEIGHTS if mode=="daily" else SPECIAL_WEIGHTS))
+	social_button(list,tr3("เปิด/สุ่มสี (-1)","Open / reroll (-1)","开启 / 重抽 (-1)"),func(): hunt_request_roll(mode),not hunt_can_roll(mode))
+	social_button(list,tr3("รับภารกิจ","Accept","接受任务"),func(): hunt_accept(mode),q.is_empty() or bool(q.get("accepted",false)))
+	social_button(list,tr3("นำทางไปเป้าหมาย","Navigate to target","前往目标"),func(): hunt_navigate(mode),not bool(q.get("accepted",false)))
+
+func hunt_navigate(mode: String):
+	var q: Dictionary=hunt_data.get(mode,{})
+	if in_training_map or not bool(q.get("accepted",false)):
+		return
+	var best: Node3D=null
+	var distance := INF
+	for mob in combat_mobs:
+		if not is_live_mob(mob):
+			continue
+		if int(q.get("kills",0))>=HUNT_KILLS:
+			if mob!=hunt_bosses.get(mode):
+				continue
+		elif mob.has_meta("quest_hunt") or bool(mob.get_meta("is_elite",false)) or bool(mob.get_meta("is_boss",false)) or int(mob.get_meta("hunt_kind",-1))!=int(q.get("kind",-2)):
+			continue
+		var d := player.position.distance_squared_to(mob.position)
+		if d<distance:
+			distance=d
+			best=mob
+	if is_instance_valid(best):
+		close_hud_menu()
+		set_tracker_focus(false)
+		select_world_target(best)
+		pointer_destination=best.position
+		pointer_move_active=true
+
+func draw_hunt_tutorial(list: VBoxContainer):
+	var stage := int(hunt_data.get("tutorial",0))
+	social_label(list,tr3("[Lv.20] เรียนรู้เควสล่าพิเศษ","[Lv.20] Learn special hunt","[20级] 特别狩猎教学"))
+	if stage==0:
+		social_button(list,tr3("เริ่มฝึก","Begin tutorial","开始教学"),func(): hunt_data["tutorial"]=1; save_character_progress(); draw_hud_menu(),character_level<20 or not core_access())
+	elif stage==1:
+		social_label(list,tr3("ไปร้านไอเทม ดูใบภารกิจ ราคา 5,000 Gold (ทดสอบ)","Visit item merchant. Permit costs 5,000 Gold (test)","前往道具商人，测试价5000金币"))
+		social_button(list,tr3("นำทางไปร้าน","Go to shop","前往商店"),func(): open_city_picker(2))
+		social_button(list,tr3("รับใบทดลองผูกตัวละคร","Claim bound trial permit","领取绑定试用券"),claim_hunt_trial,not bool(hunt_data.get("visited",false)))
+	elif stage==2:
+		social_label(list,tr3("ใช้ใบภารกิจ สุ่มสี รับเควส ฆ่ามอนและบอสให้ครบ","Use permit, reroll, accept, defeat mobs and boss","使用任务券、抽色、接受并击杀首领"))
+		social_button(list,tr3("เปิดเควสล่าพิเศษ","Open special hunt","打开特别狩猎"),func(): quest_page_tab=2; draw_hud_menu())
+	else:
+		social_label(list,tr3("ฝึกสำเร็จ ✓","Tutorial complete ✓","教学完成 ✓"))
+
+func claim_hunt_trial():
+	if int(hunt_data.get("tutorial",0))!=1 or not bool(hunt_data.get("visited",false)) or character_level<20:
+		return
+	if not add_item_count(bag_items,{"item":HUNT_SCROLL,"stackable":true,"character_bound":true},1):
+		return
+	hunt_data["tutorial"]=2
+	save_character_progress()
+	draw_hud_menu()
+
+func draw_online_rewards(list: VBoxContainer):
+	hunt_reset_day()
+	var seconds := float(hunt_data.get("online",0.0))
+	var claimed: Array=hunt_data.get("claimed",[])
+	social_label(list,str(floori(seconds/60.0))+"/60 min · "+tr3("ผูกตัวละคร","Character bound","角色绑定"))
+	for i in range(6):
+		social_button(list,str((i+1)*10)+" min · "+ONLINE_REWARDS[i]+(" ✓" if claimed.has(i) else ""),func(): claim_online(i),gm_sandbox_mode or progression_debug_override or seconds<(i+1)*600 or claimed.has(i))
+
+func claim_online(index: int):
+	hunt_reset_day()
+	if index<0 or index>=6 or gm_sandbox_mode or progression_debug_override or not active or player_dead or trade_active or float(hunt_data.get("online",0.0))<(index+1)*600:
+		return
+	var claimed: Array=hunt_data.get("claimed",[])
+	if claimed.has(index):
+		return
+	if not add_item_count(bag_items,{"item":ONLINE_REWARDS[index],"stackable":true,"character_bound":true},1):
+		return
+	claimed.append(index)
+	hunt_data["claimed"]=claimed
+	save_character_progress()
 	draw_hud_menu()
