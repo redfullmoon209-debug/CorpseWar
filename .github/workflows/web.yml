@@ -125,6 +125,41 @@ jobs:
               if practice==null or ordinary==null or scene.mob_exp_reward(practice)!=0 or scene.mob_exp_reward(ordinary)<=0:
                   fail("Training dummy must not grant EXP; normal mob must grant EXP")
                   return
+              var practice_targets = []
+              var armor_dummy = null
+              var boss_dummy = null
+              for unit in scene.combat_mobs:
+                  if bool(unit.get_meta("practice",false)):
+                      practice_targets.append(unit)
+                      if scene.in_safe_zone(unit.position) or scene.mob_exp_reward(unit)!=0:
+                          fail("Practice target location or EXP invalid")
+                          return
+                      if unit.get_meta("title")=="Armor Dummy":
+                          armor_dummy=unit
+                      if unit.get_meta("title")=="Boss Dummy":
+                          boss_dummy=unit
+              if practice_targets.size()!=5 or armor_dummy==null or boss_dummy==null or scene.effective_mob_def(armor_dummy)!=100.0 or not bool(boss_dummy.get_meta("is_boss",false)):
+                  fail("Five training targets with armor and boss variants required")
+                  return
+              var dummy_exp_before = scene.character_exp
+              var dummy_pos_before = armor_dummy.position
+              scene.apply_mob_damage(armor_dummy,9999999)
+              if int(armor_dummy.get_meta("hp"))!=1 or not armor_dummy.visible or scene.character_exp!=dummy_exp_before:
+                  fail("Practice target must survive lethal hits without EXP")
+                  return
+              scene.mob_combat_tick(0.1)
+              if armor_dummy.position!=dummy_pos_before or float(armor_dummy.get_meta("windup"))!=0.0:
+                  fail("Practice target must remain stationary and passive")
+                  return
+              scene.support_tick(2.9)
+              if int(armor_dummy.get_meta("hp"))!=1:
+                  fail("Practice HP reset too early")
+                  return
+              scene.support_tick(0.2)
+              if armor_dummy.get_meta("hp")!=armor_dummy.get_meta("max_hp"):
+                  fail("Practice HP did not reset after three seconds")
+                  return
+              print("PASS: Five stationary safe-zone-adjacent practice targets, lethal-hit protection, no EXP, automatic HP recovery")
               var reward = scene.mob_exp_reward(ordinary)
               scene.damage_mob(ordinary,999999)
               var earned = scene.character_exp

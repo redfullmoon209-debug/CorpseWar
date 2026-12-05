@@ -1349,8 +1349,13 @@ func gameplay():
 			var p := center+Vector3(rng.randf_range(-25,25),0,rng.randf_range(-25,25))
 			spawn_mob(p,kind,1.8 if i == 10 else 1.0)
 	spawn_mob(Vector3(0,0,-200),10,4.5)
-	# A practice target outside the safe zone for immediate attack testing.
-	spawn_mob(Vector3(0,0,19),0,1.0,true)
+	# Stationary practice targets outside the 30x30 safe zone. Keep the original south target.
+	mesh(world,Vector3(8,0.06,24),Vector3(-21,0.02,0),Color("#817b60"))
+	spawn_training_dummy(Vector3(-19,0,-9),"AoE Dummy A",0.0,0.0,false)
+	spawn_training_dummy(Vector3(-21,0,-9),"AoE Dummy B",0.0,0.0,false)
+	spawn_training_dummy(Vector3(-19,0,0),"Armor Dummy",100.0,100.0,false)
+	spawn_training_dummy(Vector3(-19,0,9),"Boss Dummy",250.0,250.0,true)
+	spawn_training_dummy(Vector3(0,0,19),"Training dummy",0.0,0.0,false)
 	spawn_mob(Vector3(12,0,27),0,1.0)
 	legs.clear()
 	arms.clear()
@@ -1374,11 +1379,26 @@ func gameplay():
 		game_music.play()
 	update_camera()
 
+func spawn_training_dummy(pos: Vector3, title: String, defense: float, chem_def: float, boss: bool):
+	spawn_mob(pos,10 if boss else 0,1.35 if boss else 1.0,true)
+	var dummy: Node3D = combat_mobs.back()
+	var max_hp := 1000000 if boss else 100000
+	dummy.set_meta("title",title)
+	dummy.set_meta("max_hp",max_hp)
+	dummy.set_meta("hp",max_hp)
+	dummy.set_meta("base_def",defense)
+	dummy.set_meta("chem_def",chem_def)
+	dummy.set_meta("practice_reset",0.0)
+	var label := dummy.get_node("CombatHP") as Label3D
+	label.text = title+"  "+str(max_hp)+"/"+str(max_hp)
+	label.modulate = Color("#ffe3a1")
+	mesh(dummy,Vector3(1.5,0.18,1.5),Vector3(0,0.08,0),Color("#bb945c"))
+
 func spawn_mob(pos: Vector3, kind: int, size_factor: float, practice := false):
 	var mob := Node3D.new()
 	world.add_child(mob)
 	mob.position = pos
-	var c := Color.from_hsv(float(kind)/11.0,0.6,0.72)
+	var c := Color("#b89a61") if practice else Color.from_hsv(float(kind)/11.0,0.6,0.72)
 	mesh(mob,Vector3(0.9+kind*0.04,1.2,0.6),Vector3(0,0.7,0),c,kind%2==0)
 	mesh(mob,Vector3(0.65,0.65,0.65),Vector3(0,1.65,0),c.lightened(0.15),true)
 	for side in [-1,1]:
@@ -4231,6 +4251,16 @@ func support_tick(delta: float):
 	advance_revive(delta)
 	for mob in combat_mobs:
 		if is_instance_valid(mob):
+			if bool(mob.get_meta("practice",false)):
+				var reset := float(mob.get_meta("practice_reset",0.0))
+				if reset>0.0:
+					reset = maxf(0.0,reset-delta)
+					mob.set_meta("practice_reset",reset)
+					if reset<=0.0:
+						mob.set_meta("hp",mob.get_meta("max_hp"))
+						var dummy_label := mob.get_node_or_null("CombatHP") as Label3D
+						if dummy_label!=null:
+							dummy_label.text = str(mob.get_meta("title"))+"  "+str(mob.get_meta("hp"))+"/"+str(mob.get_meta("max_hp"))
 			var effect: Dictionary = mob.get_meta("armor_break",{})
 			if not effect.is_empty():
 				effect["remaining"] = maxf(0.0,float(effect["remaining"])-delta)
@@ -4973,8 +5003,11 @@ func apply_mob_damage(mob: Node3D, actual: int, damage_job: int = 0, critical :=
 	if not is_live_mob(mob) or actual<=0:
 		return
 	show_damage_breakdown(mob,actual,damage_job,critical,armor_saved,0.0,false)
-	var hp := maxi(0,int(mob.get_meta("hp",0))-actual)
+	var practice := bool(mob.get_meta("practice",false))
+	var hp := maxi(1 if practice else 0,int(mob.get_meta("hp",0))-actual)
 	mob.set_meta("hp",hp)
+	if practice:
+		mob.set_meta("practice_reset",3.0)
 	var label := mob.get_node_or_null("CombatHP") as Label3D
 	if label!=null:
 		label.text = str(mob.get_meta("title"))+"  "+str(hp)+"/"+str(mob.get_meta("max_hp"))
