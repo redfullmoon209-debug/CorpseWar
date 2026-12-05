@@ -1895,6 +1895,59 @@ jobs:
                   fail("Cash tab cannot use gold purchase or sell")
                   return
               print("PASS: Isolated NPC shop, armor filters and atomic sets, one-use combined access, cash separation")
+              scene.toggle_bag()
+              scene.survival={}
+              scene.vip_test=false
+              scene.storage_remote=false
+              scene.player.position=Vector3(50,0,50)
+              scene.open_hud_menu(0)
+              if not scene.hud_menu_open() or scene.city_choice!=-1:
+                  fail("Non-VIP shop must show merchant picker")
+                  return
+              scene.request_city_service(1)
+              if scene.city_choice!=1 or not scene.hud_menu_open() or scene.bag.visible:
+                  fail("Selecting a merchant must show travel prompt")
+                  return
+              scene.city_travel(1,false)
+              if scene.city_destination!=1 or not scene.pointer_move_active:
+                  fail("Free NPC route did not start")
+                  return
+              scene.player.position=scene.CITY_POS[1]
+              if not scene.advance_city_route() or not scene.bag.visible or scene.shop_mode!=1:
+                  fail("NPC arrival must open matching shop")
+                  return
+              scene.toggle_bag()
+              scene.player.position=Vector3(50,0,50)
+              scene.open_city_picker(4,true)
+              if scene.city_choice!=4 or not scene.hud_menu_open():
+                  fail("Storage must show same travel prompt")
+                  return
+              scene.add_item_count(scene.bag_items,scene.STORAGE_PASS,1)
+              if not scene.use_storage_access() or not scene.bag.visible or scene.bag_tab!=1 or scene.item_total(scene.bag_items,scene.STORAGE_PASS)!=0:
+                  fail("Storage scroll must open storage and consume once")
+                  return
+              scene.toggle_bag()
+              scene.player.position=Vector3.ZERO
+              if not scene.switch_training_map(true):
+                  fail("Training portal route fixture entry failed")
+                  return
+              scene.city_travel(1,false)
+              if not scene.city_route_portal or scene.pointer_destination!=scene.TRAINING_CITY_PORTAL:
+                  fail("Cross-map shop route must first target portal")
+                  return
+              scene.player.position=scene.TRAINING_CITY_PORTAL
+              if not scene.advance_city_route() or scene.in_training_map or scene.city_destination!=1 or scene.pointer_destination!=scene.CITY_POS[1]:
+                  fail("Portal transition must resume route toward merchant")
+                  return
+              scene.player.position=scene.CITY_POS[1]
+              scene.advance_city_route()
+              scene.toggle_bag()
+              scene.vip_test=true
+              scene.open_hud_menu(0)
+              if not scene.bag.visible or scene.shop_session!=1 or scene.hud_menu_open():
+                  fail("VIP shop shortcut must open combined catalog directly")
+                  return
+              print("PASS: Merchant and storage travel prompts, scroll access, automatic portal route, direct VIP shop")
               print("PASS: Top-right minimap, aligned bag, target locks and five bounded zoom levels")
               quit(0)
           EOF

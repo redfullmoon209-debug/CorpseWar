@@ -114,6 +114,9 @@ const SHOP_IDS := [0,1,6,2,3,7,8]
 const CASH_CATEGORIES := [3,2,6,1,7,8]
 const ARMOR_PARTS := ["Helmet","Shirt","Gloves","Pants","Boots"]
 var city_choice := -1
+var city_prompt_from_bag := false
+var city_route_portal := false
+const TRAINING_CITY_PORTAL := Vector3(0,0,-25)
 var city_destination := -1
 var vip_test := false
 var survival: Dictionary = {}
@@ -1482,6 +1485,13 @@ func switch_training_map(enter: bool) -> bool:
 		sign.pixel_size = 0.014
 		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		world.add_child(sign)
+		mesh(world,Vector3(3,0.18,3),TRAINING_CITY_PORTAL,Color("#58bcaf"))
+		var portal_sign := Label3D.new()
+		portal_sign.text=tr3("จุดเชื่อมกลับเมือง","Town portal","城镇传送门")
+		portal_sign.position=TRAINING_CITY_PORTAL+Vector3(0,2.0,0)
+		portal_sign.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+		portal_sign.font_size=36
+		world.add_child(portal_sign)
 		world = old_world
 		player.position = Vector3(0,0,2)
 	else:
@@ -1915,9 +1925,13 @@ func change_tab(tab: int):
 	if tab<0 or tab>3:
 		return
 	if tab==1 and not can_open_storage():
-		open_city_picker(4)
+		open_city_picker(4,true)
 		return
 	shop_mode=-1
+	shop_session=0
+	shop_cash=false
+	if tab!=1:
+		storage_remote=false
 	bag_tab = tab
 	selected = -1
 	selected_equip = ""
@@ -2122,6 +2136,12 @@ func open_hud_menu(kind: int):
 	if not active or player_dead or trade_active or trade_request_seconds>0.0 or kind<0 or kind>7:
 		return
 	set_hud_menu_expanded(false)
+	if kind==0:
+		if hud_menu_open() and hud_menu_kind==0:
+			close_hud_menu()
+		else:
+			open_city_picker()
+		return
 	if hud_menu_open() and hud_menu_kind==kind:
 		close_hud_menu()
 		return
@@ -2161,7 +2181,11 @@ func draw_hud_menu():
 	heading.add_theme_font_size_override("font_size",23)
 	for i in range(3):
 		fixed_button(hud_menu_content,["TH","EN","CN"][i],Vector2(474+i*54,12),Vector2(50,34),func(): change_lang(i))
-	var close := fixed_button(hud_menu_content,"X",Vector2(646,10),Vector2(58,38),close_hud_menu)
+	var close := fixed_button(hud_menu_content,"X",Vector2(646,10),Vector2(58,38),func():
+		if hud_menu_kind==0 and city_choice>=0 and city_prompt_from_bag:
+			cancel_city_prompt()
+		else:
+			close_hud_menu())
 	close.add_theme_stylebox_override("normal",flat(Color("#b94141")))
 	close.add_theme_color_override("font_color",Color.WHITE)
 	match hud_menu_kind:
@@ -4680,6 +4704,7 @@ func joystick_at(pos: Vector2) -> bool:
 	return is_instance_valid(stick) and stick.get_global_rect().grow(20.0*stick.scale.x).has_point(pos)
 
 func cancel_pointer_move():
+	city_route_portal=false
 	city_destination=-1
 	pointer_move_active = false
 	pointer_attack_target = null
@@ -4737,7 +4762,8 @@ func pointer_axis(delta: float) -> Vector2:
 	var offset := pointer_destination-player.position
 	offset.y = 0.0
 	if offset.length()<0.18:
-		cancel_pointer_move()
+		if city_destination<0:
+			cancel_pointer_move()
 		return Vector2.ZERO
 	var local := offset.normalized().rotated(Vector3.UP,-yaw)
 	return Vector2(local.x,local.z)*minf(1.0,offset.length()/maxf(delta*7.0,0.01))
@@ -6066,11 +6092,9 @@ func _process(delta):
 		if offset.length()>2.0:
 			var local := offset.normalized().rotated(Vector3.UP,-yaw)
 			axis = Vector2(local.x,local.z)*minf(1.0,(offset.length()-2.0)/maxf(delta*7.0,0.01))
-	if city_destination>=0 and player.position.distance_to(CITY_POS[city_destination])<=2.0:
-		var arrival := city_destination
-		cancel_pointer_move()
-		open_city_service(arrival)
-		axis=Vector2.ZERO
+	if city_destination>=0 and not bag.visible and not hud_menu_open():
+		if advance_city_route():
+			axis=Vector2.ZERO
 	combat_tick(delta)
 	var direction := Vector3(axis.x,0,axis.y).rotated(Vector3.UP,yaw)
 	if motion_duration>0.0:
@@ -6529,62 +6553,147 @@ func near_city_shop(id: int) -> bool:
 func can_open_storage() -> bool:
 	return active and not player_dead and not trade_active and recent_combat<=0.0 and (has_vip() or storage_remote or near_city_shop(4))
 
-func open_city_picker(id := -1):
-	if player_dead or trade_active:
+func open_city_picker(id := -1, from_bag := false):
+	if not active or player_dead or trade_active or trade_request_seconds>0.0:
 		return
+	set_hud_menu_expanded(false)
+	cancel_revive()
+	cancel_pointer_move()
+	move_axis=Vector2.ZERO
+	move_id=-1
+	touches.clear()
+	target_touch_start.clear()
+	mouse_world_pending=false
+	mouse_orbit_active=false
 	bag.hide()
 	shop_mode=-1
 	shop_session=0
 	shop_cash=false
-	city_choice=id
-	if has_vip() and id<0 and recent_combat<=0.0:
+	storage_remote=false
+	city_prompt_from_bag=from_bag
+	city_choice=-1
+	if has_vip() and id<0 and shop_base_access():
 		open_combined_shop(1)
-		return
-	if id==4 and can_open_storage():
-		open_city_service(4)
 		return
 	hud_menu_kind=0
 	hud_menu_panel.show()
-	draw_hud_menu()
+	if id>=0:
+		request_city_service(id)
+	else:
+		draw_hud_menu()
 
-func draw_city_picker(p: Control):
-	var names := city_names()
-	for id in range(names.size()):
-		var btn := fixed_button(p,str(names[id]),Vector2(16+(id%3)*230,58+floori(float(id)/3)*44),Vector2(224,40),func(): city_choice=id; draw_hud_menu())
-		if city_choice==id:
-			btn.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
-	var id := city_choice
-	fixed_button(p,tr3("วิ่งไปหา ฟรี","Run · free","自动前往 · 免费"),Vector2(16,192),Vector2(336,42),func(): city_travel(id,false)).disabled=id<0
-	fixed_button(p,tr3("วาร์ป 1 ใบ","Warp 1 scroll","传送1张券")+" ("+str(item_total(bag_items,CITY_WARP))+")",Vector2(360,192),Vector2(336,42),func(): city_travel(id,true)).disabled=id<0 or item_total(bag_items,CITY_WARP)<1
-	fixed_button(p,tr3("ร้านรวม VIP","VIP combined shop","VIP综合商店"),Vector2(16,240),Vector2(336,42),func(): open_combined_shop(1)).disabled=not has_vip() or recent_combat>0.0
-	fixed_button(p,tr3("ใบเปิดร้าน","Shop access scroll","商店开启券")+" ("+str(item_total(bag_items,SHOP_PASS))+")",Vector2(360,240),Vector2(336,42),func(): open_combined_shop(2)).disabled=item_total(bag_items,SHOP_PASS)<1 or recent_combat>0.0
-	fixed_button(p,tr3("ร้าน Cash","Cash shop","现金商店"),Vector2(16,288),Vector2(336,42),func(): open_combined_shop(3)).disabled=recent_combat>0.0
-	fixed_button(p,tr3("จัดการสัตว์และ VIP","Pets / VIP management","宠物与VIP管理"),Vector2(360,288),Vector2(336,42),func(): open_hud_menu(7))
-	if id==4:
-		fixed_button(p,tr3("ใช้ใบเปิดคลัง","Use storage scroll","使用仓库券")+" ("+str(item_total(bag_items,STORAGE_PASS))+")",Vector2(16,336),Vector2(336,42),func():
-			if recent_combat<=0.0 and consume_named_item(STORAGE_PASS):
-				storage_remote=true
-				save_character_progress()
-				open_city_service(4)).disabled=item_total(bag_items,STORAGE_PASS)<1 or recent_combat>0.0
-	if gm_test_enabled():
-		fixed_button(p,"GM VIP / scrolls",Vector2(360,336),Vector2(336,42),func():
-			vip_test=not vip_test
-			if vip_test:
-				for item in [CITY_WARP,SHOP_PASS,STORAGE_PASS]:
-					add_item_count(bag_items,item,5)
-			draw_hud_menu())
-
-func city_travel(id: int, warp: bool):
-	if in_training_map or id<0 or id>=CITY_POS.size() or player_dead or trade_active:
+func request_city_service(id: int):
+	if not active or player_dead or trade_active or id<0 or id>=CITY_POS.size():
 		return
 	if id==5 and character_level<10:
 		combat_message(tr3("ตลาดโลกเปิด Lv.10","Market unlocks Lv.10","10级开放市场"))
 		return
-	if near_city_shop(id):
+	if shop_base_access():
+		if id==4 and can_open_storage():
+			open_city_service(4)
+			return
+		if id==5 and has_vip():
+			open_city_service(5)
+			return
+		if near_city_shop(id):
+			open_city_service(id)
+			return
+		if has_vip() and SHOP_IDS.has(id):
+			if open_combined_shop(1):
+				shop_switch_category(id)
+			return
+	city_choice=id
+	draw_hud_menu()
+
+func cancel_city_prompt():
+	if city_prompt_from_bag:
+		city_prompt_from_bag=false
+		city_choice=-1
+		close_hud_menu()
+		bag_tab=0
+		bag.show()
+		draw_bag()
+	else:
+		city_choice=-1
+		draw_hud_menu()
+
+func draw_city_picker(p: Control):
+	if city_choice>=0:
+		draw_city_travel_prompt(p,city_choice)
+		return
+	var names := city_names()
+	label_at(p,tr3("เลือกร้านค้าที่ต้องการไป","Choose a merchant","选择要前往的商店"),Vector2(16,54),Vector2(688,30))
+	for id in range(names.size()):
+		fixed_button(p,str(names[id]),Vector2(16+(id%3)*230,88+floori(float(id)/3)*48),Vector2(224,44),func(): request_city_service(id))
+	fixed_button(p,tr3("ใบเปิดร้าน","Shop access scroll","商店开启券")+" ("+str(item_total(bag_items,SHOP_PASS))+")",Vector2(16,242),Vector2(336,44),func(): open_combined_shop(2)).disabled=not shop_base_access() or item_total(bag_items,SHOP_PASS)<1
+	fixed_button(p,tr3("ร้าน Cash","Cash shop","现金商店"),Vector2(360,242),Vector2(336,44),func(): open_combined_shop(3)).disabled=not shop_base_access()
+	fixed_button(p,tr3("จัดการสัตว์และ VIP","Pets / VIP management","宠物与VIP管理"),Vector2(16,294),Vector2(336,44),func(): open_hud_menu(7))
+	if has_vip():
+		fixed_button(p,tr3("ร้านรวม VIP","VIP combined shop","VIP综合商店"),Vector2(360,294),Vector2(336,44),func(): open_combined_shop(1)).disabled=not shop_base_access()
+	if gm_test_enabled():
+		fixed_button(p,"GM VIP / scrolls",Vector2(360,346),Vector2(336,42),func():
+			vip_test=not vip_test
+			if vip_test:
+				for item in [CITY_WARP,SHOP_PASS,STORAGE_PASS]:
+					add_item_count(bag_items,item,5)
+			if vip_test and shop_base_access():
+				open_combined_shop(1)
+			else:
+				draw_hud_menu())
+
+func draw_city_travel_prompt(p: Control, id: int):
+	var banner := Panel.new()
+	banner.add_theme_stylebox_override("panel",flat(Color("#a7453c")))
+	at(p,banner,Vector2(16,58),Vector2(688,48))
+	var title := label_at(banner,tr3("เดินทางไปยัง ","Travel to ","前往 ")+str(city_names()[id]),Vector2(8,0),Vector2(672,48))
+	title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	title.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	title.add_theme_color_override("font_color",Color.WHITE)
+	title.add_theme_font_size_override("font_size",22)
+	var hint := tr3("วิ่งฟรีผ่านจุดเชื่อมเมืองก่อนถึง NPC","Run via the town portal, then to NPC","免费经城镇传送门前往NPC") if in_training_map else tr3("คุณต้องการวิ่งหรือวาร์ปไปหา NPC?","Run or warp to this NPC?","跑步还是传送至NPC？")
+	if recent_combat>0.0:
+		hint=tr3("กำลังต่อสู้: วิ่งได้ แต่ต้องพ้นต่อสู้ก่อนวาร์ปหรือเปิดบริการ","In combat: run only; wait to warp or open services","战斗中：可跑步，脱战后可传送或使用服务")
+	var desc := label_at(p,hint,Vector2(16,112),Vector2(688,42))
+	desc.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	desc.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	fixed_button(p,tr3("วิ่งไปหาอัตโนมัติ (ฟรี)","Auto run (free)","自动跑步（免费）"),Vector2(16,160),Vector2(688,52),func(): city_travel(id,false))
+	fixed_button(p,tr3("วาร์ปไปหา · ใช้ 1 ใบ","Warp · use 1 scroll","传送 · 使用1张券")+" ("+str(item_total(bag_items,CITY_WARP))+")",Vector2(16,218),Vector2(688,52),func(): city_travel(id,true)).disabled=not shop_base_access() or item_total(bag_items,CITY_WARP)<1
+	if id==4:
+		fixed_button(p,tr3("เปิดคลังทันที · ใช้ 1 ใบ","Open storage · use 1 scroll","开启仓库 · 使用1张券")+" ("+str(item_total(bag_items,STORAGE_PASS))+")",Vector2(16,276),Vector2(688,52),func(): use_storage_access()).disabled=not shop_base_access() or item_total(bag_items,STORAGE_PASS)<1
+	elif SHOP_IDS.has(id):
+		fixed_button(p,tr3("เปิดร้านรวมทันที · ใช้ 1 ใบ","Open combined shop · use 1 scroll","开启综合商店 · 使用1张券")+" ("+str(item_total(bag_items,SHOP_PASS))+")",Vector2(16,276),Vector2(688,52),func():
+			if open_combined_shop(2):
+				shop_switch_category(id)).disabled=not shop_base_access() or item_total(bag_items,SHOP_PASS)<1
+	fixed_button(p,tr3("ยกเลิก","Cancel","取消"),Vector2(16,336),Vector2(688,44),cancel_city_prompt)
+
+func use_storage_access() -> bool:
+	if not shop_base_access():
+		return false
+	if can_open_storage():
+		open_city_service(4)
+		return true
+	if not consume_named_item(STORAGE_PASS):
+		return false
+	storage_remote=true
+	save_character_progress()
+	open_city_service(4)
+	return true
+
+func city_travel(id: int, warp: bool):
+	if not active or id<0 or id>=CITY_POS.size() or player_dead or trade_active or trade_request_seconds>0.0:
+		return
+	if id==5 and character_level<10:
+		combat_message(tr3("ตลาดโลกเปิด Lv.10","Market unlocks Lv.10","10级开放市场"))
+		return
+	if near_city_shop(id) and shop_base_access():
 		open_city_service(id)
 		return
 	if warp:
-		if recent_combat>0.0 or not consume_named_item(CITY_WARP):
+		if not shop_base_access() or item_total(bag_items,CITY_WARP)<1 or motion_duration>0.0 or revive_remaining>0.0:
+			return
+		if in_training_map and not switch_training_map(false):
+			return
+		if not consume_named_item(CITY_WARP):
 			return
 		player.position=CITY_POS[id]+Vector3(0,0,1.5)
 		save_character_progress()
@@ -6595,11 +6704,44 @@ func city_travel(id: int, warp: bool):
 	follow_player=null
 	cancel_pointer_move()
 	city_destination=id
-	pointer_destination=CITY_POS[id]
+	city_route_portal=in_training_map
+	pointer_destination=TRAINING_CITY_PORTAL if city_route_portal else CITY_POS[id]
 	pointer_move_active=true
+	combat_message(tr3("กำลังเดินทางไป ","Travelling to ","正在前往 ")+str(city_names()[id]))
+
+func advance_city_route() -> bool:
+	if city_destination<0:
+		return false
+	var id := city_destination
+	if city_route_portal:
+		if not in_training_map:
+			cancel_pointer_move()
+			return true
+		if player.position.distance_to(TRAINING_CITY_PORTAL)>1.5:
+			return false
+		if not shop_base_access() or motion_duration>0.0 or revive_remaining>0.0:
+			pointer_move_active=true
+			return true
+		if switch_training_map(false):
+			city_destination=id
+			city_route_portal=false
+			pointer_destination=CITY_POS[id]
+			pointer_move_active=true
+		return true
+	if in_training_map:
+		cancel_pointer_move()
+		return true
+	if player.position.distance_to(CITY_POS[id])>2.0:
+		return false
+	if not shop_base_access():
+		pointer_move_active=true
+		return true
+	cancel_pointer_move()
+	open_city_service(id)
+	return true
 
 func shop_base_access() -> bool:
-	return active and not in_training_map and not player_dead and not trade_active and recent_combat<=0.0
+	return active and not player_dead and not trade_active and recent_combat<=0.0
 
 func shop_reset_filter():
 	shop_job=0
@@ -6618,6 +6760,8 @@ func open_combined_shop(mode: int) -> bool:
 	close_hud_menu()
 	cancel_pointer_move()
 	shop_session=mode
+	storage_remote=false
+	city_prompt_from_bag=false
 	shop_cash=mode==3
 	shop_mode=3 if shop_cash else 0
 	bag_tab=0
@@ -6640,6 +6784,9 @@ func open_city_service(id: int):
 	cancel_pointer_move()
 	shop_session=0
 	shop_cash=false
+	city_prompt_from_bag=false
+	if id!=4:
+		storage_remote=false
 	shop_mode=-1 if id==4 else id
 	shop_reset_filter()
 	bag_tab=1 if id==4 else 0
@@ -6795,7 +6942,10 @@ func market_claim(index: int):
 func draw_city_service():
 	var p := bag_content
 	var title := str(city_names()[shop_mode]) if shop_session==0 else tr3("ร้านค้ารวม VIP / ใบเปิดร้าน","Combined shop","综合商店") if shop_session!=3 else tr3("ร้าน Cash","Cash shop","现金商店")
-	label_at(p,title,Vector2(12,8),Vector2(650,45))
+	label_at(p,title,Vector2(12,8),Vector2(460,45))
+	if shop_session==1 and has_vip():
+		fixed_button(p,tr3("คลัง","Storage","仓库"),Vector2(478,14),Vector2(170,40),func(): open_city_service(4))
+		fixed_button(p,tr3("ตลาดโลก","Market","市场"),Vector2(658,14),Vector2(180,40),func(): open_city_service(5)).disabled=character_level<10
 	for i in range(3):
 		fixed_button(p,["TH","EN","CN"][i],Vector2(895+i*65,14),Vector2(58,40),func(): change_lang(i))
 	var close := fixed_button(p,"X",Vector2(1102,14),Vector2(70,40),toggle_bag)
