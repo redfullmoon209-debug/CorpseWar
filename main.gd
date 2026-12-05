@@ -448,6 +448,9 @@ var core_combo := 0
 var core_hud_label: Label
 var core_status := ""
 var character_job := 0
+var character_branch := -1
+var quest_preview_job := 0
+var quest_preview_branch := -1
 var character_level := 1
 var character_exp := 0
 var exp_bar: ProgressBar
@@ -836,6 +839,9 @@ func refresh_profile_preview():
 func load_character(record: Dictionary):
 	character_level = clampi(int(record.get("level",1)),1,OPEN_LEVEL_CAP)
 	character_job = clampi(int(record.get("job",0)),0,4) if character_level>=10 else 0
+	character_branch=clampi(int(record.get("branch",-1)),-1,1) if character_job>0 else -1
+	quest_preview_job=0
+	quest_preview_branch=-1
 	character_exp = clampi(int(record.get("exp",0)),0,maxi(0,required_exp(character_level)-1)) if character_level<OPEN_LEVEL_CAP else 0
 	progression_debug_override = false
 	paid_skill_slots = clampi(int(record.get("paid_skill_slots",0)),0,3)
@@ -1054,6 +1060,7 @@ func save_character_progress() -> bool:
 		record["level"] = character_level
 		record["exp"] = character_exp
 		record["job"] = character_job
+		record["branch"] = character_branch
 		record["bag"] = bag_items.duplicate(true)
 		record["equipment"] = equipped.duplicate(true)
 		record["storage"] = storage_items.duplicate(true)
@@ -1173,7 +1180,7 @@ func claim_test_weapons() -> bool:
 		return false
 	var next_bag := bag_items.duplicate(true)
 	for item in TEST_WEAPONS:
-		if int(TEST_WEAPONS[item]["job"])==character_job and not add_item_count(next_bag,item,1):
+		if int(TEST_WEAPONS[item]["job"])==character_job and (character_branch<0 or int(TEST_WEAPONS[item]["branch"])==character_branch) and not add_item_count(next_bag,item,1):
 			core_feedback(tr3("กระเป๋าเต็ม","Bag full","背包已满"))
 			return false
 	bag_items = next_bag
@@ -1201,7 +1208,7 @@ func can_equip_weapon(item: String) -> bool:
 	if item=="Starter sword":
 		return true
 	var data := weapon_data(item)
-	return not data.is_empty() and character_level>=int(data.get("level",10)) and int(data["job"])==character_job
+	return not data.is_empty() and character_level>=int(data.get("level",10)) and int(data["job"])==character_job and (character_branch<0 or int(data.get("branch",-1))==character_branch)
 
 func active_weapon() -> Dictionary:
 	var item := item_name(equipped.get("Right weapon",""))
@@ -1245,17 +1252,33 @@ func can_use_weapon_branch(id: int) -> bool:
 		return not weapon.is_empty() and int(weapon["job"])==4 and int(weapon["branch"])==int(data["branch"])
 	return true
 
-func choose_character_job(job: int) -> bool:
-	if not core_access() or character_level<10 or character_job!=0 or job<1 or job>4:
+func choose_character_job(job: int, branch: int) -> bool:
+	if not core_access() or character_level<10 or character_job!=0 or job<1 or job>4 or branch<0 or branch>1:
 		return false
-	character_job = job
+	var item := quest_weapon_key(job,branch)
+	if item.is_empty():
+		return false
+	var next_bag := bag_items.duplicate(true)
+	var old_weapon: Variant=equipped.get("Right weapon","")
+	if not item_name(old_weapon).is_empty() and not add_item_count(next_bag,old_weapon,1):
+		core_feedback(tr3("กระเป๋าเต็ม","Bag full","背包已满"))
+		return false
+	bag_items=next_bag
+	equipped["Right weapon"]=item
+	character_job=job
+	character_branch=branch
+	test_weapons_claimed=true
+	quest_preview_job=0
+	quest_preview_branch=-1
 	sync_class_skills()
-	core_combo = 0
-	combat_health = minf(combat_health,max_health())
-	combat_energy = minf(combat_energy,max_mana())
+	core_combo=0
+	combat_health=minf(combat_health,max_health())
+	combat_energy=minf(combat_energy,max_mana())
+	refresh_weapon_model()
+	refresh_exp_ui()
+	refresh_core_hud()
 	save_character_progress()
-	claim_test_weapons()
-	core_feedback(tr3("เลือกอาชีพแล้ว: ","Class selected: ","已选择职业：")+str(CORE_JOB_NAMES[job]))
+	core_feedback(tr3("เปลี่ยนอาชีพสำเร็จ! เก็บเลเวลต่อได้","Class selected! Continue leveling","转职成功！继续升级"))
 	return true
 
 func buy_core(tier: int) -> bool:
@@ -1316,11 +1339,13 @@ func grant_exp(amount: int, multiply: bool = true) -> int:
 	var old_hp_max := max_health()
 	var old_mp_max := max_mana()
 	character_exp += amount
-	while character_level < OPEN_LEVEL_CAP and character_exp >= required_exp(character_level):
+	while character_level < (10 if character_job==0 else OPEN_LEVEL_CAP) and character_exp >= required_exp(character_level):
 		character_exp -= required_exp(character_level)
 		character_level += 1
 	if character_level >= OPEN_LEVEL_CAP:
 		character_exp = 0
+	elif character_job==0 and character_level>=10:
+		character_exp=mini(character_exp,required_exp(10)-1)
 	if character_level>old_level:
 		combat_health = minf(max_health(),combat_health+maxf(0.0,max_health()-old_hp_max))
 		combat_energy = minf(max_mana(),combat_energy+maxf(0.0,max_mana()-old_mp_max))
@@ -2868,12 +2893,12 @@ func set_point_tab(tab: int):
 	draw_bag()
 
 func skill_matches_class(id: int) -> bool:
-	return id>=0 and id<SKILLS.size() and int(SKILLS[id]["job"])==character_job
+	return id>=0 and id<SKILLS.size() and int(SKILLS[id]["job"])==character_job and (character_branch<0 or int(SKILLS[id].get("branch",-1))<0 or int(SKILLS[id]["branch"])==character_branch)
 
 func sync_class_skills():
 	skill_job = character_job
 	skill_selected = -1
-	skill_branch = 0
+	skill_branch = maxi(0,character_branch)
 	point_tab = 0
 	support_catalog = false
 	for i in range(skill_slots.size()):
@@ -5656,6 +5681,8 @@ func gm_apply_profile(job: int, level: int, grant_weapons: bool) -> bool:
 	level = clampi(level,1,OPEN_LEVEL_CAP)
 	var old_job := character_job
 	var old_level := character_level
+	var old_branch := character_branch
+	character_branch=-1
 	character_job = job if level>=10 else 0
 	character_level = level
 	var next_bag := bag_items.duplicate(true)
@@ -5665,6 +5692,7 @@ func gm_apply_profile(job: int, level: int, grant_weapons: bool) -> bool:
 		if not can_equip_item(item_name(entry)):
 			if not add_item_count(next_bag,entry,1):
 				character_job = old_job
+				character_branch=old_branch
 				character_level = old_level
 				combat_message(tr3("กระเป๋าเต็ม","Bag full","背包已满"))
 				return false
@@ -5674,6 +5702,7 @@ func gm_apply_profile(job: int, level: int, grant_weapons: bool) -> bool:
 			if int(TEST_WEAPONS[item]["job"])==character_job and item_total(next_bag,item)==0 and not next_equipped.values().has(item) and item_total(storage_items,item)==0:
 				if not add_item_count(next_bag,item,1):
 					character_job = old_job
+					character_branch=old_branch
 					character_level = old_level
 					combat_message(tr3("กระเป๋าเต็ม","Bag full","背包已满"))
 					return false
@@ -8028,7 +8057,7 @@ func quest_main_text() -> String:
 			return tr3("[Lv.20] เรียนรู้เควสล่าพิเศษ · ร้านไอเทม","[Lv.20] Special hunt tutorial · Item merchant","[20级] 特别狩猎教学 · 道具商人")
 		return story_text()+("\n"+tr3("[Lv.18] เลือกฝ่าย","[Lv.18] Choose faction","[18级] 选择阵营") if character_faction.is_empty() else "")
 	if character_level>=10:
-		return tr3("Lv.10 ครบแล้ว · เปลี่ยนอาชีพ","Lv.10 reached · choose class","已达10级 · 转职")
+		return tr3("Lv.10 · เปลี่ยนอาชีพเพื่อปลดล็อกเลเวลต่อ (ไม่ต้องฆ่ามอน)","Lv.10 · choose class to unlock leveling (no kills required)","10级 · 转职后继续升级（无需击杀）")
 	return tr3("เปลี่ยนอาชีพ Lv.10 · พบหัวหน้าค่าย","Class change Lv.10 · Camp leader","10级转职 · 营地队长")+"\nLv."+str(character_level)+"/10"
 
 func quest_side_text() -> String:
@@ -8113,16 +8142,13 @@ func draw_full_quest_page():
 		if character_job==0:
 			social_label(list,tr3("เงื่อนไข: Lv.10 และอยู่ในเซฟโซน","Requirement: Lv.10 and inside safe zone","条件：10级且在安全区"))
 		if character_job==0:
-			var grid := GridContainer.new()
-			grid.columns=2
-			list.add_child(grid)
-			for job in range(1,5):
-				social_button(grid,str(CORE_JOB_NAMES[job]),func(): choose_character_job(job),not core_access() or character_level<10)
+			draw_job_selection(list)
 			social_button(list,tr3("วิ่งกลับเซฟโซน","Run to safe zone","前往安全区"),func(): quest_run_to(0),character_level<10)
 		else:
-			social_button(list,tr3("รับอาวุธทดลอง 2 ชนิด","Claim two test weapons","领取两种测试武器"),func(): claim_test_weapons(),not core_access() or test_weapons_claimed)
+			social_button(list,tr3("รับอาวุธเริ่มต้น","Claim starter weapon","领取初始武器"),func(): claim_test_weapons(),not core_access() or test_weapons_claimed)
 			social_label(list,tr3("เควสเนื้อเรื่องทดลอง · กลับเซฟโซนเมื่อทำครบ","Prototype story · return to safe zone when complete","测试剧情 · 完成后返回安全区"))
 			social_button(list,tr3("ส่งเควสและเปิดบทถัดไป","Complete chapter","提交任务并开启下一章"),claim_story_chapter,not story_ready() or not core_access())
+			social_label(list,tr3("สายที่เลือก: ","Chosen path: ","所选路线：")+quest_branch_name(character_branch))
 			draw_faction_quest(list)
 			draw_hunt_tutorial(list)
 	elif quest_page_tab==1:
@@ -9588,3 +9614,63 @@ func claim_online(index: int):
 	hunt_data["claimed"]=claimed
 	save_character_progress()
 	draw_hud_menu()
+
+
+func quest_branch_name(branch: int) -> String:
+	if branch<0:
+		return tr3("ยังไม่กำหนดสาย","Unassigned","未选路线")
+	return tr3("AoE · โจมตีหมู่","AoE · Area attack","AoE · 群攻") if branch==0 else tr3("Single · โจมตีเดี่ยว","Single · Single target","Single · 单体")
+
+func quest_weapon_key(job: int,branch: int) -> String:
+	for key in TEST_WEAPONS:
+		if int(TEST_WEAPONS[key]["job"])==job and int(TEST_WEAPONS[key]["branch"])==branch:
+			return str(key)
+	return ""
+
+func quest_weapon_preview(parent: Node,job: int,branch: int):
+	var key := quest_weapon_key(job,branch)
+	var data: Dictionary=TEST_WEAPONS[key]
+	var shapes: Array=[
+		['<path d="M10 65 L68 10 L85 5 L80 22 L27 76 L35 84 L27 92 L7 72 Z"/>','<path d="M5 65 L45 10 L55 5 L50 20 L15 77 Z M40 75 L80 20 L90 15 L85 30 L50 87 Z"/>'],
+		['<path d="M5 30 H60 V20 H87 V45 H60 V55 H45 L36 75 H22 L30 55 H5 Z"/>','<path d="M5 35 H65 V38 H95 V45 H65 V50 H45 L35 70 H24 L30 50 H5 Z M25 22 H55 V29 H25 Z"/>'],
+		['<circle cx="48" cy="54" r="30"/><path d="M37 10 H59 V25 H37 Z"/>','<circle cx="25" cy="48" r="19"/><circle cx="71" cy="48" r="19"/>'],
+		['<path d="M37 25 H55 V90 H37 Z M5 8 H88 V42 H5 Z"/>','<rect x="5" y="27" width="36" height="45" rx="8"/><rect x="55" y="27" width="36" height="45" rx="8"/><path d="M9 20 H37 V38 H9 Z M59 20 H87 V38 H59 Z"/>']
+	]
+	var color: String=["#d64b48","#9867d9","#46b5ea","#57bc80"][job-1]
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><g fill="'+color+'" stroke="#f2f2f2" stroke-width="2">'+str(shapes[job-1][branch])+'</g></svg>'
+	var img := Image.new()
+	var row := HBoxContainer.new()
+	parent.add_child(row)
+	if img.load_svg_from_string(svg)==OK:
+		var pic := TextureRect.new()
+		pic.texture=ImageTexture.create_from_image(img)
+		pic.custom_minimum_size=Vector2(64,64)
+		pic.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		row.add_child(pic)
+	var detail := VBoxContainer.new()
+	detail.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	row.add_child(detail)
+	social_label(detail,quest_branch_name(branch)+" · "+str(data["names"][bag_lang]))
+	social_label(detail,tr3("ระยะโจมตี ","Range ","射程 ")+str(data["range"])+" m · "+tr3("รัศมี ","Radius ","范围 ")+str(data["radius"])+" m")
+	social_label(detail,tr3("ฟาร์มกลุ่ม / คุมพื้นที่","Farm groups / control areas","群怪与控场") if branch==0 else tr3("ล่าบอส / เน้นเป้าหมายใน PvP","Boss hunts / focused PvP","首领与单体PvP"))
+
+func draw_job_selection(list: VBoxContainer):
+	var blocked := character_level<10 or not core_access()
+	social_label(list,tr3("เลือกได้ทันที ไม่ต้องฆ่ามอนหรือทดสอบบังคับ","Choose immediately; no mandatory combat or trial","直接选择，无需击杀或强制试炼"))
+	if quest_preview_job==0:
+		social_label(list,tr3("ขั้น 1/2 · เลือกอาชีพจาก 4 อาชีพ (8 รูปแบบ)","Step 1/2 · 4 classes (8 paths)","第1/2步 · 4职业（8路线）"))
+		for job in range(1,5):
+			social_label(list,str(CORE_JOB_NAMES[job]))
+			quest_weapon_preview(list,job,0)
+			quest_weapon_preview(list,job,1)
+			social_button(list,tr3("เลือก ","Choose ","选择 ")+str(CORE_JOB_NAMES[job]),func(): quest_preview_job=job; quest_preview_branch=-1; draw_hud_menu(),blocked)
+	else:
+		social_label(list,tr3("ขั้น 2/2 · เลือกสายและอาวุธ","Step 2/2 · Select path and weapon","第2/2步 · 选择路线和武器")+" · "+str(CORE_JOB_NAMES[quest_preview_job]))
+		for branch in range(2):
+			quest_weapon_preview(list,quest_preview_job,branch)
+			social_button(list,("✓ " if quest_preview_branch==branch else "")+quest_branch_name(branch),func(): quest_preview_branch=branch; draw_hud_menu(),blocked)
+		if quest_preview_branch>=0:
+			social_label(list,tr3("ยืนยันแล้วจะได้รับและสวมอาวุธทันที พร้อมปลดล็อกเลเวลต่อ","Confirm to equip starter weapon and unlock leveling","确认后装备初始武器并解锁升级"))
+			social_button(list,tr3("ยืนยันเปลี่ยนอาชีพ","Confirm class change","确认转职"),func(): choose_character_job(quest_preview_job,quest_preview_branch),blocked)
+		social_button(list,tr3("ย้อนกลับเลือกอาชีพ","Back to classes","返回职业选择"),func(): quest_preview_job=0; quest_preview_branch=-1; draw_hud_menu())
