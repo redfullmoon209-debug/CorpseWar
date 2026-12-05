@@ -1758,6 +1758,20 @@ jobs:
               scene.survival=previous_survival
               scene.player_buffs=previous_buffs
               print("PASS: Shared caps, Lv1000 tenfold full gear budget")
+              for counter_attacker in range(0,5):
+                  for counter_defender in range(0,5):
+                      var counter_expected = 1.25 if [Vector2i(1,2),Vector2i(2,3),Vector2i(3,1)].has(Vector2i(counter_attacker,counter_defender)) else 1.0
+                      if scene.class_counter_multiplier(counter_attacker,counter_defender,true)!=counter_expected or scene.class_counter_multiplier(counter_attacker,counter_defender,false)!=1.0:
+                          fail("Class counter matrix mismatch")
+                          return
+                      var counter_result = scene.pvp_damage_breakdown(1000.0,counter_attacker,counter_defender,100.0)
+                      if int(counter_result["actual"])!=roundi(500.0*counter_expected):
+                          fail("Class counter damage must be applied exactly once")
+                          return
+              if scene.class_counter_multiplier(-1,1,true)!=1.0:
+                  fail("Unknown attacker must remain neutral")
+                  return
+              print("PASS: PvP-only class counter cycle, neutral Specialist and Survivor, one-sided 25 percent")
 
 
 

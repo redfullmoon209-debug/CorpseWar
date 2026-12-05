@@ -270,6 +270,9 @@ const STAT_SOFT := {"ATK_SPEED":80.0,"CRIT_RATE":50.0,"CRIT_DMG":250.0,"CDR":35.
 const STAT_HARD := {"ATK_SPEED":150.0,"CRIT_RATE":80.0,"CRIT_DMG":350.0,"CDR":60.0,"PEN_PCT":70.0,"DAMAGE_REDUCTION":50.0,"BLOCK_RATE":40.0,"RESISTANCE":60.0,"LIFESTEAL":15.0,"REFLECT":10.0,"SPEED":50.0}
 const PVP_GEAR_FACTOR := 0.65
 const PVP_STATUS_FACTOR := 0.70
+# One-sided advantage only. Survivor and Specialist are neutral.
+const PVP_CLASS_COUNTER_BONUS := 0.25
+const PVP_CLASS_COUNTERS := {1:2,2:3,3:1}
 const COMBAT_TARGET_SECONDS := {"normal":[5,12],"elite":[30,60],"boss":[180,480],"world_boss":[600,1200],"pvp":[20,45]}
 const BASIC_DAMAGE_SHARE := [0.75,0.75,0.60,0.20,0.30]
 const OPEN_LEVEL_CAP := 100
@@ -5816,7 +5819,7 @@ func player_defense(pvp: bool = false) -> float:
 func in_safe_zone(pos: Vector3) -> bool:
 	return not in_training_map and absf(pos.x)<=15.0 and absf(pos.z)<=15.0
 
-func receive_player_damage(raw_damage: float, attacker: String, source_type: String = "monster", statuses: Dictionary = {}, chemical: bool = false, flat_pen: float = 0.0, pct_pen: float = 0.0) -> int:
+func receive_player_damage(raw_damage: float, attacker: String, source_type: String = "monster", statuses: Dictionary = {}, chemical: bool = false, flat_pen: float = 0.0, pct_pen: float = 0.0, attacker_job: int = -1) -> int:
 	if not active or player_dead or in_safe_zone(player.position) or (raw_damage<=0.0 and statuses.is_empty()):
 		return 0
 	recent_combat=10.0
@@ -5832,7 +5835,8 @@ func receive_player_damage(raw_damage: float, attacker: String, source_type: Str
 		return 0
 	var blocked := randf()*100.0<block_rate()
 	var block_pct := block_reduction() if blocked else 0.0
-	var result := damage_breakdown(raw_damage,chemical_defense(pvp) if chemical else player_defense(pvp),flat_pen,pct_pen,1.0,1.0,block_pct)
+	var defense := chemical_defense(pvp) if chemical else player_defense(pvp)
+	var result := pvp_damage_breakdown(raw_damage,attacker_job,character_job,defense,flat_pen,pct_pen,1.0,1.0,block_pct) if pvp else damage_breakdown(raw_damage,defense,flat_pen,pct_pen,1.0,1.0,block_pct)
 	var damage := maxi(1,roundi(float(result["actual"])*(1.0-capped_stat("DAMAGE_REDUCTION",equipment_stat("DAMAGE_REDUCTION"))/100.0)))
 	if damage>0:
 		riding=false
@@ -7968,6 +7972,19 @@ func show_floating_number(unit: Node3D, value: String, tint: Color, critical := 
 
 # Display-only accounting. Defense reduction is not a separate armor HP pool.
 # All three figures reuse exactly the same damage roll and rounding.
+func class_counter_multiplier(attacker_job: int, defender_job: int, pvp: bool = true) -> float:
+	if not pvp or not PVP_CLASS_COUNTERS.has(attacker_job):
+		return 1.0
+	return 1.0+PVP_CLASS_COUNTER_BONUS if int(PVP_CLASS_COUNTERS[attacker_job])==defender_job else 1.0
+
+# Apply exactly once before defense, crit, block and final damage reduction.
+# Future authoritative PvP callers must supply the actual attacker and defender jobs.
+func pvp_damage_breakdown(raw: float, attacker_job: int, defender_job: int, defense: float, flat_pen: float = 0.0, pct_pen: float = 0.0, variance: float = 1.0, crit_mult: float = 1.0, block_pct: float = 0.0) -> Dictionary:
+	var counter := class_counter_multiplier(attacker_job,defender_job,true)
+	var result := damage_breakdown(raw*counter,defense,flat_pen,pct_pen,variance,crit_mult,block_pct)
+	result["class_counter_percent"]=(counter-1.0)*100.0
+	return result
+
 func damage_breakdown(raw: float, defense: float, flat_pen: float = 0.0, pct_pen: float = 0.0, variance: float = 1.0, crit_mult: float = 1.0, block_pct: float = 0.0) -> Dictionary:
 	var before := calculate_damage(raw,0.0,0.0,0.0,variance,crit_mult)
 	var defended := calculate_damage(raw,defense,flat_pen,pct_pen,variance,crit_mult)
@@ -8588,8 +8605,8 @@ func shop_short_name(offer: Dictionary) -> String:
 	if not data.is_empty():
 		return str(CORE_JOB_NAMES[int(data["job"])]).left(3)+" "+str(data["slot"]).left(3)+"\nLv."+str(data["level"])
 	if not weapon_data(name).is_empty():
-		var data := weapon_data(name)
-		return str(data["names"][bag_lang]).left(10)+"\nLv."+str(data.get("level",10))
+		var weapon_info := weapon_data(name)
+		return str(weapon_info["names"][bag_lang]).left(10)+"\nLv."+str(weapon_info.get("level",10))
 	return name.left(18)
 
 func draw_shop_catalog(p: Control):
