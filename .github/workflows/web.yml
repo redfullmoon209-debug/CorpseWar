@@ -1863,7 +1863,7 @@ jobs:
               if scene.shop_mode!=1 or scene.shop_session!=0 or not scene.city_access():
                   fail("Physical armor NPC session invalid")
                   return
-              scene.shop_switch_category(0)
+              scene.shop_switch_category(2)
               if scene.shop_mode!=1:
                   fail("Physical NPC cannot switch merchants")
                   return
@@ -1948,6 +1948,27 @@ jobs:
                   fail("VIP shop shortcut must open combined catalog directly")
                   return
               print("PASS: Merchant and storage travel prompts, scroll access, automatic portal route, direct VIP shop")
+              scene.toggle_bag()
+              scene.vip_test=true
+              scene.player.position=Vector3(50,0,50)
+              scene.open_city_service(scene.BLACKSMITH)
+              if scene.shop_mode==scene.BLACKSMITH:
+                  fail("VIP must not bypass physical blacksmith")
+                  return
+              scene.player.position=scene.CITY_POS[scene.BLACKSMITH]
+              scene.open_city_service(scene.BLACKSMITH)
+              scene.bag_items={0:scene.special_name("Test greatsword",10,1,0),1:{"item":"Weapon stone","stackable":true,"count":1}}
+              scene.gold=10000
+              scene.forge_primary=0
+              scene.forge_mode=0
+              if not scene.forge_attempt() or scene.special_data(scene.item_name(scene.bag_items[0]))["plus"]!=1 or scene.gold!=9900 or scene.item_total(scene.bag_items,"Weapon stone")!=0:
+                  fail("Blacksmith guaranteed first enhancement must consume resources")
+                  return
+              scene.player.position=Vector3(50,0,50)
+              if scene.forge_attempt():
+                  fail("Blacksmith remote action denied")
+                  return
+              print("PASS: Physical blacksmith requirement, enhancement consumes gold and stones")
               print("PASS: Top-right minimap, aligned bag, target locks and five bounded zoom levels")
               quit(0)
           EOF

@@ -109,6 +109,24 @@ var shop_part := 0
 var shop_catalog_page := 0
 var shop_selected := -1
 var shop_search := ""
+var shop_sub := 0
+var forge_mode := 0
+var forge_primary := -1
+var forge_secondary := -1
+var forge_protect := false
+var forge_luck := false
+var forge_notice := ""
+const BLACKSMITH := 9
+const CITY_NPCS := [0,2,7,9,4,5]
+const ACCESSORY_PARTS := ["Ring","Necklace","Bracelet"]
+const FORGE_TYPES := ["Weapon","Armor","Accessory"]
+const WEAPON_STONES := [1,1,1,2,2,2,3,3,3,5,5,8,8,9,10]
+const WEAPON_RATE := [100,100,95,90,85,80,75,70,65,60,55,50,40,30,20]
+const OTHER_STONES := [1,1,1,2,2,3,3,5,7,10]
+const OTHER_RATE := [100,100,95,90,80,70,60,50,40,30]
+const CRAFT_RATE := [100,80,55,30]
+const CRAFT_FEE := [1,3,6,12]
+const POTION_STOCK := [["Attack buff",5000,"DMG",20],["Defense buff",5000,"DEF",20],["HP buff",3000,"HP",20],["MP buff",3000,"MP",20],["Attack speed buff",5000,"ATK_SPEED",10],["Move speed buff",3000,"SPEED",10],["Critical buff",5000,"CRIT_RATE",5],["Cooldown buff",5000,"CDR",10]]
 const SHOP_PASS := "Shop access scroll"
 const SHOP_IDS := [0,1,6,2,3,7,8]
 const CASH_CATEGORIES := [3,2,6,1,7,8]
@@ -136,7 +154,7 @@ var market_receipts: Array = []
 var market_history: Array = []
 const CITY_WARP := "City warp scroll"
 const STORAGE_PASS := "Storage access scroll"
-const CITY_POS := [Vector3(-10,0,-10),Vector3(-5,0,-10),Vector3(0,0,-10),Vector3(5,0,-10),Vector3(10,0,-10),Vector3(10,0,-4),Vector3(-10,0,-4),Vector3(-5,0,-4),Vector3(5,0,-4)]
+const CITY_POS := [Vector3(-10,0,-10),Vector3(-10,0,-10),Vector3(0,0,-10),Vector3(0,0,-10),Vector3(10,0,-10),Vector3(10,0,-4),Vector3(-10,0,-10),Vector3(-5,0,-4),Vector3(0,0,-10),Vector3(-6,0,-10)]
 
 var target_party_names: Array[String] = []
 var target_whispers: Array[String] = []
@@ -479,6 +497,9 @@ var bag_labels := {
 	"Buff pet":["สัตว์บัฟ","Buff pet","增益宠物"],
 	"Mount":["สัตว์ขี่","Mount","坐骑"],
 	"Other buff":["บัฟอื่นๆ","Buff","其他增益"],
+	"Ring":["แหวน","Ring","戒指"],
+	"Necklace":["สร้อย","Necklace","项链"],
+	"Bracelet":["กำไล","Bracelet","手镯"],
 	"Combat Core":["แกนพลัง","Core","核心"]
 }
 var bag_items := {0:"Starter sword",1:"Survivor shirt",2:{"item":REVIVE_SCROLL,"count":3,"stackable":true}}
@@ -1061,17 +1082,20 @@ func equipment_slot_for(item: String) -> String:
 func can_equip_item(item: String) -> bool:
 	if not core_item_data(item).is_empty():
 		return can_equip_core(item)
-	if TEST_WEAPONS.has(item) or item=="Starter sword":
+	if TEST_WEAPONS.has(item) or item=="Starter sword" or is_special_weapon(item):
 		return can_equip_weapon(item)
 	var data: Dictionary = normal_equipment_data(item)
 	return not str(data.get("slot","")).is_empty() and (int(data.get("job",0))==0 or int(data.get("job"))==character_job) and character_level>=int(data.get("level",1))
 
 func can_equip_weapon(item: String) -> bool:
-	return item=="Starter sword" or (TEST_WEAPONS.has(item) and character_level>=10 and int(TEST_WEAPONS[item]["job"])==character_job)
+	if item=="Starter sword":
+		return true
+	var data := weapon_data(item)
+	return not data.is_empty() and character_level>=int(data.get("level",10)) and int(data["job"])==character_job
 
 func active_weapon() -> Dictionary:
 	var item := item_name(equipped.get("Right weapon",""))
-	return TEST_WEAPONS[item] if TEST_WEAPONS.has(item) and can_equip_weapon(item) else {}
+	return weapon_data(item) if can_equip_weapon(item) else {}
 
 func normal_attack_range() -> float:
 	return float(active_weapon().get("range",SOURCE_BASIC_ATTACK["range"]))
@@ -1162,6 +1186,7 @@ func core_kill_rewards(mob: Node3D):
 	var level := int(mob.get_meta("level",1))
 	gold += 10+2*level
 	survival_drop(mob,level)
+	forge_drop(mob,level)
 	if character_level>=CORE_REQUIRED_LEVEL and character_job>0 and not core_quest_claimed and not bool(mob.get_meta("is_boss",false)) and not bool(mob.get_meta("is_elite",false)):
 		core_quest_kills = mini(CORE_QUEST_KILLS,core_quest_kills+1)
 	var tier := core_drop_tier(mob,randf())
@@ -2263,6 +2288,8 @@ func item_stackable(entry: Variant) -> bool:
 	if entry is Dictionary and entry.has("stackable"):
 		return bool(entry["stackable"])
 	var name := item_name(entry).to_lower()
+	if name.ends_with(" stone") or name.ends_with(" protection") or name.ends_with(" luck"):
+		return true
 	if TEST_WEAPONS.has(item_name(entry)) or not normal_equipment_data(item_name(entry)).is_empty() or not core_item_data(item_name(entry)).is_empty():
 		return false
 	return not name.is_empty() and not (name.contains("sword") or name.contains("shirt") or name.contains("armor") or name.contains("helmet") or name.contains("gloves") or name.contains("boots") or name.contains("pants") or name.contains("weapon") or name.contains("fashion") or name.contains("cloak") or name.contains("mask") or name.contains("ring") or name.contains("bow") or name.contains("gun") or name.contains("hammer") or name.contains("gauntlet"))
@@ -2344,6 +2371,9 @@ func item_symbol(item: String) -> String:
 		return skill_scroll_label(item)
 	if TEST_WEAPONS.has(item):
 		return str(TEST_WEAPONS[item]["names"][bag_lang])
+	var sp := special_data(item)
+	if not sp.is_empty():
+		return "R"+str(sp["rank"])+" +"+str(sp["plus"])+"\nLv."+str(sp["level"])
 	var normal := normal_armor_data(item)
 	if not normal.is_empty():
 		return str(CORE_JOB_NAMES[int(normal["job"])]).left(1)+" "+str(normal["slot"]).left(3)+"\nLv."+str(normal["level"])
@@ -2482,6 +2512,8 @@ func draw_inventory():
 		var extra_keys := ["Buff pet","Mount","Other buff","Combat Core"]
 		for i in range(4):
 			equip_slot(extra_keys[i],Vector2(92+i*72,494),eq)
+		for i in range(3):
+			equip_slot(ACCESSORY_PARTS[i],Vector2(92+i*72,572),eq)
 	for i in range(40):
 		var index := page*40+i
 		var entry: Variant = bag_items.get(index,"")
@@ -3839,7 +3871,7 @@ func equip_selected():
 		return
 	var item := item_name(bag_items[selected])
 	var is_core := not core_item_data(item).is_empty()
-	var is_weapon := item=="Starter sword" or TEST_WEAPONS.has(item)
+	var is_weapon := item=="Starter sword" or TEST_WEAPONS.has(item) or is_special_weapon(item)
 	if is_weapon and not can_equip_weapon(item):
 		core_feedback(tr3("อาวุธต้องตรงอาชีพและเลเวล","Weapon requires matching class and level","武器需要对应职业和等级"))
 		return
@@ -6516,10 +6548,17 @@ func draw_guild_list(list: VBoxContainer):
 		social_button(list,tr3("ออกจากกิลด์","Leave","退出公会"),func(): social_confirm(tr3("ออกจากกิลด์","Leave guild","退出公会"),func(): local_guild.clear(); social_update()),social_guild_leader())
 
 func city_names() -> Array:
-	return [tr3("ร้านอาวุธ","Weapons","武器店"),tr3("ร้านชุด","Armor","防具店"),tr3("ร้านยา","Potions","药店"),tr3("ร้านทั่วไป","General","杂货店"),tr3("คลัง","Storage","仓库"),tr3("ตลาดโลก","Market","市场"),tr3("เครื่องประดับ","Accessories","饰品"),tr3("ร้านสัตว์","Pets","宠物店"),tr3("ร้าน VIP","VIP merchant","VIP商店")]
+	return [tr3("ร้านอุปกรณ์","Equipment","装备店"),tr3("ร้านอุปกรณ์","Equipment","装备店"),tr3("ร้านยาและไอเทม","Potions & items","药品道具"),tr3("ร้านยาและไอเทม","Potions & items","药品道具"),tr3("คลัง","Storage","仓库"),tr3("ตลาดโลก","Market","市场"),tr3("ร้านอุปกรณ์","Equipment","装备店"),tr3("ร้านสัตว์","Pets","宠物店"),tr3("ร้านยาและไอเทม","Potions & items","药品道具"),tr3("ช่างตีบวก / คราฟ","Blacksmith","强化工匠")]
+
+func shop_group(id: int) -> int:
+	if id in [0,1,6]:
+		return 0
+	if id in [2,3,8]:
+		return 2
+	return id
 
 func spawn_city_shops():
-	for id in range(CITY_POS.size()):
+	for id in CITY_NPCS:
 		var unit := Node3D.new()
 		world.add_child(unit)
 		unit.position=CITY_POS[id]
@@ -6537,7 +6576,7 @@ func pick_city_shop(pos: Vector2) -> int:
 		return -1
 	var best := 42.0
 	var found := -1
-	for id in range(CITY_POS.size()):
+	for id in CITY_NPCS:
 		var center: Vector3 = CITY_POS[id]+Vector3(0,1.3,0)
 		if camera.is_position_behind(center):
 			continue
@@ -6623,8 +6662,9 @@ func draw_city_picker(p: Control):
 		return
 	var names := city_names()
 	label_at(p,tr3("เลือกร้านค้าที่ต้องการไป","Choose a merchant","选择要前往的商店"),Vector2(16,54),Vector2(688,30))
-	for id in range(names.size()):
-		fixed_button(p,str(names[id]),Vector2(16+(id%3)*230,88+floori(float(id)/3)*48),Vector2(224,44),func(): request_city_service(id))
+	for i in range(CITY_NPCS.size()):
+		var id := int(CITY_NPCS[i])
+		fixed_button(p,str(names[id]),Vector2(16+(i%3)*230,88+floori(float(i)/3)*48),Vector2(224,44),func(): request_city_service(id))
 	fixed_button(p,tr3("ใบเปิดร้าน","Shop access scroll","商店开启券")+" ("+str(item_total(bag_items,SHOP_PASS))+")",Vector2(16,242),Vector2(336,44),func(): open_combined_shop(2)).disabled=not shop_base_access() or item_total(bag_items,SHOP_PASS)<1
 	fixed_button(p,tr3("ร้าน Cash","Cash shop","现金商店"),Vector2(360,242),Vector2(336,44),func(): open_combined_shop(3)).disabled=not shop_base_access()
 	fixed_button(p,tr3("จัดการสัตว์และ VIP","Pets / VIP management","宠物与VIP管理"),Vector2(16,294),Vector2(336,44),func(): open_hud_menu(7))
@@ -6744,6 +6784,7 @@ func shop_base_access() -> bool:
 	return active and not player_dead and not trade_active and recent_combat<=0.0
 
 func shop_reset_filter():
+	shop_sub=0
 	shop_job=0
 	shop_part=0
 	shop_catalog_page=0
@@ -6788,6 +6829,11 @@ func open_city_service(id: int):
 	if id!=4:
 		storage_remote=false
 	shop_mode=-1 if id==4 else id
+	forge_primary=-1
+	forge_secondary=-1
+	forge_protect=false
+	forge_luck=false
+	forge_notice=""
 	shop_reset_filter()
 	bag_tab=1 if id==4 else 0
 	selected=-1
@@ -6820,6 +6866,17 @@ func city_stock(id: int) -> Array:
 	elif id==2:
 		out.append(["HP potion",20])
 		out.append(["MP potion",20])
+		out.append_array(city_stock(3))
+		for row in POTION_STOCK:
+			out.append([str(row[0]),int(row[1])])
+		for i in range(3):
+			out.append([FORGE_TYPES[i]+" stone",[2000,1300,1500][i]])
+			out.append([FORGE_TYPES[i]+" protection",[10000,5000,7500][i]])
+		out.append(["Robot boost 1h",15000])
+	elif id==6:
+		for lv in range(10,OPEN_LEVEL_CAP+1,10):
+			for part in ACCESSORY_PARTS:
+				out.append(["Normal Lv."+str(lv)+" "+str(part),lv*100])
 	elif id==3:
 		out.append([SKILL_EXP_ITEM,SKILL_EXP_ITEM_PRICE])
 		for i in range(SKILL_SCROLLS.size()):
@@ -6832,7 +6889,6 @@ func city_stock(id: int) -> Array:
 				out.append([core_item_name(character_job,tier),int(CORE_PRICES[tier])])
 	elif id==7:
 		out.append(["Mutant capsule",10000])
-		out.append(["Robot boost 1h",15000])
 	return out
 
 func city_buy(item: String, price: int, amount: int) -> bool:
@@ -6853,7 +6909,7 @@ func city_buy(item: String, price: int, amount: int) -> bool:
 	return true
 
 func city_sell(index: int, amount: int) -> bool:
-	if not city_access() or shop_cash or shop_mode==5 or not bag_items.has(index) or item_bound(bag_items[index]) or amount<1:
+	if not city_access() or shop_cash or shop_mode in [5,BLACKSMITH] or not bag_items.has(index) or item_bound(bag_items[index]) or amount<1:
 		return false
 	var price := 1
 	for row in city_stock(shop_mode):
@@ -6946,6 +7002,7 @@ func draw_city_service():
 	if shop_session==1 and has_vip():
 		fixed_button(p,tr3("คลัง","Storage","仓库"),Vector2(478,14),Vector2(170,40),func(): open_city_service(4))
 		fixed_button(p,tr3("ตลาดโลก","Market","市场"),Vector2(658,14),Vector2(180,40),func(): open_city_service(5)).disabled=character_level<10
+		fixed_button(p,tr3("ช่างตีบวก","Blacksmith","强化工匠"),Vector2(320,14),Vector2(150,40),func(): open_city_picker(BLACKSMITH))
 	for i in range(3):
 		fixed_button(p,["TH","EN","CN"][i],Vector2(895+i*65,14),Vector2(58,40),func(): change_lang(i))
 	var close := fixed_button(p,"X",Vector2(1102,14),Vector2(70,40),toggle_bag)
@@ -6977,6 +7034,11 @@ func draw_city_service():
 	if shop_cash:
 		act.text=tr3("ไม่รับขายสินค้า","No item selling","不回收商品")
 	label_at(p,"G: "+str(gold)+" | Cash: "+str(test_cash),Vector2(615,604),Vector2(560,30))
+	if shop_mode==BLACKSMITH:
+		act.disabled=true
+		act.text=tr3("เลือกวัตถุดิบด้านขวา","Select materials on right","选择右侧材料")
+		draw_forge(p)
+		return
 	if shop_mode!=5:
 		draw_shop_catalog(p)
 		return
@@ -8241,6 +8303,25 @@ func normal_armor_data(item: String) -> Dictionary:
 func normal_equipment_data(item: String) -> Dictionary:
 	if EQUIPMENT_STATS.has(item):
 		return EQUIPMENT_STATS[item]
+	var special := special_data(item)
+	if not special.is_empty():
+		var base := str(special["base"])
+		var lv := int(special["level"])
+		var stats := TEST_WEAPONS[base].duplicate(true) if TEST_WEAPONS.has(base) else normal_equipment_data(base).duplicate(true)
+		stats["slot"]="Right weapon" if TEST_WEAPONS.has(base) else stats.get("slot","")
+		stats["level"]=lv
+		var mult := 1.0+0.15*int(special["rank"])+0.05*int(special["plus"])
+		for key in ["ATK","CHEM_ATK","DEF","HP","MP","STR","STA","INT","DEX","AGI"]:
+			if stats.has(key):
+				stats[key]=float(stats[key])*mult*(maxf(1.0,float(lv)/10.0) if TEST_WEAPONS.has(base) else 1.0)
+		return stats
+	if item.begins_with("Normal Lv."):
+		var bits := item.split(" ")
+		if bits.size()==3:
+			var lv := int(bits[1].substr(3))
+			var part := str(bits[2])
+			if lv>=10 and lv<=MAX_CHARACTER_LEVEL and lv%10==0 and ACCESSORY_PARTS.has(part) and item=="Normal Lv."+str(lv)+" "+part:
+				return {"slot":part,"level":lv,"job":0,"STA":float(lv)*0.05}
 	return normal_armor_data(item)
 
 func shop_switch_cash(cash: bool):
@@ -8252,7 +8333,7 @@ func shop_switch_cash(cash: bool):
 	draw_bag()
 
 func shop_switch_category(id: int):
-	if not city_access() or shop_session==0 or not (CASH_CATEGORIES if shop_cash else SHOP_IDS).has(id):
+	if not city_access() or not (CASH_CATEGORIES if shop_cash else SHOP_IDS).has(id) or (shop_session==0 and shop_group(shop_mode)!=shop_group(id)):
 		return
 	shop_mode=id
 	shop_reset_filter()
@@ -8267,6 +8348,8 @@ func shop_catalog() -> Array:
 		match shop_mode:
 			3:
 				out.append(shop_offer(REVIVE_SCROLL,TEST_SCROLL_PRICE))
+				for i in range(3):
+					out.append(shop_offer(FORGE_TYPES[i]+" luck",[10,5,5][i]))
 			7:
 				out.append(shop_offer("Cyber robot",100,"owned",{"key":"robot","speed":0}))
 				out.append(shop_offer("Cyber mount +50%",300,"owned",{"key":"mount","speed":50}))
@@ -8296,9 +8379,17 @@ func shop_catalog() -> Array:
 			out.append(shop_offer("Basic robot",50000,"owned",{"key":"robot","speed":0}))
 			for row in [["Scrap bike",25,50000],["Dirt bike",35,250000],["Armored bike",50,1000000]]:
 				out.append(shop_offer(str(row[0])+" +"+str(row[1])+"%",int(row[2]),"owned",{"key":"mount","speed":int(row[1])}))
-		if shop_mode==8:
+		if shop_mode in [2,8]:
 			for row in [[1,50000],[3,130000],[5,200000],[24,800000]]:
 				out.append(shop_offer("VIP "+str(row[0])+"h",int(row[1]),"timer",{"key":"vip","hours":int(row[0])}))
+	if not shop_cash and shop_mode==2:
+		out.append(shop_offer("Bio nutrient (10 remains)",100,"food"))
+	if not shop_cash and shop_mode in [2,7,6]:
+		var filtered: Array=[]
+		for offer in out:
+			if shop_offer_group(offer)==shop_sub:
+				filtered.append(offer)
+		out=filtered
 	if not shop_search.is_empty():
 		var result: Array=[]
 		for offer in out:
@@ -8326,6 +8417,11 @@ func shop_buy_offer(offer: Dictionary, qty: int) -> bool:
 		for part in ARMOR_PARTS:
 			if not add_item_count(next,normal_armor_name(int(data["job"]),int(data["level"]),str(part)),1):
 				return false
+		bag_items=next
+	elif kind=="food":
+		var next := bag_items.duplicate(true)
+		if not take_named_amount(next,"Zombie remains",qty*10) or not add_item_count(next,"Bio nutrient",qty):
+			return false
 		bag_items=next
 	elif kind=="timer":
 		var key := str(data["key"])
@@ -8376,15 +8472,34 @@ func draw_shop_catalog(p: Control):
 		fixed_button(p,tr3("ร้าน Cash","Cash Shop","现金商店"),Vector2(296,y),Vector2(276,36),func(): shop_switch_cash(true)).add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if shop_cash else Color.WHITE))
 		y+=40
 	if shop_session!=0:
-		var ids: Array=CASH_CATEGORIES if shop_cash else SHOP_IDS
-		var labels: Array=[tr3("ไอเทม","Items","道具"),tr3("บัฟ","Buffs","增益"),"EXP",tr3("แฟชั่น","Fashion","时装"),tr3("สัตว์","Pets","宠物"),"VIP"] if shop_cash else [tr3("อาวุธ","Weapons","武器"),tr3("ชุด","Armor","防具"),tr3("ประดับ","Accessories","饰品"),tr3("ยา","Potions","药水"),tr3("ทั่วไป","General","杂货"),tr3("สัตว์","Pets","宠物"),"VIP"]
+		var ids: Array=CASH_CATEGORIES if shop_cash else [0,2,7]
+		var labels: Array=[tr3("ไอเทม","Items","道具"),tr3("บัฟ","Buffs","增益"),"EXP",tr3("แฟชั่น","Fashion","时装"),tr3("สัตว์","Pets","宠物"),"VIP"] if shop_cash else [tr3("อุปกรณ์","Equipment","装备"),tr3("ยาและไอเทม","Potions & items","药品道具"),tr3("สัตว์","Pets","宠物")]
 		for i in range(ids.size()):
 			var id := int(ids[i])
-			var btn := fixed_button(p,str(labels[i]),Vector2(12+(i%4)*141,y+floori(float(i)/4)*35),Vector2(137,32),func(): shop_switch_category(id))
+			var btn := fixed_button(p,str(labels[i]),Vector2(12+(i%3)*188,y+floori(float(i)/3)*35),Vector2(184,32),func(): shop_switch_category(id))
 			btn.add_theme_font_size_override("font_size",14)
+			if (shop_mode if shop_cash else shop_group(shop_mode))==id:
+				btn.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
+		y+=70 if shop_cash else 35
+	if not shop_cash and shop_group(shop_mode)==0:
+		var ids := [0,1,6]
+		var names := [tr3("อาวุธ","Weapons","武器"),tr3("ชุดเกราะ","Armor","防具"),tr3("เครื่องประดับ","Accessories","饰品")]
+		for i in range(3):
+			var id := int(ids[i])
+			var btn := fixed_button(p,str(names[i]),Vector2(12+i*188,y),Vector2(184,32),func(): shop_switch_category(id))
 			if shop_mode==id:
 				btn.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
-		y+=72
+		y+=36
+	if not shop_cash and shop_mode in [2,7,6]:
+		var filter := OptionButton.new()
+		var names := shop_sub_names()
+		for name in names:
+			filter.add_item(str(name))
+		filter.select(clampi(shop_sub,0,names.size()-1))
+		filter.item_selected.connect(func(i): shop_sub=i; shop_filter_changed())
+		at(p,filter,Vector2(12,y),Vector2(560,34))
+		y+=38
+
 	if not shop_cash and shop_mode in [0,1]:
 		var jobs := OptionButton.new()
 		jobs.add_item(tr3("ทุกอาชีพ","All classes","全部职业"))
@@ -8411,7 +8526,7 @@ func draw_shop_catalog(p: Control):
 	fixed_button(p,tr3("ค้นหา","Search","搜索"),Vector2(435,y),Vector2(137,32),func(): shop_search=search.text.strip_edges(); shop_filter_changed())
 	y+=36
 	var offers := shop_catalog()
-	var rows := clampi(floori((466.0-y)/68.0),2,5)
+	var rows := clampi(floori((466.0-y)/68.0),1,5)
 	var per_page := rows*8
 	var pages := maxi(1,ceili(float(offers.size())/per_page))
 	shop_catalog_page=clampi(shop_catalog_page,0,pages-1)
@@ -8451,3 +8566,213 @@ func draw_shop_catalog(p: Control):
 		quantity_popup(str(offer["name"])+" · "+str(offer["price"])+(" Cash" if shop_cash else " G"),maximum,func(q): shop_buy_offer(offer,q)))
 	buy.disabled=offer.is_empty() or not city_access() or int(offer.get("price",0))>(test_cash if shop_cash else gold)
 	label_at(p,tr3("ราคาทดสอบ · ใช้ข้อมูลกระเป๋าเดียวกัน","Test prices · shared inventory","测试价格 · 共用背包"),Vector2(18,604),Vector2(552,30))
+
+
+func shop_sub_names() -> Array:
+	if shop_mode==7:
+		return [tr3("แคปซูล","Capsules","培养舱"),tr3("สัตว์เก็บของ","Loot robots","拾取宠物"),tr3("สัตว์ขี่","Mounts","坐骑")]
+	if shop_mode==6:
+		return [tr3("แหวน","Rings","戒指"),tr3("สร้อย","Necklaces","项链"),tr3("กำไล","Bracelets","手镯")]
+	return [tr3("ยาฟื้นฟู","Recovery","恢复"),tr3("ยาบัฟ","Buff potions","增益药水"),tr3("อาหารสัตว์","Pet food","宠物食品"),"VIP",tr3("ใบสกิล","Skill scrolls","技能券"),tr3("หินตีบวก","Enhancement stones","强化石"),tr3("ใบกันแตก","Protection","保护券"),tr3("ใบชุบ","Revive","复活券"),tr3("ใบวาร์ป","Warp","传送券"),tr3("ใบเปิดบริการ","Access","服务券"),"EXP",tr3("แกนพลัง / อื่นๆ","Cores / other","核心与其他")]
+
+func shop_offer_group(offer: Dictionary) -> int:
+	var name := str(offer["name"])
+	if shop_mode==7:
+		if name.contains("capsule"):
+			return 0
+		return 1 if str(offer["data"].get("key",""))=="robot" else 2
+	if shop_mode==6:
+		return maxi(0,ACCESSORY_PARTS.find(name.split(" ")[2]))
+	if name in ["HP potion","MP potion"]:
+		return 0
+	if name.ends_with(" buff"):
+		return 1
+	if name.begins_with("Bio nutrient"):
+		return 2
+	if name.begins_with("VIP "):
+		return 3
+	if SKILL_SCROLLS.has(name) or name==SKILL_EXP_ITEM:
+		return 4
+	if name.ends_with(" stone"):
+		return 5
+	if name.ends_with(" protection"):
+		return 6
+	if name==REVIVE_SCROLL:
+		return 7
+	if name in [CITY_WARP,"Friend warp scroll"]:
+		return 8
+	if name in [SHOP_PASS,STORAGE_PASS]:
+		return 9
+	if name.contains("EXP"):
+		return 10
+	return 11
+
+func special_name(base: String, lv: int, rank: int, plus: int) -> String:
+	return "Special|"+base+"|"+str(lv)+"|"+str(rank)+"|"+str(plus)
+
+func special_data(name: String) -> Dictionary:
+	var bits := name.split("|")
+	if bits.size()!=5 or bits[0]!="Special":
+		return {}
+	var base := str(bits[1])
+	var lv := int(bits[2])
+	var rank := int(bits[3])
+	var plus := int(bits[4])
+	var category := 0 if TEST_WEAPONS.has(base) else 1 if not normal_armor_data(base).is_empty() else 2 if base in ["Normal Lv."+str(lv)+" Ring","Normal Lv."+str(lv)+" Necklace","Normal Lv."+str(lv)+" Bracelet"] else -1
+	if category<0 or lv<10 or lv>MAX_CHARACTER_LEVEL or lv%10!=0 or rank<1 or rank>5 or plus<0 or plus>(15 if category==0 else 10) or name!=special_name(base,lv,rank,plus):
+		return {}
+	if category==1 and int(normal_armor_data(base)["level"])!=lv:
+		return {}
+	return {"base":base,"level":lv,"rank":rank,"plus":plus,"category":category}
+
+func is_special_weapon(name: String) -> bool:
+	return int(special_data(name).get("category",-1))==0
+
+func weapon_data(name: String) -> Dictionary:
+	if TEST_WEAPONS.has(name):
+		return TEST_WEAPONS[name]
+	return normal_equipment_data(name) if is_special_weapon(name) else {}
+
+func forge_drop(mob: Node3D, lv: int):
+	if lv<10 or in_training_map:
+		return
+	var boss := bool(mob.get_meta("is_boss",false))
+	var elite := bool(mob.get_meta("is_elite",false))
+	if randf()<(0.12 if boss else 0.025 if elite else 0.004):
+		var level := clampi(floori(float(lv)/10.0)*10,10,OPEN_LEVEL_CAP)
+		var category := randi_range(0,2)
+		var base := ""
+		if category==0:
+			base=str(TEST_WEAPONS.keys()[randi_range(0,TEST_WEAPONS.size()-1)])
+		elif category==1:
+			base=normal_armor_name(randi_range(1,4),level,str(ARMOR_PARTS[randi_range(0,4)]))
+		else:
+			base="Normal Lv."+str(level)+" "+str(ACCESSORY_PARTS[randi_range(0,2)])
+		add_item_count(bag_items,special_name(base,level,1,0),1)
+	if randf()<(0.5 if boss else 0.15 if elite else 0.02):
+		add_item_count(bag_items,FORGE_TYPES[randi_range(0,2)]+" stone",1)
+
+func forge_access() -> bool:
+	return shop_base_access() and not in_training_map and shop_mode==BLACKSMITH and shop_session==0 and not shop_cash and bag.visible and near_city_shop(BLACKSMITH)
+
+func forge_preview() -> Dictionary:
+	if not bag_items.has(forge_primary) or item_bound(bag_items[forge_primary]):
+		return {}
+	var data := special_data(item_name(bag_items[forge_primary]))
+	if data.is_empty():
+		return {}
+	var c := int(data["category"])
+	var rank := int(data["rank"])
+	var plus := int(data["plus"])
+	var lv := int(data["level"])
+	var result := {"data":data,"stone":FORGE_TYPES[c]+" stone","protection":FORGE_TYPES[c]+" protection","luck":FORGE_TYPES[c]+" luck"}
+	if forge_mode==0:
+		var rates := WEAPON_RATE if c==0 else OTHER_RATE
+		if plus>=rates.size():
+			return {}
+		result["chance"]=int(rates[plus])
+		result["count"]=int((WEAPON_STONES if c==0 else OTHER_STONES)[plus])
+		result["fee"]=lv*(plus+1)*10
+	else:
+		if rank>=5 or forge_secondary==forge_primary or not bag_items.has(forge_secondary) or item_bound(bag_items[forge_secondary]):
+			return {}
+		var other := special_data(item_name(bag_items[forge_secondary]))
+		if other.is_empty() or other["base"]!=data["base"] or other["rank"]!=rank or other["level"]!=lv:
+			return {}
+		result["chance"]=int(CRAFT_RATE[rank-1])
+		result["count"]=0
+		result["fee"]=lv*100*int(CRAFT_FEE[rank-1])
+	result["chance"]=mini(100,int(result["chance"])+(5 if forge_luck else 0))
+	return result
+
+func forge_attempt() -> bool:
+	if not forge_access():
+		return false
+	var preview := forge_preview()
+	if preview.is_empty() or gold<int(preview["fee"]):
+		return false
+	var next := bag_items.duplicate(true)
+	if int(preview["count"])>0 and not take_named_amount(next,str(preview["stone"]),int(preview["count"])):
+		return false
+	if forge_protect and not take_named_amount(next,str(preview["protection"]),1):
+		return false
+	if forge_luck and not take_named_amount(next,str(preview["luck"]),1):
+		return false
+	var d: Dictionary=preview["data"]
+	var base := str(d["base"])
+	var lv := int(d["level"])
+	var rank := int(d["rank"])
+	var plus := int(d["plus"])
+	var c := int(d["category"])
+	var success := randf()*100.0<float(preview["chance"])
+	if success:
+		if forge_mode==0:
+			next[forge_primary]=special_name(base,lv,rank,plus+1)
+		else:
+			var other := special_data(item_name(next[forge_secondary]))
+			next[forge_primary]=special_name(base,lv,rank+1,maxi(plus,int(other["plus"])))
+			next.erase(forge_secondary)
+		forge_notice="SUCCESS"
+	elif not forge_protect:
+		if forge_mode==0:
+			var target := plus+1
+			if target>=(12 if c==0 else 8):
+				next.erase(forge_primary)
+				forge_notice="FAILED: destroyed"
+			elif target>=(7 if c==0 else 5):
+				next[forge_primary]=special_name(base,lv,rank,maxi(0,plus-1))
+				forge_notice="FAILED: -1"
+			else:
+				forge_notice="FAILED: unchanged"
+		else:
+			next.erase(forge_secondary)
+			forge_notice="FAILED: secondary lost"
+	else:
+		forge_notice="FAILED: protected; equipment unchanged"
+	bag_items=next
+	gold-=int(preview["fee"])
+	forge_secondary=-1
+	forge_protect=false
+	forge_luck=false
+	save_character_progress()
+	draw_bag()
+	return true
+
+func draw_forge(p: Control):
+	fixed_button(p,tr3("ตีบวก","Enhance","强化"),Vector2(16,78),Vector2(276,42),func(): forge_mode=0; forge_secondary=-1; draw_bag())
+	fixed_button(p,tr3("คราฟเพิ่มขั้น","Craft rank","合成升阶"),Vector2(300,78),Vector2(276,42),func(): forge_mode=1; forge_secondary=-1; draw_bag())
+	label_at(p,tr3("เลือกอุปกรณ์พิเศษจากกระเป๋าด้านขวา","Select special equipment from the right bag","从右侧背包选择特殊装备"),Vector2(16,126),Vector2(560,38))
+	var main := item_name(bag_items.get(forge_primary,""))
+	var second := item_name(bag_items.get(forge_secondary,""))
+	fixed_button(p,tr3("เลือกอุปกรณ์หลัก","Set primary","选择主装备")+" | "+forge_display(main),Vector2(16,168),Vector2(560,52),func():
+		if bag_items.has(selected) and not special_data(item_name(bag_items[selected])).is_empty():
+			forge_primary=selected
+			forge_secondary=-1
+			draw_bag())
+	if forge_mode==1:
+		fixed_button(p,tr3("เลือกอุปกรณ์ที่สอง","Set secondary","选择副装备")+" | "+forge_display(second),Vector2(16,226),Vector2(560,44),func():
+			if selected!=forge_primary and bag_items.has(selected) and not special_data(item_name(bag_items[selected])).is_empty():
+				forge_secondary=selected
+				draw_bag())
+	var protect := CheckBox.new()
+	protect.text=tr3("ใช้ใบกันแตก","Use protection","使用保护券")
+	protect.button_pressed=forge_protect
+	protect.toggled.connect(func(on): forge_protect=on; draw_bag())
+	at(p,protect,Vector2(16,280),Vector2(270,40))
+	var luck := CheckBox.new()
+	luck.text=tr3("ใช้ใบเพิ่มโชค","Use luck","使用幸运券")
+	luck.button_pressed=forge_luck
+	luck.toggled.connect(func(on): forge_luck=on; draw_bag())
+	at(p,luck,Vector2(300,280),Vector2(270,40))
+	var preview := forge_preview()
+	var detail := tr3("ต้องใช้อุปกรณ์พิเศษที่ตรงเงื่อนไข","Matching special gear required","需要符合条件的特殊装备")
+	if not preview.is_empty():
+		detail=str(preview["chance"])+"% | "+str(preview["fee"])+" G\n"+str(preview["stone"])+" x"+str(preview["count"])+" ("+str(item_total(bag_items,str(preview["stone"])))+")\n"+str(preview["protection"])+" ("+str(item_total(bag_items,str(preview["protection"])))+") | "+str(preview["luck"])+" ("+str(item_total(bag_items,str(preview["luck"])))+")"
+	label_at(p,detail,Vector2(16,330),Vector2(560,114))
+	label_at(p,forge_notice,Vector2(16,452),Vector2(560,42))
+	var btn := fixed_button(p,tr3("ยืนยัน","Confirm","确认"),Vector2(16,554),Vector2(560,44),func(): social_confirm(tr3("ยืนยันใช้เงินและวัตถุดิบ?","Consume gold and materials?","确认消耗金币与材料？"),func(): forge_attempt()))
+	btn.disabled=preview.is_empty() or not forge_access() or gold<int(preview.get("fee",0))
+
+func forge_display(name: String) -> String:
+	var d := special_data(name)
+	return str(d["base"])+" R"+str(d["rank"])+" +"+str(d["plus"]) if not d.is_empty() else name
