@@ -711,10 +711,12 @@ jobs:
               if not scene.add_item_count(scene.bag_items,scene.SKILL_SCROLLS[0],3):
                   fail("Support scroll fixture failed")
                   return
+              scene.skill_exp[115] = scene.skill_exp_required(115)
               if not scene.upgrade_support_skill(115) or scene.support_level(115)!=2 or scene.skill_pp!=19 or scene.support_sp!=20:
                   fail("Support PP upgrade failed or spent SP")
                   return
               scene.character_job = 1
+              scene.skill_exp[3] = scene.skill_exp_required(3)
               if not scene.upgrade_support_skill(3) or scene.support_sp!=19 or scene.skill_pp!=19 or scene.attack_skill_power(3)<=float(scene.SKILLS[3]["power"]):
                   fail("SP attack upgrade failed or spent PP")
                   return
@@ -750,6 +752,7 @@ jobs:
                   fail("Special tier unlocked too early")
                   return
               scene.support_test_level = 100
+              scene.skill_exp[128] = scene.skill_exp_required(128)
               if not scene.upgrade_support_skill(128):
                   fail("Special tier upgrade failed")
                   return
@@ -1737,6 +1740,31 @@ jobs:
                       fail("Skill scroll tier missing from merchant")
                       return
               print("PASS: Five gold-priced skill scrolls, validated purchase and one-scroll SP/PP consumption")
+              scene.shop_mode = -1
+              scene.bag.hide()
+              scene.player.position = Vector3.ZERO
+              scene.recent_combat = 0.0
+              scene.motion_duration = 0.0
+              scene.revive_remaining = 0.0
+              var field_count = scene.combat_mobs.size()
+              var char_exp_before_training = scene.character_exp
+              var training_gold = scene.gold
+              if not scene.switch_training_map(true) or not scene.in_training_map or scene.combat_mobs.size()!=10 or scene.field_map.visible:
+                  fail("Separate skill training map entry failed")
+                  return
+              scene.skill_exp.clear()
+              scene.support_levels[59] = 1
+              var train_skill = 59
+              if not scene.skill_matches_class(train_skill):
+                  fail("Training test class mismatch")
+                  return
+              if scene.award_skill_exp(train_skill)<=0 or scene.skill_exp_value(train_skill)<=0 or scene.grant_exp(1000)!=0 or scene.character_exp!=char_exp_before_training or scene.gold!=training_gold:
+                  fail("Skill EXP must be separate from character EXP")
+                  return
+              if not scene.switch_training_map(false) or scene.in_training_map or scene.combat_mobs.size()!=field_count or not scene.field_map.visible:
+                  fail("Training map exit must restore field")
+                  return
+              print("PASS: Isolated skill training map and independent per-skill EXP")
               print("PASS: Top-right minimap, aligned bag, target locks and five bounded zoom levels")
               quit(0)
           EOF

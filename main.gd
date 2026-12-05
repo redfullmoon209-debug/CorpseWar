@@ -2,6 +2,11 @@ extends Node3D
 
 var ui: Control
 var world: Node3D
+var field_map: Node3D
+var training_map: Node3D
+var in_training_map := false
+var field_mobs: Array[Node3D] = []
+var field_allies: Array[Node3D] = []
 var player: Node3D
 var camera: Camera3D
 var rig: Node3D
@@ -362,6 +367,11 @@ const SKILL_SCROLLS := ["Skill scroll I","Skill scroll II","Skill scroll III","S
 const SKILL_SCROLL_PRICES := [3000,15000,50000,120000,250000]
 const SUPPORT_TEST_SP := 20
 var support_levels: Dictionary = {}
+var skill_exp: Dictionary = {}
+var skill_exp_items_used: Dictionary = {}
+const SKILL_EXP_TABLE := [60,180,450,900,1800,3600,7200,14400,28800]
+const SKILL_EXP_ITEM := "Skill EXP manual"
+const SKILL_EXP_ITEM_PRICE := 30000
 var support_sp := SUPPORT_TEST_SP
 const TEST_PP := 20
 var skill_pp := TEST_PP
@@ -1137,7 +1147,7 @@ func core_kill_rewards(mob: Node3D):
 			core_feedback(tr3("กระเป๋าเต็ม: ไม่ได้รับ ","Bag full: missed ","背包已满：未获得 ")+item)
 
 func grant_exp(amount: int) -> int:
-	if amount <= 0 or character_level >= OPEN_LEVEL_CAP:
+	if in_training_map or amount <= 0 or character_level >= OPEN_LEVEL_CAP:
 		return 0
 	var old_level := character_level
 	var old_hp_max := max_health()
@@ -1265,6 +1275,11 @@ func human(parent: Node3D, track_animation := true):
 
 func gameplay():
 	reset_ui()
+	in_training_map = false
+	field_map = null
+	training_map = null
+	field_mobs = []
+	field_allies = []
 	if gm_sandbox_mode:
 		progression_debug_override = true
 	trade_active = false
@@ -1368,6 +1383,13 @@ func gameplay():
 	spawn_support_ally("Test ally",Vector3(4,0,3),45.0)
 	spawn_support_ally("Fallen test ally",Vector3(-4,0,3),0.0)
 	spawn_city_shops()
+	var map_children := world.get_children()
+	field_map = Node3D.new()
+	field_map.name = "FieldMap"
+	world.add_child(field_map)
+	for child in map_children:
+		if child is Node3D and child!=player and child!=sun:
+			child.reparent(field_map)
 	rig = Node3D.new()
 	world.add_child(rig)
 	camera = Camera3D.new()
@@ -1380,6 +1402,83 @@ func gameplay():
 	if is_instance_valid(game_music) and not game_music.playing:
 		game_music.play()
 	update_camera()
+
+func switch_training_map(enter: bool) -> bool:
+	if not active or player_dead or trade_active or trade_request_seconds>0.0 or motion_duration>0.0 or revive_remaining>0.0 or enter==in_training_map or not is_instance_valid(field_map):
+		return false
+	if enter and (not in_safe_zone(player.position) or recent_combat>0.0):
+		combat_message(tr3("เข้าแมพฝึกจากเซฟโซนเมื่อพ้นต่อสู้","Enter from safe zone out of combat","脱战后从安全区进入"))
+		return false
+	close_hud_menu()
+	bag.hide()
+	shop_mode = -1
+	cancel_pointer_move()
+	follow_player = null
+	locked_player = null
+	combat_target = null
+	support_recipient = null
+	support_queue.clear()
+	core_combo = 0
+	move_axis = Vector2.ZERO
+	move_id = -1
+	touches.clear()
+	target_touch_start.clear()
+	if is_instance_valid(target_marker):
+		target_marker.hide()
+	if enter:
+		field_mobs = combat_mobs
+		field_allies = support_allies
+		combat_mobs = []
+		support_allies = []
+		field_map.hide()
+		in_training_map = true
+		training_map = Node3D.new()
+		training_map.name = "SkillTrainingMap"
+		world.add_child(training_map)
+		var old_world := world
+		world = training_map
+		mesh(world,Vector3(60,0.2,60),Vector3(0,-0.11,0),Color("#696d75"))
+		for side in [-1,1]:
+			mesh(world,Vector3(60,0.15,0.3),Vector3(0,0.05,side*29.8),Color("#c8a45e"))
+			mesh(world,Vector3(0.3,0.15,60),Vector3(side*29.8,0.05,0),Color("#c8a45e"))
+		for row in range(3):
+			for column in range(3):
+				spawn_training_dummy(Vector3(-6+column*3,0,5+row*5),"Skill Dummy "+str(row*3+column+1),0.0,0.0,false)
+		spawn_training_dummy(Vector3(10,0,9),"Skill Boss Dummy",250.0,250.0,true)
+		spawn_support_ally("Support practice",Vector3(5,0,-3),100.0)
+		spawn_support_ally("Revive practice",Vector3(-5,0,-3),0.0)
+		support_allies.back().set_meta("training_revive",true)
+		var sign := Label3D.new()
+		sign.text = tr3("ลานฝึกสกิล","Skill EXP Training","技能训练场")
+		sign.position = Vector3(0,3,-6)
+		sign.font_size = 52
+		sign.pixel_size = 0.014
+		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		world.add_child(sign)
+		world = old_world
+		player.position = Vector3(0,0,2)
+	else:
+		in_training_map = false
+		combat_mobs = field_mobs
+		support_allies = field_allies
+		field_mobs = []
+		field_allies = []
+		if is_instance_valid(training_map):
+			training_map.hide()
+			training_map.queue_free()
+		training_map = null
+		field_map.show()
+		player.position = Vector3.ZERO
+	recent_combat = 0.0
+	refresh_target_panel()
+	refresh_target_map()
+	apply_device_graphics()
+	update_camera()
+	combat_message(tr3("เข้าแมพฝึกสกิล","Entered skill training","进入技能训练场") if enter else tr3("กลับเมือง","Returned to town","返回城镇"))
+	return true
+
+func map_walk_limit() -> float:
+	return 29.0 if in_training_map else 224.0
 
 func spawn_training_dummy(pos: Vector3, title: String, defense: float, chem_def: float, boss: bool):
 	spawn_mob(pos,10 if boss else 0,1.35 if boss else 1.0,true)
@@ -2048,6 +2147,10 @@ func draw_hud_menu():
 		6: draw_hud_settings()
 
 func draw_hud_world_map():
+	if in_training_map:
+		label_at(hud_menu_content,tr3("แมพฝึกสกิล 60 × 60 · ไม่มี EXP ตัวละครหรือของดรอป","Skill Training 60 × 60 · Skill EXP only","技能训练场 60 × 60 · 仅技能经验"),Vector2(16,76),Vector2(688,55))
+		fixed_button(hud_menu_content,tr3("กลับเมือง","Return to town","返回城镇"),Vector2(16,150),Vector2(688,60),func(): switch_training_map(false))
+		return
 	var field := ColorRect.new()
 	field.color = Color("#53664c")
 	at(hud_menu_content,field,Vector2(16,70),Vector2(300,300))
@@ -2066,6 +2169,8 @@ func draw_hud_world_map():
 	at(field,marker,Vector2(150,150)+Vector2(player.position.x,player.position.z)*(300.0/450.0)-Vector2(4,4),Vector2(8,8))
 	label_at(hud_menu_content,"450 × 450 m\nSafe Zone 30 × 30 m\n"+tr3("ตำแหน่งของคุณ: ","Your position: ","你的位置：")+str(roundi(player.position.x))+", "+str(roundi(player.position.z)),Vector2(338,86),Vector2(360,100))
 	fixed_button(hud_menu_content,tr3("อัปเดตตำแหน่ง","Refresh map","刷新地图"),Vector2(338,208),Vector2(350,48),draw_hud_menu)
+	var training_button := fixed_button(hud_menu_content,tr3("เข้าแมพฝึกสกิล","Enter skill training","进入技能训练场"),Vector2(338,270),Vector2(350,54),func(): switch_training_map(true))
+	training_button.disabled = not in_safe_zone(player.position) or recent_combat>0.0
 
 func draw_hud_settings():
 	draw_device_settings()
@@ -2183,7 +2288,7 @@ func item_symbol(item: String) -> String:
 		return ""
 	if item==REVIVE_SCROLL:
 		return tr3("ใบชุบ","Revive","复活券")
-	if SKILL_SCROLLS.has(item):
+	if SKILL_SCROLLS.has(item) or item==SKILL_EXP_ITEM:
 		return skill_scroll_label(item)
 	if TEST_WEAPONS.has(item):
 		return str(TEST_WEAPONS[item]["names"][bag_lang])
@@ -2778,6 +2883,11 @@ func draw_skills():
 		elif item.has("duration"):
 			skill_label(bag_content,tr3("ระยะเวลาบัฟ","Buff duration","持续时间")+": "+str(item["duration"])+" s",Vector2(34,465),Vector2(423,27),15)
 		var id := skill_selected
+		if skill_has_exp(id):
+			var need := skill_exp_required(id)
+			skill_label(bag_content,"EXP "+str(skill_exp_value(id))+"/"+str(need) if need>0 else "EXP MAX",Vector2(34,315),Vector2(423,24),14)
+			var boost := fixed_button(bag_content,tr3("ใช้ใบ EXP","Use EXP item","使用经验券")+" ("+str(item_total(bag_items,SKILL_EXP_ITEM))+")",Vector2(34,585),Vector2(423,36),func(): use_skill_exp_item(id))
+			boost.disabled = not can_use_skill_exp_item(id)
 		var currency := skill_point_type(id)
 		var scroll := skill_upgrade_scroll(id)
 		var up := fixed_button(bag_content,tr3("อัป +1","Upgrade +1","升级 +1")+" (1 "+currency+")",Vector2(34,500),Vector2(205 if group==0 else 423,52),func(): upgrade_support_skill(id))
@@ -2980,6 +3090,8 @@ func update_trade_request_label():
 
 # Receiver-side entry point; network delivery will call this with the verified sender.
 func receive_trade_request(partner: Node3D) -> bool:
+	if in_training_map:
+		return false
 	if is_instance_valid(partner) and blocked_names.has(str(partner.get_meta("title",""))):
 		return false
 	if not active or player_dead or trade_active or trade_request_seconds>0.0 or not target_is_player(partner) or float(partner.get_meta("hp",0.0))<=0.0:
@@ -3041,6 +3153,8 @@ func gm_test_incoming_trade():
 			return
 
 func request_trade(partner: Node3D) -> bool:
+	if in_training_map:
+		return false
 	if is_instance_valid(partner) and blocked_names.has(str(partner.get_meta("title",""))):
 		return false
 	if not active or player_dead or trade_active or bag.visible or hud_menu_open() or trade_request_seconds>0.0 or not target_is_player(partner) or locked_player!=partner or float(partner.get_meta("hp",0.0))<=0.0:
@@ -3880,6 +3994,8 @@ func load_support_progress():
 	sp_awarded_level = 1
 	core_skill_rank = 0
 	support_levels.clear()
+	skill_exp.clear()
+	skill_exp_items_used.clear()
 	support_sp = SUPPORT_TEST_SP
 	skill_pp = TEST_PP
 	if gm_sandbox_mode:
@@ -3896,6 +4012,14 @@ func load_support_progress():
 	if saved is Dictionary:
 		for id in range(SKILLS.size()):
 			support_levels[id] = clampi(int(saved.get(id,1)),1,support_max_level(id))
+	var saved_exp: Variant = cfg.get_value(key,"skill_exp",{})
+	var saved_items: Variant = cfg.get_value(key,"skill_exp_items_used",{})
+	if saved_exp is Dictionary:
+		for id in range(SKILLS.size()):
+			skill_exp[id] = clampi(int(saved_exp.get(id,0)),0,skill_exp_required(id))
+	if saved_items is Dictionary:
+		for id in range(SKILLS.size()):
+			skill_exp_items_used[id] = clampi(int(saved_items.get(id,0)),0,2)
 	# Older builds used SP for support upgrades; migrate that balance to PP once.
 	if cfg.has_section_key(key,"pp"):
 		support_sp = clampi(int(cfg.get_value(key,"sp",SUPPORT_TEST_SP)),0,SUPPORT_TEST_SP+MAX_CHARACTER_LEVEL-1)
@@ -3918,6 +4042,8 @@ func save_support_progress():
 	cfg.load("user://corpsewar_support.cfg")
 	var key := support_progress_key()
 	cfg.set_value(key,"levels",support_levels)
+	cfg.set_value(key,"skill_exp",skill_exp)
+	cfg.set_value(key,"skill_exp_items_used",skill_exp_items_used)
 	cfg.set_value(key,"core_skill_rank",core_skill_rank)
 	cfg.set_value(key,"sp_awarded_level",sp_awarded_level)
 	cfg.set_value(key,"sp",support_sp)
@@ -3927,12 +4053,55 @@ func save_support_progress():
 func points_available(id: int) -> int:
 	return support_sp if skill_point_type(id)=="SP" else skill_pp
 
+func skill_has_exp(id: int) -> bool:
+	return id>=0 and id<SKILLS.size() and skill_group(str(SKILLS[id]["role"]))!=2
+
+func skill_exp_required(id: int) -> int:
+	if not skill_has_exp(id) or support_level(id)>=support_max_level(id):
+		return 0
+	return SKILL_EXP_TABLE[support_level(id)-1]
+
+func skill_exp_value(id: int) -> int:
+	return clampi(int(skill_exp.get(id,0)),0,skill_exp_required(id))
+
+func award_skill_exp(id: int) -> int:
+	if not skill_matches_class(id) or not skill_has_exp(id):
+		return 0
+	var need := skill_exp_required(id)
+	var before := skill_exp_value(id)
+	if before>=need:
+		return 0
+	var gain := maxi(1,roundi(float(SKILLS[id].get("cooldown",1.0))))
+	skill_exp[id] = mini(need,before+gain)
+	save_support_progress()
+	return int(skill_exp[id])-before
+
+func can_use_skill_exp_item(id: int) -> bool:
+	return skill_matches_class(id) and skill_has_exp(id) and skill_exp_value(id)<skill_exp_required(id) and int(skill_exp_items_used.get(id,0))<2 and item_total(bag_items,SKILL_EXP_ITEM)>0 and not trade_active
+
+func use_skill_exp_item(id: int) -> bool:
+	if not can_use_skill_exp_item(id):
+		return false
+	var old_bag := bag_items.duplicate(true)
+	if not consume_named_item(SKILL_EXP_ITEM):
+		return false
+	if not save_character_progress():
+		bag_items = old_bag
+		return false
+	skill_exp[id] = mini(skill_exp_required(id),skill_exp_value(id)+ceili(float(skill_exp_required(id))*0.25))
+	skill_exp_items_used[id] = int(skill_exp_items_used.get(id,0))+1
+	save_support_progress()
+	draw_bag()
+	return true
+
 func skill_upgrade_scroll(id: int) -> String:
 	if id<0 or id>=SKILLS.size() or support_level(id)>=support_max_level(id):
 		return ""
 	return SKILL_SCROLLS[clampi(floori(float(support_level(id)-1)/2.0),0,4)]
 
 func skill_scroll_label(item: String) -> String:
+	if item==SKILL_EXP_ITEM:
+		return tr3("ใบ EXP สกิล","Skill EXP manual","技能经验券")
 	var idx := SKILL_SCROLLS.find(item)
 	if idx<0:
 		return item
@@ -3943,7 +4112,7 @@ func can_upgrade_skill(id: int) -> bool:
 		return can_upgrade_core_skill()
 	if not skill_matches_class(id):
 		return false
-	return points_available(id)>0 and support_level(id)<support_max_level(id) and item_total(bag_items,skill_upgrade_scroll(id))>0 and (not SKILLS[id].get("special",false) or support_test_level>=(support_level(id)+1)*20)
+	return points_available(id)>0 and support_level(id)<support_max_level(id) and skill_exp_value(id)>=skill_exp_required(id) and item_total(bag_items,skill_upgrade_scroll(id))>0 and (not SKILLS[id].get("special",false) or support_test_level>=(support_level(id)+1)*20)
 
 func upgrade_support_skill(id: int) -> bool:
 	if id==CORE_SKILL_ID:
@@ -3957,6 +4126,8 @@ func upgrade_support_skill(id: int) -> bool:
 		bag_items = old_bag
 		return false
 	support_levels[id] = support_level(id)+1
+	skill_exp[id] = 0
+	skill_exp_items_used[id] = 0
 	if skill_point_type(id)=="SP":
 		support_sp -= 1
 	else:
@@ -4184,6 +4355,7 @@ func cast_support_skill(id: int) -> bool:
 			affected += 1
 	combat_energy -= float(item["cost"])
 	support_cooldowns[id] = effective_skill_cooldown(item)
+	award_skill_exp(id)
 	attack_pose = 0.30
 	support_effect(player.position)
 	combat_message(skill_name(id)+"  •  "+str(affected)+tr3(" คน"," allies"," 人"))
@@ -4228,6 +4400,7 @@ func advance_revive(delta: float):
 		return
 	combat_energy -= float(item["cost"])
 	support_cooldowns[int(item["id"])] = float(item["cooldown"])
+	award_skill_exp(int(item["id"]))
 	ally.set_meta("hp",max_health(ally)*float(item["amount"])/100.0)
 	ally.set_meta("mp",max_mana(ally)*float(item["amount"])/100.0)
 	show_floating_number(ally,"+"+str(roundi(float(ally.get_meta("hp")))),Color("#9af2a8"))
@@ -4470,9 +4643,9 @@ func ground_point_at(pos: Vector2) -> Variant:
 	if point==null:
 		return null
 	var ground: Vector3 = point
-	if absf(ground.x)>225.0 or absf(ground.z)>225.0:
+	if absf(ground.x)>map_walk_limit()+1.0 or absf(ground.z)>map_walk_limit()+1.0:
 		return null
-	return Vector3(clampf(ground.x,-224.0,224.0),0,clampf(ground.z,-224.0,224.0))
+	return Vector3(clampf(ground.x,-map_walk_limit(),map_walk_limit()),0,clampf(ground.z,-map_walk_limit(),map_walk_limit()))
 
 func click_world(pos: Vector2, mouse: bool):
 	if target_ui_at(pos):
@@ -4692,7 +4865,7 @@ func refresh_target_panel():
 	target_panel.size.y = 168.0 if fallen else (135.0 if is_player else 71.0)
 
 func target_social_action(action: int):
-	if player_dead or not target_is_player(locked_player) or bag.visible or hud_menu_open():
+	if in_training_map or player_dead or not target_is_player(locked_player) or bag.visible or hud_menu_open():
 		return
 	var name := str(locked_player.get_meta("title"))
 	if blocked_names.has(name):
@@ -4792,7 +4965,7 @@ func buy_target_scrolls(amount: int) -> bool:
 func begin_combat_motion(destination: Vector3, duration: float, height: float, pending: Dictionary = {}):
 	motion_start = player.position
 	motion_start.y = 0.0
-	motion_end = Vector3(clampf(destination.x,-224.0,224.0),0.0,clampf(destination.z,-224.0,224.0))
+	motion_end = Vector3(clampf(destination.x,-map_walk_limit(),map_walk_limit()),0.0,clampf(destination.z,-map_walk_limit(),map_walk_limit()))
 	motion_elapsed = 0.0
 	motion_duration = duration
 	motion_height = height
@@ -4885,6 +5058,7 @@ func cast_skill_slot(index: int):
 	if perform_combat_attack(float(item["range"]),float(item["radius"]),attack_skill_power(id),id):
 		combat_energy -= float(item["cost"])
 		combat_cooldowns[id] = effective_skill_cooldown(item)
+		award_skill_exp(id)
 
 func perform_combat_attack(reach: float, radius: float, power: float, id: int) -> bool:
 	if id>=0 and (not skill_matches_class(id) or not can_use_weapon_branch(id)):
@@ -4989,7 +5163,7 @@ func resolve_combat_hit(target: Node3D, radius: float, power: float, id: int):
 	var hits := 0
 	if radius>0.0:
 		for mob in combat_mobs:
-			if is_live_mob(mob) and mob.position.distance_to(center)<=radius and (absf(mob.position.x)>15.0 or absf(mob.position.z)>15.0):
+			if is_live_mob(mob) and mob.position.distance_to(center)<=radius and not in_safe_zone(mob.position):
 				attack_mob(mob,damage,job==3,core_mult,job)
 				hits += 1
 	else:
@@ -5434,7 +5608,7 @@ func player_defense(pvp: bool = false) -> float:
 	return maxf(0.0,(mode_equipment_stat("DEF",pvp)+floorf((total_attribute("STA")-10.0)*0.2))*(1.0+support_value("DEF")/100.0))
 
 func in_safe_zone(pos: Vector3) -> bool:
-	return absf(pos.x)<=15.0 and absf(pos.z)<=15.0
+	return not in_training_map and absf(pos.x)<=15.0 and absf(pos.z)<=15.0
 
 func receive_player_damage(raw_damage: float, attacker: String, source_type: String = "monster", statuses: Dictionary = {}, chemical: bool = false, flat_pen: float = 0.0, pct_pen: float = 0.0) -> int:
 	if not active or player_dead or in_safe_zone(player.position) or (raw_damage<=0.0 and statuses.is_empty()):
@@ -5835,8 +6009,8 @@ func _process(delta):
 		advance_combat_motion(delta)
 	elif direction.length() > 0.05:
 		player.position += direction*lerpf(2.5,7.0,axis.length())*(1.0+lerpf(support_value("SPEED"),run_speed_bonus(),axis.length())/100.0)*delta
-		player.position.x = clampf(player.position.x,-224,224)
-		player.position.z = clampf(player.position.z,-224,224)
+		player.position.x = clampf(player.position.x,-map_walk_limit(),map_walk_limit())
+		player.position.z = clampf(player.position.z,-map_walk_limit(),map_walk_limit())
 		player.rotation.y = atan2(direction.x,direction.z)
 		walk_phase += delta*10.0
 		for i in range(2):
@@ -6015,6 +6189,8 @@ func consume_named_item(name: String) -> bool:
 	return false
 
 func social_travel(name: String, mode: int):
+	if in_training_map:
+		return
 	var unit := social_unit(name)
 	if not is_instance_valid(unit) or blocked_names.has(name) or player_dead:
 		return
@@ -6260,7 +6436,7 @@ func spawn_city_shops():
 		unit.add_child(l)
 
 func pick_city_shop(pos: Vector2) -> int:
-	if not is_instance_valid(camera):
+	if in_training_map or not is_instance_valid(camera):
 		return -1
 	var best := 42.0
 	var found := -1
@@ -6275,7 +6451,7 @@ func pick_city_shop(pos: Vector2) -> int:
 	return found
 
 func near_city_shop(id: int) -> bool:
-	return active and is_instance_valid(player) and id>=0 and id<CITY_POS.size() and player.position.distance_to(CITY_POS[id])<=3.0
+	return active and not in_training_map and is_instance_valid(player) and id>=0 and id<CITY_POS.size() and player.position.distance_to(CITY_POS[id])<=3.0
 
 func can_open_storage() -> bool:
 	return active and not player_dead and not trade_active and recent_combat<=0.0 and (vip_test or storage_remote or near_city_shop(4))
@@ -6325,7 +6501,7 @@ func draw_city_picker(p: Control):
 			draw_hud_menu())
 
 func city_travel(id: int, warp: bool):
-	if id<0 or id>=CITY_POS.size() or player_dead or trade_active:
+	if in_training_map or id<0 or id>=CITY_POS.size() or player_dead or trade_active:
 		return
 	if id==5 and character_level<10:
 		combat_message(tr3("ตลาดโลกเปิด Lv.10","Market unlocks Lv.10","10级开放市场"))
@@ -6349,7 +6525,7 @@ func city_travel(id: int, warp: bool):
 	pointer_move_active=true
 
 func open_city_service(id: int):
-	if id<0 or id>=6 or player_dead or trade_active or (not vip_test and not near_city_shop(id) and not (id==4 and storage_remote)):
+	if in_training_map or id<0 or id>=6 or player_dead or trade_active or (not vip_test and not near_city_shop(id) and not (id==4 and storage_remote)):
 		return
 	if id==4 and not can_open_storage():
 		combat_message(tr3("เปิดคลังไม่ได้ขณะต่อสู้","Storage unavailable in combat","战斗中无法打开仓库"))
@@ -6367,7 +6543,7 @@ func open_city_service(id: int):
 	draw_bag()
 
 func city_access() -> bool:
-	return active and not player_dead and not trade_active and shop_mode>=0 and (vip_test or near_city_shop(shop_mode))
+	return active and not in_training_map and not player_dead and not trade_active and shop_mode>=0 and (vip_test or near_city_shop(shop_mode))
 
 func city_stock(id: int) -> Array:
 	var out: Array=[]
@@ -6380,6 +6556,7 @@ func city_stock(id: int) -> Array:
 		out.append(["HP potion",20])
 		out.append(["MP potion",20])
 	elif id==3:
+		out.append([SKILL_EXP_ITEM,SKILL_EXP_ITEM_PRICE])
 		for i in range(SKILL_SCROLLS.size()):
 			out.append([SKILL_SCROLLS[i],SKILL_SCROLL_PRICES[i]])
 		for item in [CITY_WARP,"Friend warp scroll",STORAGE_PASS]:
@@ -7264,7 +7441,7 @@ func open_tracker_details():
 		open_hud_menu(2)
 
 func quest_run_to(category: int):
-	if not active or player_dead or trade_active or category<0 or category>1:
+	if in_training_map or not active or player_dead or trade_active or category<0 or category>1:
 		return
 	if category==0 and (character_job>0 or character_level<10):
 		return
