@@ -401,10 +401,16 @@ jobs:
               scene.support_sp = 20
               scene.skill_pp = 20
               scene.support_levels.clear()
+              if scene.can_upgrade_skill(sp_passives[0]) or scene.upgrade_support_skill(sp_passives[0]):
+                  fail("Skill upgrade without scroll must be blocked")
+                  return
+              if not scene.add_item_count(scene.bag_items,scene.SKILL_SCROLLS[0],2):
+                  fail("Skill scroll test fixture failed")
+                  return
               if not scene.upgrade_support_skill(sp_passives[0]) or scene.support_sp!=19 or scene.skill_pp!=20:
                   fail("SP passive spent incorrect currency")
                   return
-              if not scene.upgrade_support_skill(pp_passives[0]) or scene.skill_pp!=19 or scene.support_sp!=19:
+              if not scene.upgrade_support_skill(pp_passives[0]) or scene.skill_pp!=19 or scene.support_sp!=19 or scene.item_total(scene.bag_items,scene.SKILL_SCROLLS[0])!=0:
                   fail("PP passive spent incorrect currency")
                   return
               scene.select_skill(sp_passives[0])
@@ -702,6 +708,9 @@ jobs:
               scene.support_sp = 20
               scene.skill_pp = 20
               scene.support_levels.clear()
+              if not scene.add_item_count(scene.bag_items,scene.SKILL_SCROLLS[0],3):
+                  fail("Support scroll fixture failed")
+                  return
               if not scene.upgrade_support_skill(115) or scene.support_level(115)!=2 or scene.skill_pp!=19 or scene.support_sp!=20:
                   fail("Support PP upgrade failed or spent SP")
                   return
@@ -1715,6 +1724,19 @@ jobs:
               scene.save_support_progress()
               scene.set_auto_revive_scroll(true)
               print("PASS: Explicit unsaved GM sandbox, class/level/gold controls and isolated normal profiles")
+              scene.player.position = scene.CITY_POS[3]
+              scene.shop_mode = 3
+              var scroll_gold_before = scene.gold
+              var scroll_item = scene.SKILL_SCROLLS[0]
+              var scroll_count_before = scene.item_total(scene.bag_items,scroll_item)
+              if scene.city_buy(scroll_item,1,1) or not scene.city_buy(scroll_item,3000,2) or scene.gold!=scroll_gold_before-6000 or scene.item_total(scene.bag_items,scroll_item)!=scroll_count_before+2:
+                  fail("Skill scroll shop purchase or price validation failed")
+                  return
+              for scroll_index in range(5):
+                  if not scene.city_stock(3).has([scene.SKILL_SCROLLS[scroll_index],scene.SKILL_SCROLL_PRICES[scroll_index]]):
+                      fail("Skill scroll tier missing from merchant")
+                      return
+              print("PASS: Five gold-priced skill scrolls, validated purchase and one-scroll SP/PP consumption")
               print("PASS: Top-right minimap, aligned bag, target locks and five bounded zoom levels")
               quit(0)
           EOF

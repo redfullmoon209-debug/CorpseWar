@@ -358,6 +358,8 @@ var support_special_label: Label
 var support_level_button: Button
 var support_recipient: Node3D
 const SUPPORT_MAX_LEVEL := 10
+const SKILL_SCROLLS := ["Skill scroll I","Skill scroll II","Skill scroll III","Skill scroll IV","Skill scroll V"]
+const SKILL_SCROLL_PRICES := [3000,15000,50000,120000,250000]
 const SUPPORT_TEST_SP := 20
 var support_levels: Dictionary = {}
 var support_sp := SUPPORT_TEST_SP
@@ -2181,6 +2183,8 @@ func item_symbol(item: String) -> String:
 		return ""
 	if item==REVIVE_SCROLL:
 		return tr3("ใบชุบ","Revive","复活券")
+	if SKILL_SCROLLS.has(item):
+		return skill_scroll_label(item)
 	if TEST_WEAPONS.has(item):
 		return str(TEST_WEAPONS[item]["names"][bag_lang])
 	var data := core_item_data(item)
@@ -2775,11 +2779,13 @@ func draw_skills():
 			skill_label(bag_content,tr3("ระยะเวลาบัฟ","Buff duration","持续时间")+": "+str(item["duration"])+" s",Vector2(34,465),Vector2(423,27),15)
 		var id := skill_selected
 		var currency := skill_point_type(id)
+		var scroll := skill_upgrade_scroll(id)
 		var up := fixed_button(bag_content,tr3("อัป +1","Upgrade +1","升级 +1")+" (1 "+currency+")",Vector2(34,500),Vector2(205 if group==0 else 423,52),func(): upgrade_support_skill(id))
+		up.tooltip_text = tr3("ต้องใช้ ","Requires ","需要 ")+skill_scroll_label(scroll)+" ×1"
 		up.disabled = not can_upgrade_skill(id)
 		if group==0:
 			var play := fixed_button(bag_content,tr3("เล่นตัวอย่าง","Play preview","播放预览"),Vector2(247,500),Vector2(210,52),play_skill_demo)
-		skill_label(bag_content,("PP: "+str(skill_pp)+" | "+((tr3("20 วินาที","20 sec","20秒") if item.get("special",false) else tr3("10 นาที","10 min","10分钟")) if item.get("support_key","")!="REVIVE" else tr3("ร่ายชุบ 5 วินาที","Revive cast 5 sec","复活施法5秒"))) if item.has("support_key") else tr3("ค่าทดสอบ CorpseWar","CorpseWar prototype values","CorpseWar 测试数值"),Vector2(34,554),Vector2(423,24),13)
+		skill_label(bag_content,tr3("ถึงขั้นสูงสุด","Maximum rank","已满阶") if scroll.is_empty() else skill_scroll_label(scroll)+"  "+str(item_total(bag_items,scroll))+"/1  |  "+currency+" "+str(points_available(id)),Vector2(34,554),Vector2(423,24),13)
 	var current_job := skill_label(bag_content,tr3("อาชีพปัจจุบัน: ","Current class: ","当前职业：")+str(SKILL_JOBS[character_job][bag_lang]),Vector2(490,78),Vector2(682,40),22)
 	current_job.add_theme_color_override("font_color",Color("#292923"))
 	var aoe := fixed_button(bag_content,tr3("AOE · โจมตีหมู่","AOE · Area","AOE · 群攻"),Vector2(490,124),Vector2(218 if skill_job==4 else 333,38),func(): set_skill_branch(0))
@@ -3921,17 +3927,34 @@ func save_support_progress():
 func points_available(id: int) -> int:
 	return support_sp if skill_point_type(id)=="SP" else skill_pp
 
+func skill_upgrade_scroll(id: int) -> String:
+	if id<0 or id>=SKILLS.size() or support_level(id)>=support_max_level(id):
+		return ""
+	return SKILL_SCROLLS[clampi(floori(float(support_level(id)-1)/2.0),0,4)]
+
+func skill_scroll_label(item: String) -> String:
+	var idx := SKILL_SCROLLS.find(item)
+	if idx<0:
+		return item
+	return tr3("ใบสกิล ","Skill scroll ","技能券 ")+["I","II","III","IV","V"][idx]
+
 func can_upgrade_skill(id: int) -> bool:
 	if id==CORE_SKILL_ID:
 		return can_upgrade_core_skill()
 	if not skill_matches_class(id):
 		return false
-	return points_available(id)>0 and support_level(id)<support_max_level(id) and (not SKILLS[id].get("special",false) or support_test_level>=(support_level(id)+1)*20)
+	return points_available(id)>0 and support_level(id)<support_max_level(id) and item_total(bag_items,skill_upgrade_scroll(id))>0 and (not SKILLS[id].get("special",false) or support_test_level>=(support_level(id)+1)*20)
 
 func upgrade_support_skill(id: int) -> bool:
 	if id==CORE_SKILL_ID:
 		return upgrade_core_skill()
-	if not can_upgrade_skill(id):
+	if not can_upgrade_skill(id) or trade_active:
+		return false
+	var old_bag := bag_items.duplicate(true)
+	if not consume_named_item(skill_upgrade_scroll(id)):
+		return false
+	if not save_character_progress():
+		bag_items = old_bag
 		return false
 	support_levels[id] = support_level(id)+1
 	if skill_point_type(id)=="SP":
@@ -6357,6 +6380,8 @@ func city_stock(id: int) -> Array:
 		out.append(["HP potion",20])
 		out.append(["MP potion",20])
 	elif id==3:
+		for i in range(SKILL_SCROLLS.size()):
+			out.append([SKILL_SCROLLS[i],SKILL_SCROLL_PRICES[i]])
 		for item in [CITY_WARP,"Friend warp scroll",STORAGE_PASS]:
 			out.append([item,500])
 		if character_job>0 and character_level>=CORE_REQUIRED_LEVEL:
@@ -6514,7 +6539,7 @@ func draw_city_service():
 		for row in city_stock(shop_mode):
 			var item := str(row[0])
 			var price := int(row[1])
-			social_button(list,item+" · "+str(price)+" G",func(): quantity_popup(item+" · "+str(price)+" G",mini(999,floori(float(gold)/price)) if item_stackable(item) else mini(1,floori(float(gold)/price)),func(q): city_buy(item,price,q)),gold<price)
+			social_button(list,skill_scroll_label(item)+" · "+str(price)+" G",func(): quantity_popup(skill_scroll_label(item)+" · "+str(price)+" G",mini(999,floori(float(gold)/price)) if item_stackable(item) else mini(1,floori(float(gold)/price)),func(q): city_buy(item,price,q)),gold<price)
 		social_label(list,tr3("ราคาสินค้าเป็นค่าทดสอบ","Prototype prices","测试价格"))
 
 func draw_world_market(list: VBoxContainer):
