@@ -1201,6 +1201,8 @@ func grant_exp(amount: int) -> int:
 	if in_training_map or amount <= 0 or character_level >= OPEN_LEVEL_CAP:
 		return 0
 	var old_level := character_level
+	if float(survival.get("exp_remaining",0.0))>0.0 and not bool(survival.get("exp_paused",false)):
+		amount*=clampi(int(survival.get("exp_multiplier",1)),1,5)
 	var old_hp_max := max_health()
 	var old_mp_max := max_mana()
 	character_exp += amount
@@ -2139,6 +2141,10 @@ func refresh_hud_buffs():
 		entries.append([str(key),float(player_statuses[key])])
 	if dash_speed_remaining>0.0:
 		entries.append(["Dash",dash_speed_remaining])
+	for key in survival.get("potions",{}):
+		entries.append(["Potion "+str(key),float(survival["potions"][key].get("remaining",0.0))])
+	if float(survival.get("exp_remaining",0.0))>0.0:
+		entries.append(["EXP x"+str(survival.get("exp_multiplier",1)),float(survival["exp_remaining"])])
 	for i in range(hud_buff_tiles.size()):
 		if not is_instance_valid(hud_buff_tiles[i]):
 			continue
@@ -2528,7 +2534,15 @@ func draw_inventory():
 	label_at(bag_content,str(page+1)+"/10   •   "+str(bag_items.size())+"/400",Vector2(570,374),Vector2(240,44))
 	fixed_button(bag_content,"›",Vector2(815,374),Vector2(64,44),func(): page=mini(9,page+1); selected=-1; draw_bag())
 	label_at(bag_content,item_name(bag_items.get(selected,eq.get(selected_equip,""))),Vector2(490,440),Vector2(672,40))
-	fixed_button(bag_content,tr3("สวมใส่","Equip","穿戴"),Vector2(490,512),Vector2(162,52),equip_selected)
+	var selected_name := item_name(bag_items.get(selected,""))
+	var use := usable_consumable(selected_name)
+	fixed_button(bag_content,tr3("ใช้ไอเทม","Use item","使用物品") if use else tr3("สวมใส่","Equip","穿戴"),Vector2(490,512),Vector2(162,52),func():
+		if use:
+			use_consumable(selected)
+		else:
+			equip_selected())
+	if float(survival.get("exp_remaining",0.0))>0.0:
+		fixed_button(bag_content,tr3("เปิด/พัก EXP","Toggle EXP","切换经验"),Vector2(890,374),Vector2(270,44),func(): survival["exp_paused"]=not bool(survival.get("exp_paused",false)); save_character_progress(); draw_bag())
 	fixed_button(bag_content,tr3("ถอดชุดที่เลือก","Unequip","卸下"),Vector2(660,512),Vector2(162,52),func(): unequip(selected_equip))
 	fixed_button(bag_content,tr3("จัดเรียง","Sort","整理"),Vector2(830,512),Vector2(162,52),sort_bag)
 	fixed_button(bag_content,tr3("ร้านค้า","Shop","商店"),Vector2(1000,512),Vector2(162,52),func(): open_city_picker())
@@ -2564,9 +2578,8 @@ func mode_equipment_stat(key: String, pvp: bool = false) -> float:
 
 func mode_support_value(key: String, pvp: bool = false, unit: Node3D = null) -> float:
 	var record: Dictionary = support_buffs(unit).get(key,{})
-	if float(record.get("remaining",0.0))<=0.0:
-		return 0.0
-	return float(record.get("pvp_amount" if pvp else "amount",record.get("amount",0.0)))
+	var value := float(record.get("pvp_amount" if pvp else "amount",record.get("amount",0.0))) if float(record.get("remaining",0.0))>0.0 else 0.0
+	return value+(potion_value(key) if unit==null or unit==player else 0.0)
 
 func raw_attack_value(chemical: bool = false, pvp: bool = false) -> float:
 	var raw := 5+roundi(mode_equipment_stat("CHEM_ATK" if chemical else "ATK",pvp))+roundi((total_attribute("INT" if chemical else "STR")-10.0)*0.2)
@@ -2596,7 +2609,7 @@ func combat_stat_cap(key: String, level: int = -1, job: int = -1) -> float:
 
 func critical_rate() -> float:
 	var extra := maxf(0.0,core_attribute("DEX")-10.0+equipment_stat("DEX"))
-	return clampf(5.0+25.0*extra/(100.0+extra)+support_value("DEX")*0.5+equipment_stat("CRIT_RATE"),0.0,combat_stat_cap("CRIT_RATE"))
+	return clampf(5.0+25.0*extra/(100.0+extra)+support_value("DEX")*0.5+equipment_stat("CRIT_RATE")+potion_value("CRIT_RATE"),0.0,minf(100.0,combat_stat_cap("CRIT_RATE")+potion_value("CRIT_RATE")))
 
 func critical_multiplier() -> float:
 	return clampf(150.0+support_value("CRIT DMG")+equipment_stat("CRIT_DMG"),100.0,combat_stat_cap("CRIT_DMG"))/100.0
@@ -2620,10 +2633,10 @@ func attack_speed_bonus() -> float:
 	var extra := maxf(0.0,core_attribute("AGI")-10.0+equipment_stat("AGI"))
 	var dex_extra := maxf(0.0,total_attribute("DEX")-10.0) if character_job==2 else 0.0
 	var ranger_speed := 30.0*dex_extra/(100.0+dex_extra)
-	return clampf(50.0*extra/(100.0+extra)+minf(20.0,support_value("AGI"))+equipment_stat("ATK_SPEED")+ranger_speed,0.0,combat_stat_cap("ATK_SPEED"))
+	return clampf(50.0*extra/(100.0+extra)+minf(20.0,support_value("AGI"))+equipment_stat("ATK_SPEED")+ranger_speed+potion_value("ATK_SPEED"),0.0,combat_stat_cap("ATK_SPEED")+potion_value("ATK_SPEED"))
 
 func cooldown_reduction() -> float:
-	return clampf(equipment_stat("CDR"),0.0,combat_stat_cap("CDR"))
+	return clampf(equipment_stat("CDR")+potion_value("CDR"),0.0,minf(80.0,combat_stat_cap("CDR")+potion_value("CDR")))
 
 func effective_skill_cooldown(item: Dictionary) -> float:
 	# Dash has its own fixed timer; revive retains the existing fixed cooldown.
@@ -3921,6 +3934,8 @@ func unequip(key: String):
 			return
 
 func sort_bag():
+	forge_primary=-1
+	forge_secondary=-1
 	var items := bag_items.values()
 	bag_items.clear()
 	for entry in items:
@@ -4048,7 +4063,8 @@ func support_buffs(unit: Node3D = null) -> Dictionary:
 func support_value(key: String, unit: Node3D = null) -> float:
 	var buffs := support_buffs(unit)
 	var record: Dictionary = buffs.get(key,{})
-	return float(record.get("amount",0.0)) if float(record.get("remaining",0.0))>0.0 else 0.0
+	var value := float(record.get("amount",0.0)) if float(record.get("remaining",0.0))>0.0 else 0.0
+	return value+(potion_value(key) if unit==null or unit==player else 0.0)
 
 func support_mana_regen(unit: Node3D = null) -> float:
 	if support_value("REGEN",unit)<=0.0:
@@ -6873,6 +6889,7 @@ func city_stock(id: int) -> Array:
 			out.append([FORGE_TYPES[i]+" stone",[2000,1300,1500][i]])
 			out.append([FORGE_TYPES[i]+" protection",[10000,5000,7500][i]])
 		out.append(["Robot boost 1h",15000])
+		out.append(["EXP x2 30m",5000])
 	elif id==6:
 		for lv in range(10,OPEN_LEVEL_CAP+1,10):
 			for part in ACCESSORY_PARTS:
@@ -8060,6 +8077,20 @@ func survival_drop(mob: Node3D, level: int):
 func survival_tick(delta: float):
 	var changed := false
 	var expired := false
+	var pots: Dictionary=survival.get("potions",{})
+	for key in pots.keys():
+		var remaining := float(pots[key].get("remaining",0.0))
+		if remaining>0.0:
+			pots[key]["remaining"]=maxf(0.0,remaining-delta)
+			changed=true
+			if float(pots[key]["remaining"])<=0.0:
+				pots.erase(key)
+				expired=true
+	if float(survival.get("exp_remaining",0.0))>0.0 and character_level<OPEN_LEVEL_CAP and not bool(survival.get("exp_paused",false)):
+		survival["exp_remaining"]=maxf(0.0,float(survival["exp_remaining"])-delta)
+		changed=true
+		expired=expired or float(survival["exp_remaining"])<=0.0
+	survival["heal_cd"]=maxf(0.0,float(survival.get("heal_cd",0.0))-delta)
 	for key in ["vip","robot_buff"]:
 		var old := float(survival.get(key,0.0))
 		if old>0.0:
@@ -8307,7 +8338,7 @@ func normal_equipment_data(item: String) -> Dictionary:
 	if not special.is_empty():
 		var base := str(special["base"])
 		var lv := int(special["level"])
-		var stats := TEST_WEAPONS[base].duplicate(true) if TEST_WEAPONS.has(base) else normal_equipment_data(base).duplicate(true)
+		var stats: Dictionary = TEST_WEAPONS[base].duplicate(true) if TEST_WEAPONS.has(base) else normal_equipment_data(base).duplicate(true)
 		stats["slot"]="Right weapon" if TEST_WEAPONS.has(base) else stats.get("slot","")
 		stats["level"]=lv
 		var mult := 1.0+0.15*int(special["rank"])+0.05*int(special["plus"])
@@ -8350,6 +8381,14 @@ func shop_catalog() -> Array:
 				out.append(shop_offer(REVIVE_SCROLL,TEST_SCROLL_PRICE))
 				for i in range(3):
 					out.append(shop_offer(FORGE_TYPES[i]+" luck",[10,5,5][i]))
+			2:
+				for row in POTION_STOCK:
+					for h in [1,3,5,24]:
+						out.append(shop_offer(str(row[0])+" "+str(h)+"h",h*5))
+			6:
+				for mult in [2,3,5]:
+					for h in ([1,2,5,10,24] if mult==5 else [1,2,5,10]):
+						out.append(shop_offer("EXP x"+str(mult)+" "+str(h)+"h",mult*h*5))
 			7:
 				out.append(shop_offer("Cyber robot",100,"owned",{"key":"robot","speed":0}))
 				out.append(shop_offer("Cyber mount +50%",300,"owned",{"key":"mount","speed":50}))
@@ -8384,7 +8423,7 @@ func shop_catalog() -> Array:
 				out.append(shop_offer("VIP "+str(row[0])+"h",int(row[1]),"timer",{"key":"vip","hours":int(row[0])}))
 	if not shop_cash and shop_mode==2:
 		out.append(shop_offer("Bio nutrient (10 remains)",100,"food"))
-	if not shop_cash and shop_mode in [2,7,6]:
+	if (not shop_cash and shop_mode in [2,7,6]) or (shop_cash and shop_mode==7):
 		var filtered: Array=[]
 		for offer in out:
 			if shop_offer_group(offer)==shop_sub:
@@ -8490,7 +8529,14 @@ func draw_shop_catalog(p: Control):
 			if shop_mode==id:
 				btn.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
 		y+=36
-	if not shop_cash and shop_mode in [2,7,6]:
+	if shop_mode==7:
+		var names := shop_sub_names()
+		for i in range(3):
+			var btn := fixed_button(p,str(names[i]),Vector2(12+i*188,y),Vector2(184,34),func(): shop_sub=i; shop_filter_changed())
+			if shop_sub==i:
+				btn.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
+		y+=38
+	elif not shop_cash and shop_mode in [2,6]:
 		var filter := OptionButton.new()
 		var names := shop_sub_names()
 		for name in names:
@@ -8589,6 +8635,8 @@ func shop_offer_group(offer: Dictionary) -> int:
 		return 1
 	if name.begins_with("Bio nutrient"):
 		return 2
+	if name=="Robot boost 1h":
+		return 1
 	if name.begins_with("VIP "):
 		return 3
 	if SKILL_SCROLLS.has(name) or name==SKILL_EXP_ITEM:
@@ -8776,3 +8824,74 @@ func draw_forge(p: Control):
 func forge_display(name: String) -> String:
 	var d := special_data(name)
 	return str(d["base"])+" R"+str(d["rank"])+" +"+str(d["plus"]) if not d.is_empty() else name
+
+
+func potion_value(key: String) -> float:
+	var pots: Dictionary=survival.get("potions",{})
+	var record: Dictionary=pots.get(key,{})
+	return float(record.get("value",0.0)) if float(record.get("remaining",0.0))>0.0 else 0.0
+
+func usable_consumable(name: String) -> bool:
+	if name in ["HP potion","MP potion","Robot boost 1h","EXP x2 30m"]:
+		return true
+	for row in POTION_STOCK:
+		if name==str(row[0]):
+			return true
+		for h in [1,3,5,24]:
+			if name==str(row[0])+" "+str(h)+"h":
+				return true
+	for mult in [2,3,5]:
+		for h in ([1,2,5,10,24] if mult==5 else [1,2,5,10]):
+			if name=="EXP x"+str(mult)+" "+str(h)+"h":
+				return true
+	return false
+
+func use_consumable(index: int) -> bool:
+	if not active or player_dead or trade_active or not bag_items.has(index):
+		return false
+	var name := item_name(bag_items[index])
+	if not usable_consumable(name):
+		return false
+	if name in ["HP potion","MP potion"]:
+		if float(survival.get("heal_cd",0.0))>0.0 or (combat_health>=max_health() if name=="HP potion" else combat_energy>=max_mana()):
+			return false
+		if not take_item_count(bag_items,index,1):
+			return false
+		survival["heal_cd"]=5.0
+		if name=="HP potion":
+			combat_health=minf(max_health(),combat_health+max_health()*0.25)
+		else:
+			combat_energy=minf(max_mana(),combat_energy+max_mana()*0.25)
+	elif name=="Robot boost 1h":
+		if not bool(survival.get("robot",false)) or not take_item_count(bag_items,index,1):
+			return false
+		survival["robot_buff"]=float(survival.get("robot_buff",0.0))+3600.0
+	elif name.begins_with("EXP x"):
+		var bits := name.split(" ")
+		var mult := int(bits[1].substr(1))
+		var duration := 1800 if bits[2]=="30m" else int(bits[2].trim_suffix("h"))*3600
+		var remaining := float(survival.get("exp_remaining",0.0))
+		if remaining>0.0 and int(survival.get("exp_multiplier",1))!=mult:
+			combat_message(tr3("ยังมีใบ EXP ระดับอื่นทำงานอยู่","A different EXP multiplier is active","其他经验倍率仍有效"))
+			return false
+		if not take_item_count(bag_items,index,1):
+			return false
+		survival["exp_multiplier"]=mult
+		survival["exp_remaining"]=remaining+duration
+	else:
+		for row in POTION_STOCK:
+			var prefix := str(row[0])
+			if name!=prefix and not name.begins_with(prefix+" "):
+				continue
+			var duration := 1800 if name==prefix else int(name.substr(prefix.length()+1).trim_suffix("h"))*3600
+			if not take_item_count(bag_items,index,1):
+				return false
+			var pots: Dictionary=survival.get("potions",{})
+			var key := str(row[2])
+			var old: Dictionary=pots.get(key,{})
+			pots[key]={"value":int(row[3]),"remaining":float(old.get("remaining",0.0))+duration}
+			survival["potions"]=pots
+			break
+	save_character_progress()
+	draw_bag()
+	return true

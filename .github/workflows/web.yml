@@ -1969,6 +1969,17 @@ jobs:
                   fail("Blacksmith remote action denied")
                   return
               print("PASS: Physical blacksmith requirement, enhancement consumes gold and stones")
+              scene.toggle_bag()
+              scene.survival={}
+              scene.bag_items={0:{"item":"Attack buff","count":2,"stackable":true}}
+              if not scene.use_consumable(0) or not scene.use_consumable(0) or scene.potion_value("DMG")!=20.0 or scene.survival["potions"]["DMG"]["remaining"]!=3600.0:
+                  fail("Buff potions must stack duration, not power")
+                  return
+              scene.survival_tick(1.0)
+              if scene.survival["potions"]["DMG"]["remaining"]!=3599.0:
+                  fail("Potion online timer invalid")
+                  return
+              print("PASS: Potion use and duration stacking")
               print("PASS: Top-right minimap, aligned bag, target locks and five bounded zoom levels")
               quit(0)
           EOF
