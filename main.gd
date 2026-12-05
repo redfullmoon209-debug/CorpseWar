@@ -262,19 +262,21 @@ const DASH_DISTANCES := [5.0,5.75,6.5,7.25,8.0]
 const DASH_SPEED_TIMES := [2.5,2.75,3.0,3.25,3.5]
 const DASH_SPEED_PERCENT := 20.0
 const DASH_DETAIL_ID := -2
-const MAX_CHARACTER_LEVEL := 400
+const MAX_CHARACTER_LEVEL := 1000
+const LEGACY_STAT_CAP_LEVEL := 400
+const ENDGAME_GEAR_POWER := 6.0
 const OPEN_LEVEL_CAP := 100
 # Endgame hard caps: beginner, Striker, Ranger, Catalyst, Specialist.
 const ENDGAME_ATK_SPEED_CAP := [100.0,100.0,60.0,50.0,50.0]
 const ENDGAME_CRIT_RATE_CAP := [40.0,40.0,60.0,30.0,30.0]
 const ENDGAME_CRIT_DAMAGE_CAP := [200.0,200.0,300.0,180.0,180.0]
-const ENDGAME_CDR_CAP := [20.0,20.0,25.0,40.0,40.0]
+const ENDGAME_CDR_CAP := [20.0,20.0,25.0,40.0,50.0]
 # Balance contract: unbuffed starter sword 15 DMG, normal mob 100 HP, 0.65s attack cooldown.
 # Seven hits; budget 15s per ordinary kill including movement, target acquisition and avoidance.
 # Target hours by band: 0.375, 1, 3, 5, 8, 20, 40, 80, 160, 320, 640 (Lv1->100).
 # EXP reward and mob HP never scale to player equipment or damage. No buff, party or AOE bonuses in baseline.
-# Lv101-400 remain locked; retain the earlier post-100 curve shape including Lv130+ ramp.
-# Index 0 = Lv.1 -> 2; Lv.400 has no next level. Timing is a target, pending actual playtests.
+# Lv101-1000 remain locked. Retain the original Lv1-400 EXP curve and extend monotonically.
+# Index 0 = Lv.1 -> 2; Lv.1000 has no next level. Post-launch timing is provisional.
 const EXP_TABLE := [
 	450, 525, 600, 675, 750, 825, 900, 975, 1050, 1655,
 	2815, 2865, 2920, 2975, 3025, 3080, 3135, 3185, 3240, 8280,
@@ -316,6 +318,66 @@ const EXP_TABLE := [
 	1445746115, 1462408585, 1479202015, 1496126955, 1513184500, 1530374645, 1547697935, 1565154915, 1582746140, 1600472145,
 	1618333480, 1636330690, 1654464325, 1672734920, 1691143035, 1709689205, 1728373430, 1747196805, 1766159880, 1785262645,
 	1804506200, 1823890540, 1843417305, 1863085400, 1882896465, 1902850500, 1922948595, 1943190750, 1963577510,
+	1984108270, 2004783030, 2025601790, 2046564550, 2067671310, 2088922070, 2110316830, 2131855590, 2153538350, 2175365110,
+	2197335870, 2219450630, 2241709390, 2264112150, 2286658910, 2309349670, 2332184430, 2355163190, 2378285950, 2401552710,
+	2424963470, 2448518230, 2472216990, 2496059750, 2520046510, 2544177270, 2568452030, 2592870790, 2617433550, 2642140310,
+	2666991070, 2691985830, 2717124590, 2742407350, 2767834110, 2793404870, 2819119630, 2844978390, 2870981150, 2897127910,
+	2923418670, 2949853430, 2976432190, 3003154950, 3030021710, 3057032470, 3084187230, 3111485990, 3138928750, 3166515510,
+	3194246270, 3222121030, 3250139790, 3278302550, 3306609310, 3335060070, 3363654830, 3392393590, 3421276350, 3450303110,
+	3479473870, 3508788630, 3538247390, 3567850150, 3597596910, 3627487670, 3657522430, 3687701190, 3718023950, 3748490710,
+	3779101470, 3809856230, 3840754990, 3871797750, 3902984510, 3934315270, 3965790030, 3997408790, 4029171550, 4061078310,
+	4093129070, 4125323830, 4157662590, 4190145350, 4222772110, 4255542870, 4288457630, 4321516390, 4354719150, 4388065910,
+	4421556670, 4455191430, 4488970190, 4522892950, 4556959710, 4591170470, 4625525230, 4660023990, 4694666750, 4729453510,
+	4764384270, 4799459030, 4834677790, 4870040550, 4905547310, 4941198070, 4976992830, 5012931590, 5049014350, 5085241110,
+	5121611870, 5158126630, 5194785390, 5231588150, 5268534910, 5305625670, 5342860430, 5380239190, 5417761950, 5455428710,
+	5493239470, 5531194230, 5569292990, 5607535750, 5645922510, 5684453270, 5723128030, 5761946790, 5800909550, 5840016310,
+	5879267070, 5918661830, 5958200590, 5997883350, 6037710110, 6077680870, 6117795630, 6158054390, 6198457150, 6239003910,
+	6279694670, 6320529430, 6361508190, 6402630950, 6443897710, 6485308470, 6526863230, 6568561990, 6610404750, 6652391510,
+	6694522270, 6736797030, 6779215790, 6821778550, 6864485310, 6907336070, 6950330830, 6993469590, 7036752350, 7080179110,
+	7123749870, 7167464630, 7211323390, 7255326150, 7299472910, 7343763670, 7388198430, 7432777190, 7477499950, 7522366710,
+	7567377470, 7612532230, 7657830990, 7703273750, 7748860510, 7794591270, 7840466030, 7886484790, 7932647550, 7978954310,
+	8025405070, 8071999830, 8118738590, 8165621350, 8212648110, 8259818870, 8307133630, 8354592390, 8402195150, 8449941910,
+	8497832670, 8545867430, 8594046190, 8642368950, 8690835710, 8739446470, 8788201230, 8837099990, 8886142750, 8935329510,
+	8984660270, 9034135030, 9083753790, 9133516550, 9183423310, 9233474070, 9283668830, 9334007590, 9384490350, 9435117110,
+	9485887870, 9536802630, 9587861390, 9639064150, 9690410910, 9741901670, 9793536430, 9845315190, 9897237950, 9949304710,
+	10001515470, 10053870230, 10106368990, 10159011750, 10211798510, 10264729270, 10317804030, 10371022790, 10424385550, 10477892310,
+	10531543070, 10585337830, 10639276590, 10693359350, 10747586110, 10801956870, 10856471630, 10911130390, 10965933150, 11020879910,
+	11075970670, 11131205430, 11186584190, 11242106950, 11297773710, 11353584470, 11409539230, 11465637990, 11521880750, 11578267510,
+	11634798270, 11691473030, 11748291790, 11805254550, 11862361310, 11919612070, 11977006830, 12034545590, 12092228350, 12150055110,
+	12208025870, 12266140630, 12324399390, 12382802150, 12441348910, 12500039670, 12558874430, 12617853190, 12676975950, 12736242710,
+	12795653470, 12855208230, 12914906990, 12974749750, 13034736510, 13094867270, 13155142030, 13215560790, 13276123550, 13336830310,
+	13397681070, 13458675830, 13519814590, 13581097350, 13642524110, 13704094870, 13765809630, 13827668390, 13889671150, 13951817910,
+	14014108670, 14076543430, 14139122190, 14201844950, 14264711710, 14327722470, 14390877230, 14454175990, 14517618750, 14581205510,
+	14644936270, 14708811030, 14772829790, 14836992550, 14901299310, 14965750070, 15030344830, 15095083590, 15159966350, 15224993110,
+	15290163870, 15355478630, 15420937390, 15486540150, 15552286910, 15618177670, 15684212430, 15750391190, 15816713950, 15883180710,
+	15949791470, 16016546230, 16083444990, 16150487750, 16217674510, 16285005270, 16352480030, 16420098790, 16487861550, 16555768310,
+	16623819070, 16692013830, 16760352590, 16828835350, 16897462110, 16966232870, 17035147630, 17104206390, 17173409150, 17242755910,
+	17312246670, 17381881430, 17451660190, 17521582950, 17591649710, 17661860470, 17732215230, 17802713990, 17873356750, 17944143510,
+	18015074270, 18086149030, 18157367790, 18228730550, 18300237310, 18371888070, 18443682830, 18515621590, 18587704350, 18659931110,
+	18732301870, 18804816630, 18877475390, 18950278150, 19023224910, 19096315670, 19169550430, 19242929190, 19316451950, 19390118710,
+	19463929470, 19537884230, 19611982990, 19686225750, 19760612510, 19835143270, 19909818030, 19984636790, 20059599550, 20134706310,
+	20209957070, 20285351830, 20360890590, 20436573350, 20512400110, 20588370870, 20664485630, 20740744390, 20817147150, 20893693910,
+	20970384670, 21047219430, 21124198190, 21201320950, 21278587710, 21355998470, 21433553230, 21511251990, 21589094750, 21667081510,
+	21745212270, 21823487030, 21901905790, 21980468550, 22059175310, 22138026070, 22217020830, 22296159590, 22375442350, 22454869110,
+	22534439870, 22614154630, 22694013390, 22774016150, 22854162910, 22934453670, 23014888430, 23095467190, 23176189950, 23257056710,
+	23338067470, 23419222230, 23500520990, 23581963750, 23663550510, 23745281270, 23827156030, 23909174790, 23991337550, 24073644310,
+	24156095070, 24238689830, 24321428590, 24404311350, 24487338110, 24570508870, 24653823630, 24737282390, 24820885150, 24904631910,
+	24988522670, 25072557430, 25156736190, 25241058950, 25325525710, 25410136470, 25494891230, 25579789990, 25664832750, 25750019510,
+	25835350270, 25920825030, 26006443790, 26092206550, 26178113310, 26264164070, 26350358830, 26436697590, 26523180350, 26609807110,
+	26696577870, 26783492630, 26870551390, 26957754150, 27045100910, 27132591670, 27220226430, 27308005190, 27395927950, 27483994710,
+	27572205470, 27660560230, 27749058990, 27837701750, 27926488510, 28015419270, 28104494030, 28193712790, 28283075550, 28372582310,
+	28462233070, 28552027830, 28641966590, 28732049350, 28822276110, 28912646870, 29003161630, 29093820390, 29184623150, 29275569910,
+	29366660670, 29457895430, 29549274190, 29640796950, 29732463710, 29824274470, 29916229230, 30008327990, 30100570750, 30192957510,
+	30285488270, 30378163030, 30470981790, 30563944550, 30657051310, 30750302070, 30843696830, 30937235590, 31030918350, 31124745110,
+	31218715870, 31312830630, 31407089390, 31501492150, 31596038910, 31690729670, 31785564430, 31880543190, 31975665950, 32070932710,
+	32166343470, 32261898230, 32357596990, 32453439750, 32549426510, 32645557270, 32741832030, 32838250790, 32934813550, 33031520310,
+	33128371070, 33225365830, 33322504590, 33419787350, 33517214110, 33614784870, 33712499630, 33810358390, 33908361150, 34006507910,
+	34104798670, 34203233430, 34301812190, 34400534950, 34499401710, 34598412470, 34697567230, 34796865990, 34896308750, 34995895510,
+	35095626270, 35195501030, 35295519790, 35395682550, 35495989310, 35596440070, 35697034830, 35797773590, 35898656350, 35999683110,
+	36100853870, 36202168630, 36303627390, 36405230150, 36506976910, 36608867670, 36710902430, 36813081190, 36915403950, 37017870710,
+	37120481470, 37223236230, 37326134990, 37429177750, 37532364510, 37635695270, 37739170030, 37842788790, 37946551550, 38050458310,
+	38154509070, 38258703830, 38363042590, 38467525350, 38572152110, 38676922870, 38781837630, 38886896390, 38992099150, 39097445910,
+	39202936670, 39308571430, 39414350190, 39520272950, 39626339710, 39732550470, 39838905230, 39945403990, 40052046750, 40158833510
 ]
 # Growth rows: beginner, Striker, Ranger, Catalyst, Specialist (STR, STA, INT, DEX, AGI).
 # Same base attributes for all classes. Weapon style, reach and skills determine combat output.
@@ -467,7 +529,7 @@ var combat_health_label: Label
 var support_status: Label
 const SKILL_JOBS := [["เริ่มต้น","Starter","初始"],["Striker","Striker","Striker"],["Ranger","Ranger","Ranger"],["Catalyst","Catalyst","Catalyst"],["Specialist","Specialist","Specialist"]]
 # Imported from NexTgenLeo 5defc188aa188ce10d155034966fb36f24aadf17: data/balance.json and data/nextgen_class_design.json.
-const SOURCE_CLASS_DESIGN := {"version":1,"progression":{"beginner_until":10,"class_unlock_level":10,"launch_level_cap":100,"planned_level_cap":400,"require_unequip":true,"manual_stat_allocation":false},"classes":[{"id":"Striker","paths":{"AOE":"greatsword","Single":"dual_swords"}},{"id":"Catalyst","paths":{"AOE":"bottle_lighter","Single":"dual_chemical_bottles"},"single_weapon_provisional":true},{"id":"Ranger","paths":{"AOE":"two_handed_gun","Single":"dual_guns"}},{"id":"Specialist","paths":{"AOE":"energy_hammer","Single":"mechanical_gauntlets"},"support":true}],"branches":{"ids":["DMG","DEF"],"mixed_allocation":true},"sp":{"pve_only":true},"pp":{"pvp_multiplier":1,"pve_weakness_multiplier":0.2,"defense_pvp_only":true},"slots":{"attack_total":7,"attack_free":3,"buffs_separate":true},"ui":{"reference":[960,540],"window":[5,73.5,710,393],"languages":["th","en","zh"],"opacity":0.8,"inventory":{"total":400,"free":200},"skill_split":[40,60],"skill_vertical_split":[80,20]},"implementation_status":"design_contract_only; runtime migration and testing pending"}
+const SOURCE_CLASS_DESIGN := {"version":1,"progression":{"beginner_until":10,"class_unlock_level":10,"launch_level_cap":100,"planned_level_cap":1000,"require_unequip":true,"manual_stat_allocation":false},"classes":[{"id":"Striker","paths":{"AOE":"greatsword","Single":"dual_swords"}},{"id":"Catalyst","paths":{"AOE":"bottle_lighter","Single":"dual_chemical_bottles"},"single_weapon_provisional":true},{"id":"Ranger","paths":{"AOE":"two_handed_gun","Single":"dual_guns"}},{"id":"Specialist","paths":{"AOE":"energy_hammer","Single":"mechanical_gauntlets"},"support":true}],"branches":{"ids":["DMG","DEF"],"mixed_allocation":true},"sp":{"pve_only":true},"pp":{"pvp_multiplier":1,"pve_weakness_multiplier":0.2,"defense_pvp_only":true},"slots":{"attack_total":7,"attack_free":3,"buffs_separate":true},"ui":{"reference":[960,540],"window":[5,73.5,710,393],"languages":["th","en","zh"],"opacity":0.8,"inventory":{"total":400,"free":200},"skill_split":[40,60],"skill_vertical_split":[80,20]},"implementation_status":"design_contract_only; runtime migration and testing pending"}
 const SOURCE_WEAPONS := {"sword":{"name":"ดาบเริ่มต้น","price":80,"sell":20,"stack":1,"kind":"equipment","slot":"weapon","icon":"/","rarity":"Rare","profession":"Red","weapon_type":1,"compatible":[],"tier":1},"spear":{"name":"ทวน","price":80,"sell":20,"stack":1,"kind":"equipment","slot":"weapon","icon":"W","rarity":"Rare","profession":"Red","weapon_type":1,"compatible":[],"tier":1},"dual_sword":{"name":"ดาบคู่ · มือขวา","price":80,"sell":20,"stack":1,"kind":"equipment","slot":"weapon","icon":"W","rarity":"Rare","profession":"Red","weapon_type":2,"compatible":["offhand_blade"],"tier":1},"greatsword":{"name":"ดาบใหญ่","price":80,"sell":20,"stack":1,"kind":"equipment","slot":"weapon","icon":"W","rarity":"Rare","profession":"Red","weapon_type":1,"compatible":[],"tier":1},"dual_pistol":{"name":"ปืนคู่ · มือขวา","price":80,"sell":20,"stack":1,"kind":"equipment","slot":"weapon","icon":"W","rarity":"Rare","profession":"Purple","weapon_type":2,"compatible":["pistol_left"],"tier":1},"offhand_blade":{"name":"ดาบคู่ · มือซ้าย","price":65,"sell":16,"stack":1,"kind":"equipment","slot":"weapon_left","icon":"◁","rarity":"Uncommon","profession":"Red","weapon_type":2,"compatible":[],"tier":1},"bomb_large":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"ลูกบอลระเบิดใหญ่","slot":"weapon","profession":"Blue","weapon_type":1,"compatible":[],"tier":1},"chemical_orb_pair":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"ลูกบอลสารเคมี · มือขวา","slot":"weapon","profession":"Blue","weapon_type":2,"compatible":["chemical_orb_left"],"tier":1},"chemical_orb_left":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"ลูกบอลสารเคมี · มือซ้าย","slot":"weapon_left","profession":"Blue","weapon_type":2,"compatible":[],"tier":1},"grenade_launcher":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"ปืนยิงระเบิด","slot":"weapon","profession":"Purple","weapon_type":1,"compatible":[],"tier":1},"pistol_left":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"ปืนคู่ · มือซ้าย","slot":"weapon_left","profession":"Purple","weapon_type":2,"compatible":[],"tier":1},"sniper":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"ปืนสไนเปอร์","slot":"weapon","profession":"Purple","weapon_type":2,"compatible":["scope"],"tier":1},"crossbow":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"หน้าไม้","slot":"weapon","profession":"Purple","weapon_type":2,"compatible":["scope"],"tier":1},"scope":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"สโคป","slot":"weapon_left","profession":"Purple","weapon_type":2,"compatible":[],"tier":1}}
 const SOURCE_BASIC_ATTACK := {"name":"Claymore","cost":0,"cooldown":0.65,"range":2.6,"power":1,"radius":0}
 const CLASS_WEAPON_NAMES := [[["ดาบเริ่มต้น (Claymore)","Starter sword (Claymore)","初始剑"],["ดาบเริ่มต้น (Claymore)","Starter sword (Claymore)","初始剑"]],[["ดาบใหญ่","Greatsword","巨剑"],["ดาบคู่","Dual swords","双剑"]],[["ปืนสองมือ","Two-handed gun","双手枪"],["ปืนคู่","Dual guns","双枪"]],[["ขวดสารเคมี + ไฟแช็ก","Bottle + lighter","化学瓶与点火器"],["ขวดสารเคมีคู่ (ชั่วคราว)","Dual chemical bottles (provisional)","双化学瓶（暂定）"]],[["ค้อนพลังงาน (ประชิด AOE)","Energy hammer (melee AOE)","近战范围能量锤"],["หมัดจักรกล (ประชิด)","Mechanical fists (melee)","机械近战拳套"]]]
@@ -2595,7 +2657,11 @@ func skill_damage(power: float, job: int = 0, pvp: bool = false) -> int:
 	return maxi(1,roundi(raw_attack_value(job==3,pvp)*power))
 
 func level_bonus_progress(level: int = -1) -> float:
-	return float(clampi(character_level if level<0 else level,1,MAX_CHARACTER_LEVEL)-1)/float(MAX_CHARACTER_LEVEL-1)
+	var lv := clampi(character_level if level<0 else level,1,MAX_CHARACTER_LEVEL)
+	var launch_progress := float(OPEN_LEVEL_CAP-1)/float(LEGACY_STAT_CAP_LEVEL-1)
+	if lv<=OPEN_LEVEL_CAP:
+		return float(lv-1)/float(LEGACY_STAT_CAP_LEVEL-1)
+	return lerpf(launch_progress,1.0,float(lv-OPEN_LEVEL_CAP)/float(MAX_CHARACTER_LEVEL-OPEN_LEVEL_CAP))
 
 func combat_stat_cap(key: String, level: int = -1, job: int = -1) -> float:
 	var cls := clampi(character_job if job<0 else job,0,4)
@@ -2604,7 +2670,12 @@ func combat_stat_cap(key: String, level: int = -1, job: int = -1) -> float:
 		"ATK_SPEED": return lerpf(0.0,float(ENDGAME_ATK_SPEED_CAP[cls]),progress)
 		"CRIT_RATE": return lerpf(5.0,float(ENDGAME_CRIT_RATE_CAP[cls]),progress)
 		"CRIT_DMG": return lerpf(150.0,float(ENDGAME_CRIT_DAMAGE_CAP[cls]),progress)
-		"CDR": return lerpf(0.0,float(ENDGAME_CDR_CAP[cls]),progress)
+		"CDR":
+			if cls==4:
+				var lv := clampi(character_level if level<0 else level,1,MAX_CHARACTER_LEVEL)
+				var launch_cdr := 40.0*float(OPEN_LEVEL_CAP-1)/float(LEGACY_STAT_CAP_LEVEL-1)
+				return 40.0*float(lv-1)/float(LEGACY_STAT_CAP_LEVEL-1) if lv<=OPEN_LEVEL_CAP else lerpf(launch_cdr,float(ENDGAME_CDR_CAP[cls]),float(lv-OPEN_LEVEL_CAP)/float(MAX_CHARACTER_LEVEL-OPEN_LEVEL_CAP))
+			return lerpf(0.0,float(ENDGAME_CDR_CAP[cls]),progress)
 	return 0.0
 
 func critical_rate() -> float:
@@ -8345,6 +8416,8 @@ func normal_equipment_data(item: String) -> Dictionary:
 		for key in ["ATK","CHEM_ATK","DEF","HP","MP","STR","STA","INT","DEX","AGI"]:
 			if stats.has(key):
 				stats[key]=float(stats[key])*mult*(maxf(1.0,float(lv)/10.0) if TEST_WEAPONS.has(base) else 1.0)
+		if lv>OPEN_LEVEL_CAP:
+			return planned_special_stats(stats,special)
 		return stats
 	if item.begins_with("Normal Lv."):
 		var bits := item.split(" ")
@@ -8895,3 +8968,44 @@ func use_consumable(index: int) -> bool:
 	save_character_progress()
 	draw_bag()
 	return true
+
+
+# Endgame equipment budget, independent of meshes and temporary buffs.
+# Only the class's principal attack is budgeted to six times naked attack.
+func naked_power_at(level: int, job: int = 1) -> Dictionary:
+	var str_delta := core_attribute("STR",level,job)-10.0
+	var sta_delta := core_attribute("STA",level,job)-10.0
+	var int_delta := core_attribute("INT",level,job)-10.0
+	return {"HP":100.0+sta_delta*4.0,"MP":100.0+int_delta*3.0,"ATK":5.0+roundi(str_delta*0.2),"CHEM_ATK":5.0+roundi(int_delta*0.2),"DEF":floorf(sta_delta*0.2),"CHEM_DEF":floorf(int_delta*0.15)}
+
+func full_gear_budget(level: int, job: int = 1) -> Dictionary:
+	var base := naked_power_at(level,job)
+	for key in base.keys():
+		base[key]=float(base[key])*(ENDGAME_GEAR_POWER-1.0)
+	return base
+
+func planned_special_stats(stats: Dictionary, item: Dictionary) -> Dictionary:
+	var lv := int(item["level"])
+	var c := int(item["category"])
+	var rank := int(item["rank"])
+	var plus := int(item["plus"])
+	var mult := 1.0+0.15*rank+0.05*plus
+	var progress := clampf(float(lv-OPEN_LEVEL_CAP)/float(MAX_CHARACTER_LEVEL-OPEN_LEVEL_CAP),0.0,1.0)
+	var budget := full_gear_budget(MAX_CHARACTER_LEVEL)
+	var factor := mult/(2.5 if c==0 else 2.25)
+	var target: Dictionary={}
+	var start: Dictionary={}
+	if c==0:
+		var key := "CHEM_ATK" if int(stats.get("job",0))==3 else "ATK"
+		target[key]=float(budget[key])*0.8*factor
+		start[key]=18.0*float(OPEN_LEVEL_CAP)/10.0*mult
+	elif c==1:
+		target={"HP":float(budget["HP"])*0.8/5.0*factor,"MP":float(budget["MP"])*0.7/5.0*factor,"DEF":float(budget["DEF"])*0.9/5.0*factor,"CHEM_DEF":float(budget["CHEM_DEF"])*0.9/5.0*factor}
+		start["DEF"]=float(OPEN_LEVEL_CAP)*0.2*mult
+	else:
+		target={"HP":float(budget["HP"])*0.2/3.0*factor,"MP":float(budget["MP"])*0.3/3.0*factor,"ATK":float(budget["ATK"])*0.2/3.0*factor,"CHEM_ATK":float(budget["CHEM_ATK"])*0.2/3.0*factor,"DEF":float(budget["DEF"])*0.1/3.0*factor,"CHEM_DEF":float(budget["CHEM_DEF"])*0.1/3.0*factor}
+		start["STA"]=float(OPEN_LEVEL_CAP)*0.05*mult
+		target["STA"]=0.0
+	for key in target:
+		stats[key]=lerpf(float(start.get(key,0.0)),float(target[key]),progress)
+	return stats
