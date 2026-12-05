@@ -105,6 +105,12 @@ var shop_mode := -1
 var city_choice := -1
 var city_destination := -1
 var vip_test := false
+var survival: Dictionary = {}
+var survival_tab := 0
+var survival_elapsed := 0.0
+var riding := false
+var death_gold_lost := 0
+var mutant_visual: MeshInstance3D
 var storage_remote := false
 var recent_combat := 0.0
 var market_tab := 0
@@ -730,6 +736,9 @@ func load_character(record: Dictionary):
 	market_receipts = record.get("market_receipts",[]).duplicate(true)
 	market_history = record.get("market_history",[]).duplicate(true)
 	vip_test=false
+	survival=record.get("survival",{}).duplicate(true)
+	test_cash=int(record.get("test_cash",100))
+	riding=false
 	storage_remote=false
 
 func character_selection(index: int = -1):
@@ -913,6 +922,8 @@ func save_character_progress() -> bool:
 		record["incoming_friends"] = incoming_friends.duplicate()
 		record["outgoing_friends"] = outgoing_friends.duplicate()
 		record["guild"] = local_guild.duplicate(true)
+		record["survival"] = survival.duplicate(true)
+		record["test_cash"] = test_cash
 		record["market_listings"] = market_listings.duplicate(true)
 		record["market_receipts"] = market_receipts.duplicate(true)
 		record["market_history"] = market_history.duplicate(true)
@@ -1136,6 +1147,7 @@ func core_kill_rewards(mob: Node3D):
 		return
 	var level := int(mob.get_meta("level",1))
 	gold += 10+2*level
+	survival_drop(mob,level)
 	if character_level>=CORE_REQUIRED_LEVEL and character_job>0 and not core_quest_claimed and not bool(mob.get_meta("is_boss",false)) and not bool(mob.get_meta("is_elite",false)):
 		core_quest_kills = mini(CORE_QUEST_KILLS,core_quest_kills+1)
 	var tier := core_drop_tier(mob,randf())
@@ -1825,7 +1837,7 @@ func apply_gameplay_layout(extent: Vector2):
 	fit_centered(bag,design,extent)
 	if is_instance_valid(bag_content):
 		layout_split_bag()
-	var menu_design := Vector2(704,1100) if layout_portrait and hud_menu_kind in [1,2,6] else Vector2(720,400)
+	var menu_design := Vector2(704,1100) if layout_portrait and hud_menu_kind in [1,2,6,7] else Vector2(720,400)
 	hud_menu_panel.size = menu_design
 	fit_centered(hud_menu_panel,menu_design,extent)
 	if hud_menu_open():
@@ -2092,7 +2104,7 @@ func close_hud_menu():
 		hud_menu_panel.hide()
 
 func open_hud_menu(kind: int):
-	if not active or player_dead or trade_active or trade_request_seconds>0.0 or kind<0 or kind>6:
+	if not active or player_dead or trade_active or trade_request_seconds>0.0 or kind<0 or kind>7:
 		return
 	set_hud_menu_expanded(false)
 	if hud_menu_open() and hud_menu_kind==kind:
@@ -2125,8 +2137,8 @@ func draw_hud_menu():
 		child.queue_free()
 	hud_menu_content = Control.new()
 	at(hud_menu_panel,hud_menu_content,Vector2.ZERO,hud_menu_panel.size)
-	var titles := [tr3("ร้านค้า","Shop","商店"),tr3("เควส","Quest","任务"),tr3("โซเชียล","Social","社交"),tr3("แผนที่","Map","地图"),tr3("จัดอันดับ","Ranking","排行"),tr3("ประกาศจากเซิร์ฟเวอร์","Server notices","服务器公告"),tr3("ตั้งค่า","Settings","设置")]
-	var design := Vector2(704,1100) if layout_portrait and hud_menu_kind in [1,2,6] else Vector2(720,400)
+	var titles := [tr3("ร้านค้า","Shop","商店"),tr3("เควส","Quest","任务"),tr3("โซเชียล","Social","社交"),tr3("แผนที่","Map","地图"),tr3("จัดอันดับ","Ranking","排行"),tr3("ประกาศจากเซิร์ฟเวอร์","Server notices","服务器公告"),tr3("ตั้งค่า","Settings","设置"),tr3("ระบบเอาชีวิตรอด","Survival services","生存服务")]
+	var design := Vector2(704,1100) if layout_portrait and hud_menu_kind in [1,2,6,7] else Vector2(720,400)
 	hud_menu_panel.size = design
 	hud_menu_content.size = design
 	fit_centered(hud_menu_panel,design,responsive_size if responsive_size.x>0 else get_viewport().get_visible_rect().size)
@@ -2145,6 +2157,7 @@ func draw_hud_menu():
 		4: label_at(hud_menu_content,tr3("ระบบจัดอันดับออนไลน์ยังไม่เปิด","Online ranking not yet available","在线排行尚未开放"),Vector2(16,70),Vector2(688,60))
 		5: label_at(hud_menu_content,tr3("ยังไม่มีประกาศจากเซิร์ฟเวอร์","No server announcements available","暂无服务器公告"),Vector2(16,70),Vector2(688,60))
 		6: draw_hud_settings()
+		7: draw_survival()
 
 func draw_hud_world_map():
 	if in_training_map:
@@ -2469,7 +2482,7 @@ func core_attribute(key: String, level: int = -1, job: int = -1) -> float:
 	return 10.0+floorf(float(early)*float(ATTRIBUTE_GROWTH[0][index])+float(later)*float(ATTRIBUTE_GROWTH[1 if cls==0 else cls][index]))
 
 func total_attribute(key: String) -> float:
-	return core_attribute(key)+equipment_stat(key)+support_value(key)
+	return core_attribute(key)+equipment_stat(key)+support_value(key)+mutant_stat(key)
 
 # Combat mode is determined by the target, never by a global speed toggle.
 func mode_equipment_stat(key: String, pvp: bool = false) -> float:
@@ -2483,7 +2496,7 @@ func mode_support_value(key: String, pvp: bool = false, unit: Node3D = null) -> 
 
 func raw_attack_value(chemical: bool = false, pvp: bool = false) -> float:
 	var raw := 5+roundi(mode_equipment_stat("CHEM_ATK" if chemical else "ATK",pvp))+roundi((total_attribute("INT" if chemical else "STR")-10.0)*0.2)
-	return maxf(1.0,float(raw)*(1.0+mode_support_value("DMG",pvp)/100.0)*(1.0+mode_support_value("POWER SURGE",pvp)/100.0))
+	return maxf(1.0,float(raw)*(1.0+mode_support_value("DMG",pvp)/100.0)*(1.0+mode_support_value("POWER SURGE",pvp)/100.0)*(1.1 if not pvp and float(survival.get("robot_buff",0.0))>0.0 and bool(survival.get("robot",false)) else 1.0))
 
 func base_damage(pvp: bool = false) -> int:
 	return maxi(1,roundi(raw_attack_value(false,pvp)))
@@ -5072,6 +5085,8 @@ func cast_skill_slot(index: int):
 		award_skill_exp(id)
 
 func perform_combat_attack(reach: float, radius: float, power: float, id: int) -> bool:
+	if riding:
+		return false
 	if id>=0 and (not skill_matches_class(id) or not can_use_weapon_branch(id)):
 		return false
 	if target_is_player(locked_player):
@@ -5609,7 +5624,7 @@ func update_death_ui():
 	var source_type := tr3("ผู้เล่น","Player","玩家") if death_source_type=="player" else tr3("มอนสเตอร์","Monster","怪物")
 	if death_source_type=="gm":
 		source_type = tr3("คำสั่งทดสอบ","Test command","测试指令")
-	death_cause.text = tr3("สาเหตุการตาย: ","Killed by: ","死亡原因：")+source_type+"  "+death_source+"\n"+tr3("ความเสียหายครั้งสุดท้าย: ","Final damage: ","最后伤害：")+str(death_damage)
+	death_cause.text = tr3("สาเหตุการตาย: ","Killed by: ","死亡原因：")+source_type+"  "+death_source+"\n"+tr3("ความเสียหายครั้งสุดท้าย: ","Final damage: ","最后伤害：")+str(death_damage)+" | -"+str(death_gold_lost)+" G"
 	var count := revive_scroll_count()
 	death_scroll_button.text = tr3("ใช้ใบชุบ","Use revive scroll","使用复活券")+" ("+str(count)+")"
 	death_scroll_button.disabled = count<=0
@@ -5639,6 +5654,8 @@ func receive_player_damage(raw_damage: float, attacker: String, source_type: Str
 	var pvp := source_type.to_lower() in ["player","pvp"]
 	var result := damage_breakdown(raw_damage,chemical_defense(pvp) if chemical else player_defense(pvp),flat_pen,pct_pen,1.0,1.0,block_pct)
 	var damage := int(result["actual"])
+	if damage>0:
+		riding=false
 	combat_health = maxf(0.0,combat_health-float(damage))
 	show_damage_breakdown(player,damage,3 if chemical else 0,false,int(result["armor"]),block_pct,true)
 	if combat_health<=0.0:
@@ -5654,6 +5671,12 @@ func enter_player_death(attacker: String, source_type: String, damage: int):
 	if player_dead:
 		return
 	player_dead = true
+	riding=false
+	death_gold_lost=0
+	if source_type.to_lower() not in ["gm","arena","event","training"] and not in_training_map:
+		death_gold_lost=floori(float(gold)*0.02)
+		gold-=death_gold_lost
+		save_character_progress()
 	set_hud_menu_expanded(false)
 	close_hud_menu()
 	clear_trade_request()
@@ -5982,6 +6005,7 @@ func _process(delta):
 		if is_instance_valid(creation_name) and creation_name.is_inside_tree() and is_instance_valid(creation_confirm) and creation_name.text != creation_last_checked:
 			validate_creation_name()
 		return
+	survival_tick(delta)
 	if hud_editing:
 		return
 	if player_dead:
@@ -6019,7 +6043,7 @@ func _process(delta):
 	if motion_duration>0.0:
 		advance_combat_motion(delta)
 	elif direction.length() > 0.05:
-		player.position += direction*lerpf(2.5,7.0,axis.length())*(1.0+lerpf(support_value("SPEED"),run_speed_bonus(),axis.length())/100.0)*delta
+		player.position += direction*lerpf(2.5,7.0,axis.length())*(1.0+(float(survival.get("mount_speed",0)) if riding else lerpf(support_value("SPEED"),run_speed_bonus(),axis.length()))/100.0)*delta
 		player.position.x = clampf(player.position.x,-map_walk_limit(),map_walk_limit())
 		player.position.z = clampf(player.position.z,-map_walk_limit(),map_walk_limit())
 		player.rotation.y = atan2(direction.x,direction.z)
@@ -6238,7 +6262,7 @@ func social_actions(parent: Node, name: String):
 		social_button(grid,tr3("เตะออก","Kick","踢出"),func(): social_confirm(tr3("เตะออก ","Kick ","踢出 ")+name,func(): target_party_names.erase(name); social_update()))
 		social_button(grid,tr3("โอนหัวหน้า","Transfer leader","转让队长"),func(): social_confirm(tr3("โอนหัวหน้า ","Transfer leader ","转让队长 ")+name,func(): party_leader=name; social_update()))
 	if hud_social_tab==2 and social_guild_leader() and local_guild.get("members",{}).has(name):
-		social_button(grid,tr3("เตะออก","Kick","踢出"),func(): social_confirm(tr3("เตะออก ","Kick ","踢出 ")+name,func(): local_guild["members"].erase(name); social_update()))
+		social_button(grid,tr3("เตะออก","Kick","踢出"),func(): social_confirm(tr3("เตะออก ","Kick ","踢出 ")+name,func(): local_guild["members"].erase(name); guild_permissions().erase(name); social_update()))
 		social_button(grid,tr3("ตำแหน่ง","Role","职位"),func(): local_guild["members"][name]=1+int(local_guild["members"][name])%3; social_update())
 		social_button(grid,tr3("โอนหัวหน้า","Transfer leader","转让会长"),func(): social_confirm(tr3("โอนหัวหน้า ","Transfer leader ","转让会长 ")+name,func(): local_guild["members"][character_name]=1; local_guild["members"][name]=0; local_guild["leader"]=name; social_update()))
 
@@ -6391,8 +6415,8 @@ func draw_guild_list(list: VBoxContainer):
 		social_label(list,tr3("ค้นหากิลด์จริงต้องใช้เซิร์ฟเวอร์","Guild search requires server","公会搜索需要服务器"))
 		return
 	var members: Dictionary=local_guild["members"]
-	social_label(list,str(local_guild["name"])+" · Lv.1 · "+str(members.size())+"/30")
-	social_tabs(list,[tr3("สมาชิก","Members","成员"),tr3("คำขอ","Requests","申请"),tr3("ประกาศ","Notice","公告"),tr3("จัดการ","Manage","管理")],guild_filter,func(i): guild_filter=i; social_selected=""; draw_hud_menu())
+	social_label(list,str(local_guild["name"])+" · Lv."+str(guild_rank())+" · "+str(members.size())+"/"+str(guild_member_cap()))
+	social_tabs(list,[tr3("สมาชิก","Members","成员"),tr3("คำขอ","Requests","申请"),tr3("ประกาศ","Notice","公告"),tr3("จัดการ","Manage","管理"),tr3("พัฒนา","Upgrade","升级"),tr3("คลัง","Vault","仓库")],guild_filter,func(i): guild_filter=i; social_selected=""; draw_hud_menu())
 	if guild_filter==0:
 		for name in members:
 			var roles := [tr3("หัวหน้า","Leader","会长"),tr3("รอง","Deputy","副会长"),tr3("เจ้าหน้าที่","Officer","官员"),tr3("สมาชิก","Member","成员")]
@@ -6408,7 +6432,7 @@ func draw_guild_list(list: VBoxContainer):
 			social_button(list,tr3("ยกเลิก","Cancel","取消"),func(): local_guild["invites"].erase(n); social_update(),not social_guild_leader())
 			if gm_test_enabled():
 				social_button(list,tr3("จำลองตอบรับ","Simulate accept","模拟接受"),func():
-					if social_guild_leader() and members.size()<30 and not blocked_names.has(n):
+					if social_guild_leader() and members.size()<guild_member_cap() and not blocked_names.has(n):
 						members[n]=3
 						local_guild["invites"].erase(n)
 						social_update())
@@ -6419,7 +6443,12 @@ func draw_guild_list(list: VBoxContainer):
 		field.editable=social_guild_leader()
 		list.add_child(field)
 		social_button(list,tr3("บันทึกประกาศ","Save notice","保存公告"),func(): local_guild["notice"]=field.text.left(500); social_update(),not social_guild_leader())
+	elif guild_filter==4:
+		draw_guild_upgrade(list)
+	elif guild_filter==5:
+		draw_guild_vault(list)
 	else:
+		draw_guild_permissions(list)
 		var check := CheckBox.new()
 		check.text=tr3("เปิดรับสมาชิก","Recruiting","开放招募")
 		check.button_pressed=bool(local_guild.get("open",true))
@@ -6465,7 +6494,7 @@ func near_city_shop(id: int) -> bool:
 	return active and not in_training_map and is_instance_valid(player) and id>=0 and id<CITY_POS.size() and player.position.distance_to(CITY_POS[id])<=3.0
 
 func can_open_storage() -> bool:
-	return active and not player_dead and not trade_active and recent_combat<=0.0 and (vip_test or storage_remote or near_city_shop(4))
+	return active and not player_dead and not trade_active and recent_combat<=0.0 and (has_vip() or storage_remote or near_city_shop(4))
 
 func open_city_picker(id := -1):
 	if player_dead or trade_active:
@@ -6473,7 +6502,7 @@ func open_city_picker(id := -1):
 	bag.hide()
 	shop_mode=-1
 	city_choice=id
-	if vip_test and id<0:
+	if has_vip() and id<0 and recent_combat<=0.0:
 		open_city_service(0)
 		return
 	if id==4 and can_open_storage():
@@ -6484,7 +6513,8 @@ func open_city_picker(id := -1):
 	draw_hud_menu()
 
 func draw_city_picker(p: Control):
-	if vip_test:
+	fixed_button(p,tr3("VIP / สัตว์ / บริการ","VIP / Pets / Services","VIP / 宠物"),Vector2(360,326),Vector2(336,48),func(): open_hud_menu(7))
+	if has_vip():
 		fixed_button(p,tr3("เปิดร้านค้ารวม VIP","Open VIP shop","打开VIP商店"),Vector2(16,60),Vector2(688,50),func(): open_city_service(0))
 		if gm_test_enabled():
 			fixed_button(p,tr3("ปิด VIP ทดสอบ","Disable test VIP","关闭测试VIP"),Vector2(16,120),Vector2(688,50),func(): vip_test=false; draw_hud_menu())
@@ -6505,7 +6535,7 @@ func draw_city_picker(p: Control):
 				save_character_progress()
 				open_city_service(4)).disabled=item_total(bag_items,STORAGE_PASS)<1 or recent_combat>0.0
 	if gm_test_enabled():
-		fixed_button(p,tr3("ทดสอบ VIP + ใบวาร์ป","Test VIP + scrolls","测试VIP和传送券"),Vector2(16,326),Vector2(680,48),func():
+		fixed_button(p,tr3("ทดสอบ VIP + ใบวาร์ป","Test VIP + scrolls","测试VIP和传送券"),Vector2(16,326),Vector2(336,48),func():
 			vip_test=true
 			for item in [CITY_WARP,"Friend warp scroll",STORAGE_PASS]:
 				add_item_count(bag_items,item,5)
@@ -6536,7 +6566,7 @@ func city_travel(id: int, warp: bool):
 	pointer_move_active=true
 
 func open_city_service(id: int):
-	if in_training_map or id<0 or id>=6 or player_dead or trade_active or (not vip_test and not near_city_shop(id) and not (id==4 and storage_remote)):
+	if in_training_map or id<0 or id>=6 or player_dead or trade_active or recent_combat>0.0 or (not has_vip() and not near_city_shop(id) and not (id==4 and storage_remote)):
 		return
 	if id==4 and not can_open_storage():
 		combat_message(tr3("เปิดคลังไม่ได้ขณะต่อสู้","Storage unavailable in combat","战斗中无法打开仓库"))
@@ -6554,7 +6584,7 @@ func open_city_service(id: int):
 	draw_bag()
 
 func city_access() -> bool:
-	return active and not in_training_map and not player_dead and not trade_active and shop_mode>=0 and (vip_test or near_city_shop(shop_mode))
+	return active and not in_training_map and not player_dead and not trade_active and shop_mode>=0 and recent_combat<=0.0 and (has_vip() or near_city_shop(shop_mode))
 
 func city_stock(id: int) -> Array:
 	var out: Array=[]
@@ -6719,11 +6749,13 @@ func draw_city_service():
 	at(p,scroll,Vector2(10,76),Vector2(576,550))
 	list.custom_minimum_size.x=550
 	scroll.add_child(list)
-	if vip_test:
+	if has_vip():
 		social_tabs(list,city_names(),shop_mode,func(id): open_city_service(id))
 	if shop_mode==5:
 		draw_world_market(list)
 	else:
+		if shop_mode==3 or has_vip():
+			social_button(list,tr3("VIP / สัตว์ / บริการ","VIP / Pets / Services","VIP / 宠物"),func(): bag.hide(); open_hud_menu(7))
 		for row in city_stock(shop_mode):
 			var item := str(row[0])
 			var price := int(row[1])
@@ -7575,3 +7607,382 @@ func surge_bonus_percent(strength: float, is_self: bool, pvp: bool = false) -> f
 
 func surge_percent_text(strength: float, is_self: bool, pvp: bool) -> String:
 	return "+"+str(snappedf(surge_bonus_percent(strength,is_self,pvp),0.01))+"%"
+
+
+# Local survival prototype. Prices and mutant pacing are adjustable.
+const GUILD_EXP_COST := [500,1000,2000,4000,10000,20000,40000,80000,160000]
+const GUILD_GOLD_COST := [10000,20000,40000,80000,200000,400000,800000,1600000,3200000]
+const GUILD_CAPACITY := [50,75,100,125,150,200,250,300,350,400]
+const GUILD_MEMBERS := [20,25,30,35,40,45,50,60,70,80]
+const GUILD_MATERIALS := {"Supply fragment":1,"Supply crate":10,"Mutant virus core":100,"Strategic supply":500}
+const MUTANT_TYPES := ["STR","STA","INT","DEX","AGI"]
+
+func has_vip() -> bool:
+	return vip_test or float(survival.get("vip",0.0))>0.0
+
+func survival_access() -> bool:
+	return active and not player_dead and not in_training_map and not trade_active and recent_combat<=0.0 and (near_city_shop(3) or has_vip())
+
+func survival_refresh():
+	save_character_progress()
+	if hud_menu_open():
+		draw_hud_menu()
+
+func survival_pay(price: int, cash: bool) -> bool:
+	if not active or player_dead or trade_active or recent_combat>0.0 or (not cash and not survival_access()):
+		return false
+	if cash:
+		if test_cash<price:
+			return false
+		test_cash-=price
+	else:
+		if gold<price:
+			return false
+		gold-=price
+	return true
+
+func survival_timer(key: String, hours: int, price: int, cash: bool):
+	if survival_pay(price,cash):
+		survival[key]=float(survival.get(key,0.0))+hours*3600.0
+		survival_refresh()
+
+func survival_owned(key: String, name: String, price: int, cash: bool, speed: int=0):
+	var owned: Array=survival.get(key+"_owned",[])
+	if not owned.has(name):
+		if not survival_pay(price,cash):
+			return
+		owned.append(name)
+		survival[key+"_owned"]=owned
+	survival[key]=true
+	survival[key+"_name"]=name
+	if key=="mount":
+		survival["mount_speed"]=speed
+		riding=false
+	survival_refresh()
+
+func survival_buy(name: String, price: int):
+	if survival_access() and gold>=price and add_item_count(bag_items,name,1):
+		gold-=price
+		survival_refresh()
+
+func take_named_amount(items: Dictionary, name: String, qty: int) -> bool:
+	if qty<1 or item_total(items,name)<qty:
+		return false
+	for k in items.keys():
+		if item_name(items[k])==name:
+			var n := mini(qty,item_count(items[k]))
+			take_item_count(items,int(k),n)
+			qty-=n
+			if qty==0:
+				return true
+	return false
+
+func mutant_pet() -> Dictionary:
+	return survival.get("pet",{})
+
+func mutant_stat(key: String) -> float:
+	var pet := mutant_pet()
+	return float(int(pet.get("rank",1))*10) if str(pet.get("type",""))==key and float(pet.get("energy",0.0))>0.0 else 0.0
+
+func mutant_entry(pet: Dictionary) -> Dictionary:
+	return {"item":"Mutant "+str(pet.get("type",""))+" R"+str(pet.get("rank",1)),"stackable":false,"mutant":pet.duplicate(true)}
+
+func mutant_equip(idx: int):
+	if player_dead or trade_active or recent_combat>0.0 or not bag_items.has(idx):
+		return
+	var entry: Variant=bag_items[idx]
+	var name := item_name(entry)
+	if name not in ["Mutant capsule","Special mutant capsule"] and not (entry is Dictionary and entry.has("mutant")):
+		return
+	var next := bag_items.duplicate(true)
+	if not take_item_count(next,idx,1):
+		return
+	var old := mutant_pet()
+	if not old.is_empty() and not add_item_count(next,mutant_entry(old),1):
+		return
+	var pet: Dictionary=entry.get("mutant",{}).duplicate(true) if entry is Dictionary else {}
+	if pet.is_empty():
+		pet={"type":"","rank":1,"special":name=="Special mutant capsule","exp":0.0,"energy":100.0}
+	bag_items=next
+	survival["pet"]=pet
+	survival_refresh()
+
+func mutant_stow():
+	var pet := mutant_pet()
+	if not player_dead and not trade_active and recent_combat<=0.0 and not pet.is_empty() and add_item_count(bag_items,mutant_entry(pet),1):
+		survival.erase("pet")
+		survival_refresh()
+
+func mutant_feed():
+	var pet := mutant_pet()
+	if not pet.is_empty() and float(pet.get("energy",0.0))<100.0 and consume_named_item("Bio nutrient"):
+		pet["energy"]=minf(100.0,float(pet["energy"])+25.0)
+		survival_refresh()
+
+func mutant_exchange():
+	if not survival_access() or gold<100:
+		return
+	var next := bag_items.duplicate(true)
+	if take_named_amount(next,"Zombie remains",10) and add_item_count(next,"Bio nutrient",1):
+		bag_items=next
+		gold-=100
+		survival_refresh()
+
+func mutant_hatch():
+	var pet := mutant_pet()
+	if not pet.is_empty() and str(pet.get("type",""))=="" and float(pet.get("exp",0.0))>=99.99:
+		pet["type"]=MUTANT_TYPES[randi_range(0,4)]
+		pet["exp"]=0.0
+		survival_refresh()
+
+func mutant_craft(idx: int):
+	var pet := mutant_pet()
+	if not survival_access() or not bool(pet.get("special",false)) or str(pet.get("type",""))=="" or int(pet.get("rank",1))>=5 or not bag_items.has(idx):
+		return
+	var entry: Variant=bag_items[idx]
+	if not entry is Dictionary:
+		return
+	var other: Dictionary=entry.get("mutant",{})
+	if not bool(other.get("special",false)) or other.get("type","")!=pet.get("type","") or other.get("rank",1)!=pet.get("rank",1):
+		return
+	var fee := int(pet.get("rank",1))*10000
+	if gold>=fee and take_item_count(bag_items,idx,1):
+		gold-=fee
+		pet["rank"]=int(pet["rank"])+1
+		pet["exp"]=maxf(float(pet["exp"]),float(other.get("exp",0.0)))
+		pet["energy"]=maxf(float(pet["energy"]),float(other.get("energy",0.0)))
+		survival_refresh()
+
+func survival_drop(mob: Node3D, level: int):
+	var boss := bool(mob.get_meta("is_boss",false))
+	var elite := bool(mob.get_meta("is_elite",false))
+	add_item_count(bag_items,"Zombie remains",5 if boss else 2 if elite else 1)
+	if boss or elite or randf()<0.25:
+		add_item_count(bag_items,"Mutant virus core" if boss else "Supply crate" if elite else "Supply fragment",1)
+	if randf()<(0.10 if boss else 0.01 if elite else 0.001):
+		add_item_count(bag_items,"Special mutant capsule",1)
+	if boss and level>=40 and level<=100 and character_level<=level+20 and randf()<(0.20 if level==100 else 0.05+float(level-40)*0.002):
+		add_item_count(bag_items,"Robot boost 1h",1)
+	var pet := mutant_pet()
+	if not pet.is_empty() and float(pet.get("energy",0.0))>0.0:
+		pet["exp"]=minf(99.99,float(pet.get("exp",0.0))+(5.0 if boss else 1.0 if elite else 0.25))
+
+func survival_tick(delta: float):
+	var changed := false
+	for key in ["vip","robot_buff"]:
+		var old := float(survival.get(key,0.0))
+		if old>0.0:
+			survival[key]=maxf(0.0,old-delta)
+			changed=true
+	var pet := mutant_pet()
+	if not pet.is_empty() and not player_dead:
+		pet["energy"]=maxf(0.0,float(pet.get("energy",0.0))-delta/36.0)
+		changed=true
+	if riding and (recent_combat>0.0 or player_dead):
+		riding=false
+	if is_instance_valid(player):
+		if not pet.is_empty():
+			if not is_instance_valid(mutant_visual) or mutant_visual.get_parent()!=player.get_parent():
+				if is_instance_valid(mutant_visual):
+					mutant_visual.queue_free()
+				mutant_visual=MeshInstance3D.new()
+				var mesh := CapsuleMesh.new()
+				mesh.radius=0.22
+				mesh.height=0.65
+				mutant_visual.mesh=mesh
+				var mat := StandardMaterial3D.new()
+				mat.albedo_color=Color("#76d9aa")
+				mat.emission_enabled=true
+				mat.emission=Color("#326e4b")
+				mutant_visual.material_override=mat
+				player.get_parent().add_child(mutant_visual)
+				mutant_visual.position=player.position
+			var offset := Vector3(0.8,0.75,-1.1).rotated(Vector3.UP,player.rotation.y)
+			mutant_visual.position=mutant_visual.position.lerp(player.position+offset,minf(1.0,delta*6.0))
+			mutant_visual.rotation.y+=delta
+			mutant_visual.scale=Vector3.ONE*(1.0 if str(pet.get("type",""))=="" else 1.3)
+		elif is_instance_valid(mutant_visual):
+			mutant_visual.queue_free()
+			mutant_visual=null
+	if changed:
+		survival_elapsed+=delta
+	if survival_elapsed>=10.0 or (changed and float(survival.get("vip",0.0))==0.0 and survival_elapsed>=1.0):
+		survival_elapsed=0.0
+		save_character_progress()
+
+func draw_survival():
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	at(hud_menu_content,scroll,Vector2(12,57),Vector2(hud_menu_content.size.x-24,hud_menu_content.size.y-69))
+	var list := VBoxContainer.new()
+	list.custom_minimum_size.x=hud_menu_content.size.x-48
+	scroll.add_child(list)
+	social_tabs(list,["VIP","Robot","Mutant","Mount"],survival_tab,func(i): survival_tab=i; draw_hud_menu())
+	social_label(list,"G: "+str(gold)+" | Test Cash: "+str(test_cash)+" | "+("NPC / VIP" if survival_access() else "Visit General NPC"))
+	if survival_tab==0:
+		social_label(list,"VIP remaining: "+str(ceili(float(survival.get("vip",0.0))/60.0))+" min")
+		for row in [[1,50000],[3,130000],[5,200000],[24,800000]]:
+			var h := int(row[0])
+			var price := int(row[1])
+			social_button(list,"VIP "+str(h)+"h / "+str(price)+" G",func(): survival_timer("vip",h,price,false),not survival_access() or gold<price)
+		for row in [[3,150],[7,300],[15,550],[30,1000]]:
+			var d := int(row[0])
+			var price := int(row[1])
+			social_button(list,"VIP "+str(d)+"d / "+str(price)+" test Cash",func(): survival_timer("vip",d*24,price,true),test_cash<price)
+	elif survival_tab==1:
+		social_label(list,"Robot: "+str(survival.get("robot_name","None"))+" | PvE +10%: "+str(ceili(float(survival.get("robot_buff",0.0))/60.0))+" min")
+		social_button(list,"Basic robot / 50,000 G",func(): survival_owned("robot","Basic robot",50000,false))
+		social_button(list,"Cyber robot / 100 test Cash",func(): survival_owned("robot","Cyber robot",100,true))
+		social_button(list,"Robot boost 1h / 15,000 G",func(): survival_buy("Robot boost 1h",15000),not survival_access() or gold<15000)
+		social_button(list,"Use boost 1h ("+str(item_total(bag_items,"Robot boost 1h"))+")",func():
+			if bool(survival.get("robot",false)) and consume_named_item("Robot boost 1h"):
+				survival["robot_buff"]=float(survival.get("robot_buff",0.0))+3600.0
+				survival_refresh(),item_total(bag_items,"Robot boost 1h")==0)
+	elif survival_tab==2:
+		var pet := mutant_pet()
+		social_label(list,"Mutant "+str(pet.get("type","None"))+" R"+str(pet.get("rank",1))+" | EXP "+("%.2f" % float(pet.get("exp",0.0)))+"% | Energy "+str(roundi(float(pet.get("energy",0.0))))+"%")
+		social_button(list,"Buy mutant capsule / 10,000 G",func(): survival_buy("Mutant capsule",10000),not survival_access() or gold<10000)
+		social_button(list,"10 Zombie remains + 100 G -> Bio nutrient",mutant_exchange,not survival_access() or item_total(bag_items,"Zombie remains")<10 or gold<100)
+		social_button(list,"Feed +25 energy ("+str(item_total(bag_items,"Bio nutrient"))+")",mutant_feed,pet.is_empty() or item_total(bag_items,"Bio nutrient")==0)
+		social_button(list,"Hatch (random stat)",mutant_hatch,pet.is_empty() or str(pet.get("type",""))!="" or float(pet.get("exp",0.0))<99.99)
+		social_button(list,"Stow mutant",mutant_stow,pet.is_empty())
+		for k in bag_items.keys():
+			var idx := int(k)
+			var entry: Variant=bag_items[k]
+			if item_name(entry) in ["Mutant capsule","Special mutant capsule"] or (entry is Dictionary and entry.has("mutant")):
+				social_button(list,"Equip: "+item_name(entry),func(): mutant_equip(idx))
+				if entry is Dictionary and entry.has("mutant") and bool(pet.get("special",false)):
+					social_button(list,"Combine: "+item_name(entry),func(): mutant_craft(idx))
+	else:
+		social_label(list,"Mount "+str(survival.get("mount_name","None"))+" +"+str(survival.get("mount_speed",0))+"%")
+		social_button(list,"Mount / Dismount",func():
+			if recent_combat<=0.0 and bool(survival.get("mount",false)):
+				riding=not riding
+				close_hud_menu(),not bool(survival.get("mount",false)) or recent_combat>0.0)
+		for row in [["Scrap bike",25,50000],["Dirt bike",35,250000],["Armored bike",50,1000000]]:
+			var n := str(row[0])
+			var speed := int(row[1])
+			var price := int(row[2])
+			social_button(list,n+" +"+str(speed)+"% / "+str(price)+" G",func(): survival_owned("mount",n,price,false,speed))
+		social_button(list,"Cyber mount +50% / 300 test Cash",func(): survival_owned("mount","Cyber mount",300,true,50))
+
+func guild_rank() -> int:
+	return clampi(int(local_guild.get("level",1)),1,10)
+
+func guild_member_cap() -> int:
+	return int(GUILD_MEMBERS[guild_rank()-1])
+
+func guild_permissions() -> Dictionary:
+	if not local_guild.has("permissions"):
+		local_guild["permissions"]={}
+	return local_guild["permissions"]
+
+func guild_log(message: String):
+	var logs: Array=local_guild.get("vault_log",[])
+	logs.push_front(Time.get_datetime_string_from_system()+" | "+character_name+" | "+message)
+	if logs.size()>200:
+		logs.resize(200)
+	local_guild["vault_log"]=logs
+
+func guild_can_withdraw() -> bool:
+	return local_guild.get("members",{}).has(character_name) and (social_guild_leader() or bool(guild_permissions().get(character_name,false)))
+
+func guild_donate(name: String, qty: int):
+	if local_guild.is_empty() or not local_guild.get("members",{}).has(character_name) or not GUILD_MATERIALS.has(name) or trade_active or player_dead:
+		return
+	if take_named_amount(bag_items,name,qty):
+		local_guild["exp"]=int(local_guild.get("exp",0))+qty*int(GUILD_MATERIALS[name])
+		guild_log("Donate "+name+" x"+str(qty))
+		social_update()
+
+func guild_fund(qty: int):
+	if local_guild.is_empty() or not local_guild.get("members",{}).has(character_name) or qty<1 or gold<qty or player_dead or trade_active:
+		return
+	gold-=qty
+	local_guild["fund"]=int(local_guild.get("fund",0))+qty
+	guild_log("Fund +"+str(qty)+" G")
+	social_update()
+
+func guild_upgrade():
+	var rank := guild_rank()
+	if not social_guild_leader() or rank>=10:
+		return
+	var exp_cost := int(GUILD_EXP_COST[rank-1])
+	var fund_cost := int(GUILD_GOLD_COST[rank-1])
+	if int(local_guild.get("exp",0))<exp_cost or int(local_guild.get("fund",0))<fund_cost:
+		return
+	local_guild["exp"]=int(local_guild["exp"])-exp_cost
+	local_guild["fund"]=int(local_guild["fund"])-fund_cost
+	local_guild["level"]=rank+1
+	guild_log("Guild Lv."+str(rank+1))
+	social_update()
+
+func draw_guild_upgrade(list: VBoxContainer):
+	var rank := guild_rank()
+	social_label(list,"Lv."+str(rank)+" | EXP "+str(local_guild.get("exp",0))+" | Fund "+str(local_guild.get("fund",0))+" G")
+	if rank<10:
+		social_button(list,"Upgrade: "+str(GUILD_EXP_COST[rank-1])+" EXP + "+str(GUILD_GOLD_COST[rank-1])+" G",guild_upgrade,not social_guild_leader() or int(local_guild.get("exp",0))<int(GUILD_EXP_COST[rank-1]) or int(local_guild.get("fund",0))<int(GUILD_GOLD_COST[rank-1]))
+	for item in GUILD_MATERIALS:
+		var n := str(item)
+		var count := item_total(bag_items,n)
+		social_button(list,"Donate "+n+" ("+str(count)+")",func(): quantity_popup("Donate "+n,count,func(q): guild_donate(n,q)),count<=0)
+	social_button(list,"Donate G",func(): quantity_popup("Guild fund",mini(gold,1000000000),guild_fund),gold<=0)
+
+func draw_guild_permissions(list: VBoxContainer):
+	social_label(list,tr3("สิทธิ์ถอนคลังรายบุคคล","Individual vault permissions","个人仓库权限"))
+	for member in local_guild.get("members",{}):
+		var n := str(member)
+		if n==str(local_guild.get("leader","")):
+			continue
+		var check := CheckBox.new()
+		check.text=n
+		check.button_pressed=bool(guild_permissions().get(n,false))
+		check.disabled=not social_guild_leader()
+		check.toggled.connect(func(on):
+			if social_guild_leader() and local_guild.get("members",{}).has(n):
+				guild_permissions()[n]=on
+				guild_log("Withdraw permission "+n+": "+str(on))
+				save_character_progress())
+		list.add_child(check)
+
+func guild_vault_transfer(index: int, qty: int, withdraw: bool):
+	if not can_open_storage() or local_guild.is_empty() or not local_guild.get("members",{}).has(character_name) or (withdraw and not guild_can_withdraw()):
+		return
+	var vault: Dictionary=local_guild.get("vault",{}).duplicate(true)
+	var bag_copy := bag_items.duplicate(true)
+	var source := vault if withdraw else bag_copy
+	var dest := bag_copy if withdraw else vault
+	if not source.has(index) or item_bound(source[index]) or qty<1 or item_count(source[index])<qty:
+		return
+	var entry: Variant=source[index]
+	if not add_item_count(dest,entry,qty):
+		return
+	if not withdraw and dest.size()>int(GUILD_CAPACITY[guild_rank()-1]):
+		return
+	if not take_item_count(source,index,qty):
+		return
+	bag_items=bag_copy
+	local_guild["vault"]=vault
+	guild_log(("Withdraw " if withdraw else "Deposit ")+item_name(entry)+" x"+str(qty))
+	social_update()
+
+func draw_guild_vault(list: VBoxContainer):
+	var vault: Dictionary=local_guild.get("vault",{})
+	social_label(list,"Vault "+str(vault.size())+"/"+str(GUILD_CAPACITY[guild_rank()-1])+" | Withdraw: "+str(guild_can_withdraw()))
+	if not can_open_storage():
+		social_label(list,"Visit storage NPC or use VIP (out of combat).")
+		return
+	for k in vault.keys():
+		var idx := int(k)
+		var count := item_count(vault[k])
+		var n := item_name(vault[k])
+		social_button(list,"Withdraw "+n+" x"+str(count),func(): quantity_popup(n,count,func(q): guild_vault_transfer(idx,q,true)),not guild_can_withdraw())
+	for k in bag_items.keys():
+		var idx := int(k)
+		var count := item_count(bag_items[k])
+		var n := item_name(bag_items[k])
+		if not item_bound(bag_items[k]):
+			social_button(list,"Deposit "+n+" x"+str(count),func(): quantity_popup(n,count,func(q): guild_vault_transfer(idx,q,false)))
+	social_label(list,"History")
+	for log in local_guild.get("vault_log",[]):
+		social_label(list,str(log))
