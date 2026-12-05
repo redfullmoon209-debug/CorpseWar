@@ -221,6 +221,11 @@ const DASH_SPEED_PERCENT := 20.0
 const DASH_DETAIL_ID := -2
 const MAX_CHARACTER_LEVEL := 400
 const OPEN_LEVEL_CAP := 100
+# Endgame hard caps: beginner, Striker, Ranger, Catalyst, Specialist.
+const ENDGAME_ATK_SPEED_CAP := [100.0,100.0,60.0,50.0,50.0]
+const ENDGAME_CRIT_RATE_CAP := [40.0,40.0,60.0,30.0,30.0]
+const ENDGAME_CRIT_DAMAGE_CAP := [200.0,200.0,300.0,180.0,180.0]
+const ENDGAME_CDR_CAP := [20.0,20.0,25.0,40.0,40.0]
 # Balance contract: unbuffed starter sword 15 DMG, normal mob 100 HP, 0.65s attack cooldown.
 # Seven hits; budget 15s per ordinary kill including movement, target acquisition and avoidance.
 # Target hours by band: 0.375, 1, 3, 5, 8, 20, 40, 80, 160, 320, 640 (Lv1->100).
@@ -684,7 +689,7 @@ func refresh_profile_preview():
 	human(creation_model,false)
 
 func load_character(record: Dictionary):
-	character_level = clampi(int(record.get("level",1)),1,MAX_CHARACTER_LEVEL)
+	character_level = clampi(int(record.get("level",1)),1,OPEN_LEVEL_CAP)
 	character_job = clampi(int(record.get("job",0)),0,4) if character_level>=10 else 0
 	character_exp = clampi(int(record.get("exp",0)),0,maxi(0,required_exp(character_level)-1)) if character_level<OPEN_LEVEL_CAP else 0
 	progression_debug_override = false
@@ -2360,13 +2365,25 @@ func chemical_damage() -> int:
 func skill_damage(power: float, job: int = 0, pvp: bool = false) -> int:
 	return maxi(1,roundi(raw_attack_value(job==3,pvp)*power))
 
+func level_bonus_progress(level: int = -1) -> float:
+	return float(clampi(character_level if level<0 else level,1,MAX_CHARACTER_LEVEL)-1)/float(MAX_CHARACTER_LEVEL-1)
+
+func combat_stat_cap(key: String, level: int = -1, job: int = -1) -> float:
+	var cls := clampi(character_job if job<0 else job,0,4)
+	var progress := level_bonus_progress(level)
+	match key:
+		"ATK_SPEED": return lerpf(0.0,float(ENDGAME_ATK_SPEED_CAP[cls]),progress)
+		"CRIT_RATE": return lerpf(5.0,float(ENDGAME_CRIT_RATE_CAP[cls]),progress)
+		"CRIT_DMG": return lerpf(150.0,float(ENDGAME_CRIT_DAMAGE_CAP[cls]),progress)
+		"CDR": return lerpf(0.0,float(ENDGAME_CDR_CAP[cls]),progress)
+	return 0.0
+
 func critical_rate() -> float:
-	# Attribute growth has diminishing impact; equipment can reach the hard cap.
 	var extra := maxf(0.0,core_attribute("DEX")-10.0+equipment_stat("DEX"))
-	return clampf(5.0+25.0*extra/(100.0+extra)+support_value("DEX")*0.5+equipment_stat("CRIT_RATE"),0.0,60.0)
+	return clampf(5.0+25.0*extra/(100.0+extra)+support_value("DEX")*0.5+equipment_stat("CRIT_RATE"),0.0,combat_stat_cap("CRIT_RATE"))
 
 func critical_multiplier() -> float:
-	return clampf(150.0+support_value("CRIT DMG")+equipment_stat("CRIT_DMG"),100.0,300.0)/100.0
+	return clampf(150.0+support_value("CRIT DMG")+equipment_stat("CRIT_DMG"),100.0,combat_stat_cap("CRIT_DMG"))/100.0
 
 func penetration_flat(chemical: bool = false) -> float:
 	return maxf(0.0,equipment_stat("CHEM_PEN_FLAT" if chemical else "PEN_FLAT"))
@@ -2385,7 +2402,19 @@ func status_resistance() -> float:
 
 func attack_speed_bonus() -> float:
 	var extra := maxf(0.0,core_attribute("AGI")-10.0+equipment_stat("AGI"))
-	return clampf(50.0*extra/(100.0+extra)+minf(20.0,support_value("AGI"))+equipment_stat("ATK_SPEED"),0.0,100.0)
+	var dex_extra := maxf(0.0,total_attribute("DEX")-10.0) if character_job==2 else 0.0
+	var ranger_speed := 30.0*dex_extra/(100.0+dex_extra)
+	return clampf(50.0*extra/(100.0+extra)+minf(20.0,support_value("AGI"))+equipment_stat("ATK_SPEED")+ranger_speed,0.0,combat_stat_cap("ATK_SPEED"))
+
+func cooldown_reduction() -> float:
+	return clampf(equipment_stat("CDR"),0.0,combat_stat_cap("CDR"))
+
+func effective_skill_cooldown(item: Dictionary) -> float:
+	# Dash has its own fixed timer; revive retains the existing fixed cooldown.
+	var base := float(item.get("cooldown",0.0))
+	if str(item.get("support_key",""))=="REVIVE":
+		return base
+	return base*(1.0-cooldown_reduction()/100.0)
 
 func chemical_defense(pvp: bool = false) -> float:
 	return maxf(0.0,(mode_equipment_stat("CHEM_DEF",pvp)+floorf((total_attribute("INT")-10.0)*0.15))*(1.0+support_value("DEF")/100.0))
@@ -2712,7 +2741,7 @@ func draw_skills():
 			skill_label(bag_content,tr3("ขั้นถัดไป: ","Next level: ","下一级：")+support_description(next_item),Vector2(34,405),Vector2(423,29),15)
 		else:
 			skill_label(bag_content,tr3("พลัง","Power","倍率")+": ×"+str(snappedf(attack_skill_power(skill_selected),0.01) if group==0 else float(item["power"]))+"   "+tr3("ใช้พลังงาน","Cost","消耗")+": "+str(item["cost"]),Vector2(34,405),Vector2(423,29),16)
-		skill_label(bag_content,tr3("ใช้แต้ม ","Uses points: ","消耗点数：")+skill_point_type(skill_selected) if group==2 else tr3("คูลดาวน์","Cooldown","冷却")+": "+str(item["cooldown"])+" s",Vector2(34,436),Vector2(423,29),16)
+		skill_label(bag_content,tr3("ใช้แต้ม ","Uses points: ","消耗点数：")+skill_point_type(skill_selected) if group==2 else tr3("คูลดาวน์","Cooldown","冷却")+": "+str(snappedf(effective_skill_cooldown(item),0.01))+" s",Vector2(34,436),Vector2(423,29),16)
 		if item.has("support_key"):
 			skill_label(bag_content,support_description(item),Vector2(34,465),Vector2(423,27),15)
 		elif str(item.get("mobility",""))=="charge":
@@ -4111,7 +4140,7 @@ func cast_support_skill(id: int) -> bool:
 			apply_support_buff(ally,item)
 			affected += 1
 	combat_energy -= float(item["cost"])
-	support_cooldowns[id] = float(item["cooldown"])
+	support_cooldowns[id] = effective_skill_cooldown(item)
 	attack_pose = 0.30
 	support_effect(player.position)
 	combat_message(skill_name(id)+"  •  "+str(affected)+tr3(" คน"," allies"," 人"))
@@ -4802,7 +4831,7 @@ func cast_skill_slot(index: int):
 		return
 	if perform_combat_attack(float(item["range"]),float(item["radius"]),attack_skill_power(id),id):
 		combat_energy -= float(item["cost"])
-		combat_cooldowns[id] = float(item["cooldown"])
+		combat_cooldowns[id] = effective_skill_cooldown(item)
 
 func perform_combat_attack(reach: float, radius: float, power: float, id: int) -> bool:
 	if id>=0 and (not skill_matches_class(id) or not can_use_weapon_branch(id)):

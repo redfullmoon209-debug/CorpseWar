@@ -1640,6 +1640,19 @@ jobs:
                       fail("Surge mode and recipient caps incorrect")
                       return
               print("PASS: Separate PvE/PvP Surge values at all five ranks")
+              for cap_job in range(1,5):
+                  for cap_key in ["ATK_SPEED","CRIT_RATE","CRIT_DMG","CDR"]:
+                      var start_cap = scene.combat_stat_cap(cap_key,1,cap_job)
+                      var end_cap = scene.combat_stat_cap(cap_key,400,cap_job)
+                      for cap_level in [100,200,300,400]:
+                          var expected_cap = lerpf(start_cap,end_cap,float(cap_level-1)/399.0)
+                          if absf(scene.combat_stat_cap(cap_key,cap_level,cap_job)-expected_cap)>0.00001:
+                              fail("Level 400 combat cap progression mismatch")
+                              return
+              if scene.combat_stat_cap("CRIT_DMG",400,2)!=300.0 or scene.combat_stat_cap("ATK_SPEED",400,1)!=100.0 or scene.combat_stat_cap("CDR",400,3)!=40.0 or scene.combat_stat_cap("CDR",400,4)!=40.0:
+                  fail("Class endgame cap mismatch")
+                  return
+              print("PASS: Level-scaled combat caps, Lv100 launch headroom and Lv400 class limits")
 
 
 
