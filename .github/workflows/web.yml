@@ -1853,6 +1853,48 @@ jobs:
                   fail("Guild vault withdrawal invalid")
                   return
               print("PASS: Death wallet penalty, online VIP, mutant food/hatch/energy, guild levels and vault conservation")
+              scene.shop_session=0
+              scene.shop_cash=false
+              scene.survival={}
+              scene.vip_test=false
+              scene.player.position=scene.CITY_POS[1]
+              scene.recent_combat=0.0
+              scene.open_city_service(1)
+              if scene.shop_mode!=1 or scene.shop_session!=0 or not scene.city_access():
+                  fail("Physical armor NPC session invalid")
+                  return
+              scene.shop_switch_category(0)
+              if scene.shop_mode!=1:
+                  fail("Physical NPC cannot switch merchants")
+                  return
+              scene.shop_job=2
+              scene.shop_part=0
+              scene.gold=1000000
+              scene.bag_items={}
+              var offers=scene.shop_catalog()
+              if offers.size()!=10 or offers[0]["data"]["job"]!=2:
+                  fail("Armor class/full set filter invalid")
+                  return
+              if not scene.shop_buy_offer(offers[0],1) or scene.bag_items.size()!=5 or scene.gold!=995000:
+                  fail("Atomic armor set purchase invalid")
+                  return
+              for entry in scene.bag_items.values():
+                  if scene.item_stackable(entry) or scene.normal_armor_data(scene.item_name(entry)).is_empty():
+                      fail("Normal armor must be individual equipment")
+                      return
+              scene.add_item_count(scene.bag_items,scene.SHOP_PASS,1)
+              if not scene.open_combined_shop(2) or scene.item_total(scene.bag_items,scene.SHOP_PASS)!=0:
+                  fail("Shop pass must be consumed once")
+                  return
+              scene.shop_switch_category(1)
+              if scene.shop_mode!=1 or not scene.city_access():
+                  fail("Combined shop category switching failed")
+                  return
+              scene.shop_switch_cash(true)
+              if not scene.shop_cash or scene.city_buy("HP potion",20,1) or scene.city_sell(0,1):
+                  fail("Cash tab cannot use gold purchase or sell")
+                  return
+              print("PASS: Isolated NPC shop, armor filters and atomic sets, one-use combined access, cash separation")
               print("PASS: Top-right minimap, aligned bag, target locks and five bounded zoom levels")
               quit(0)
           EOF
