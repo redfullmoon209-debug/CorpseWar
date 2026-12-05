@@ -80,6 +80,8 @@ var paid_skill_slots := 0
 var control_immunity: Dictionary = {}
 var story_chapter := 0
 var story_kills := 0
+const FACTION_UNLOCK_LEVEL := 18
+const GUILD_CREATE_LEVEL := 22
 var character_faction := ""
 var hunt_data: Dictionary = {}
 var hunt_bosses: Dictionary = {}
@@ -6732,7 +6734,7 @@ func social_guild_invite(name: String):
 
 func social_create_guild(name: String) -> bool:
 	var clean := name.strip_edges()
-	if character_faction.is_empty() or not local_guild.is_empty() or character_level<40 or gold<100000 or clean.length()<2 or clean.length()>20:
+	if character_faction.is_empty() or not local_guild.is_empty() or character_level<GUILD_CREATE_LEVEL or gold<100000 or clean.length()<2 or clean.length()>20:
 		return false
 	gold-=100000
 	var members := {}
@@ -6742,19 +6744,19 @@ func social_create_guild(name: String) -> bool:
 	return true
 
 func draw_guild_list(list: VBoxContainer):
-	if character_faction.is_empty() or character_level<35:
-		social_label(list,tr3("เลือกฝ่ายผ่านเควสหลัก Lv.35 ก่อนเข้ากิลด์","Complete Lv.35 faction quest before joining a guild","先完成35级阵营主线再加入公会"))
+	if character_faction.is_empty() or character_level<FACTION_UNLOCK_LEVEL:
+		social_label(list,tr3("เลือกฝ่ายผ่านเควสหลัก Lv.18 ก่อนเข้ากิลด์","Complete Lv.18 faction quest before joining a guild","先完成18级阵营主线再加入公会"))
 		return
 	if not local_guild.is_empty() and str(local_guild.get("faction",""))!=character_faction:
 		social_label(list,tr3("กิลด์เดิมยังไม่กำหนดฝ่ายหรืออยู่ต่างฝ่าย · ไม่สามารถใช้งาน","Legacy guild has no matching faction · access blocked","旧公会阵营未设置或不同 · 禁止访问"))
 		return
 	if local_guild.is_empty():
-		social_label(list,tr3("สร้างกิลด์ Lv.40 / 100,000 Gold (ค่าทดสอบ)","Create guild Lv.40 / 100,000 Gold (test)","创建公会 40级/100000金币（测试）"))
+		social_label(list,tr3("สร้างกิลด์ Lv.22 / 100,000 Gold (ค่าทดสอบ)","Create guild Lv.22 / 100,000 Gold (test)","创建公会 22级/100000金币（测试）"))
 		var field := LineEdit.new()
 		field.placeholder_text=tr3("ชื่อกิลด์","Guild name","公会名称")
 		field.max_length=20
 		list.add_child(field)
-		social_button(list,tr3("สร้างกิลด์","Create guild","创建公会"),func(): social_create_guild(field.text),character_level<40 or gold<100000)
+		social_button(list,tr3("สร้างกิลด์","Create guild","创建公会"),func(): social_create_guild(field.text),character_level<GUILD_CREATE_LEVEL or gold<100000)
 		social_label(list,tr3("ค้นหากิลด์จริงต้องใช้เซิร์ฟเวอร์","Guild search requires server","公会搜索需要服务器"))
 		return
 	var members: Dictionary=local_guild["members"]
@@ -8020,11 +8022,11 @@ func claim_story_chapter():
 
 func quest_main_text() -> String:
 	if character_job>0:
-		if character_faction.is_empty() and character_level>=35:
-			return tr3("[Lv.35] เลือกฝ่าย Eden / Hades · หัวหน้าค่าย","[Lv.35] Choose Eden / Hades · Camp leader","[35级] 选择阵营 · 营地队长")
+		if character_faction.is_empty() and character_level>=FACTION_UNLOCK_LEVEL:
+			return tr3("[Lv.18] เลือกฝ่าย Eden / Hades · หัวหน้าค่าย","[Lv.18] Choose Eden / Hades · Camp leader","[18级] 选择阵营 · 营地队长")
 		if character_level>=20 and int(hunt_data.get("tutorial",0))<3:
 			return tr3("[Lv.20] เรียนรู้เควสล่าพิเศษ · ร้านไอเทม","[Lv.20] Special hunt tutorial · Item merchant","[20级] 特别狩猎教学 · 道具商人")
-		return story_text()+("\n"+tr3("[Lv.35] เลือกฝ่าย","[Lv.35] Choose faction","[35级] 选择阵营") if character_faction.is_empty() else "")
+		return story_text()+("\n"+tr3("[Lv.18] เลือกฝ่าย","[Lv.18] Choose faction","[18级] 选择阵营") if character_faction.is_empty() else "")
 	if character_level>=10:
 		return tr3("Lv.10 ครบแล้ว · เปลี่ยนอาชีพ","Lv.10 reached · choose class","已达10级 · 转职")
 	return tr3("เปลี่ยนอาชีพ Lv.10 · พบหัวหน้าค่าย","Class change Lv.10 · Camp leader","10级转职 · 营地队长")+"\nLv."+str(character_level)+"/10"
@@ -9309,13 +9311,13 @@ func draw_faction_quest(list: VBoxContainer):
 	if not character_faction.is_empty():
 		social_label(list,tr3("ฝ่ายของคุณ: ","Your faction: ","你的阵营：")+character_faction)
 		return
-	social_label(list,tr3("[Lv.35] เควสหลัก: เลือกฝ่าย · พบหัวหน้าค่าย","[Lv.35] Main quest: choose faction · Camp leader","[35级] 主线：选择阵营 · 营地队长"))
+	social_label(list,tr3("[Lv.18] เควสหลัก: เลือกฝ่าย · พบหัวหน้าค่าย","[Lv.18] Main quest: choose faction · Camp leader","[18级] 主线：选择阵营 · 营地队长"))
 	social_label(list,tr3("Eden: ฟื้นฟูมนุษยชาติ | Hades: วิวัฒนาการเพื่ออยู่รอด","Eden: restore humanity | Hades: evolve to survive","Eden：恢复人类 | Hades：进化求生"))
 	for faction in ["Eden","Hades"]:
-		social_button(list,faction,func(): social_confirm(tr3("ยืนยันเลือกฝ่ายถาวร ","Confirm permanent faction ","确认永久阵营 ")+faction,func(): choose_faction(faction)),character_level<35 or not core_access())
+		social_button(list,faction,func(): social_confirm(tr3("ยืนยันเลือกฝ่ายถาวร ","Confirm permanent faction ","确认永久阵营 ")+faction,func(): choose_faction(faction)),character_level<FACTION_UNLOCK_LEVEL or not core_access())
 
 func choose_faction(faction: String):
-	if character_job==0 or character_level<35 or not core_access() or not character_faction.is_empty() or not faction in ["Eden","Hades"]:
+	if character_job==0 or character_level<FACTION_UNLOCK_LEVEL or not core_access() or not character_faction.is_empty() or not faction in ["Eden","Hades"]:
 		return
 	character_faction=faction
 	save_character_progress()
