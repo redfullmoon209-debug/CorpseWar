@@ -1349,7 +1349,9 @@ func gameplay():
 	death_remaining = 0.0
 	mob_tick_accumulator = 0.0
 	load_death_preference()
-	test_cash = 100
+	riding=false
+	survival_elapsed=0.0
+	death_gold_lost=0
 	world = Node3D.new()
 	add_child(world)
 	var env := WorldEnvironment.new()
@@ -4281,6 +4283,8 @@ func toggle_support_panel():
 	refresh_special_hud()
 
 func cast_all_support():
+	if riding:
+		return
 	if character_job!=4 or player_dead or not active or bag.visible or hud_menu_open() or not support_queue.is_empty() or revive_remaining>0.0:
 		return
 	for i in range(SUPPORT_COUNT):
@@ -4329,6 +4333,8 @@ func apply_boss_break(mob: Node3D, item: Dictionary) -> bool:
 	return true
 
 func cast_support_skill(id: int) -> bool:
+	if riding:
+		return false
 	if not skill_matches_class(id) or player_dead or not active or bag.visible or hud_menu_open() or revive_remaining>0.0 or id<SUPPORT_FIRST or id>=SUPPORT_FIRST+SUPPORT_TOTAL or motion_duration>0.0:
 		return false
 	var item := support_scaled_item(id)
@@ -5036,6 +5042,8 @@ func movement_input() -> Vector2:
 	return axis.limit_length()
 
 func start_dash(direction: Vector2):
+	if riding:
+		return
 	cancel_pointer_move()
 	if player_dead or not active or bag.visible or hud_menu_open() or dash_cooldown>0.0 or motion_duration>0.0:
 		return
@@ -5056,6 +5064,8 @@ func start_dash(direction: Vector2):
 	combat_message(tr3("หลบหลีก","Dodge","闪避"))
 
 func basic_attack():
+	if riding:
+		return
 	if active and not player_dead and not in_safe_zone(player.position):
 		recent_combat=10.0
 	if player_dead or not active or bag.visible or hud_menu_open() or basic_cooldown>0.0 or motion_duration>0.0 or revive_remaining>0.0:
@@ -5065,6 +5075,8 @@ func basic_attack():
 		basic_cooldown = normal_attack_cooldown()
 
 func cast_skill_slot(index: int):
+	if riding:
+		return
 	if active and not player_dead and not in_safe_zone(player.position):
 		recent_combat=10.0
 	if player_dead or not active or bag.visible or hud_menu_open() or revive_remaining>0.0 or motion_duration>0.0 or index<0 or index>=skill_slots.size():
@@ -6514,9 +6526,9 @@ func open_city_picker(id := -1):
 
 func draw_city_picker(p: Control):
 	fixed_button(p,tr3("VIP / สัตว์ / บริการ","VIP / Pets / Services","VIP / 宠物"),Vector2(360,326),Vector2(336,48),func(): open_hud_menu(7))
-	if has_vip():
+	if has_vip() and recent_combat<=0.0:
 		fixed_button(p,tr3("เปิดร้านค้ารวม VIP","Open VIP shop","打开VIP商店"),Vector2(16,60),Vector2(688,50),func(): open_city_service(0))
-		if gm_test_enabled():
+		if gm_test_enabled() and vip_test:
 			fixed_button(p,tr3("ปิด VIP ทดสอบ","Disable test VIP","关闭测试VIP"),Vector2(16,120),Vector2(688,50),func(): vip_test=false; draw_hud_menu())
 		return
 	var names := city_names()
@@ -7647,6 +7659,8 @@ func survival_timer(key: String, hours: int, price: int, cash: bool):
 		survival_refresh()
 
 func survival_owned(key: String, name: String, price: int, cash: bool, speed: int=0):
+	if not active or player_dead or trade_active or recent_combat>0.0:
+		return
 	var owned: Array=survival.get(key+"_owned",[])
 	if not owned.has(name):
 		if not survival_pay(price,cash):
@@ -7769,13 +7783,15 @@ func survival_drop(mob: Node3D, level: int):
 
 func survival_tick(delta: float):
 	var changed := false
+	var expired := false
 	for key in ["vip","robot_buff"]:
 		var old := float(survival.get(key,0.0))
 		if old>0.0:
 			survival[key]=maxf(0.0,old-delta)
+			expired=expired or float(survival[key])<=0.0
 			changed=true
 	var pet := mutant_pet()
-	if not pet.is_empty() and not player_dead:
+	if not pet.is_empty() and not player_dead and float(pet.get("energy",0.0))>0.0:
 		pet["energy"]=maxf(0.0,float(pet.get("energy",0.0))-delta/36.0)
 		changed=true
 	if riding and (recent_combat>0.0 or player_dead):
@@ -7806,7 +7822,7 @@ func survival_tick(delta: float):
 			mutant_visual=null
 	if changed:
 		survival_elapsed+=delta
-	if survival_elapsed>=10.0 or (changed and float(survival.get("vip",0.0))==0.0 and survival_elapsed>=1.0):
+	if survival_elapsed>=10.0 or expired:
 		survival_elapsed=0.0
 		save_character_progress()
 

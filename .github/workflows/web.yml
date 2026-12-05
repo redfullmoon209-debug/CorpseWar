@@ -1797,6 +1797,62 @@ jobs:
                       fail("Regular skill level gate mismatch")
                       return
               print("PASS: Character-level rank gates, no test level bypass, Lv100 rank 10 cap")
+              scene.player.position = Vector3.ZERO
+              scene.recent_combat = 0.0
+              scene.auto_revive_scroll = false
+              scene.gold = 10000
+              scene.stored_gold = 20000
+              scene.enter_player_death("fixture","monster",100)
+              if scene.gold!=9800 or scene.stored_gold!=20000 or scene.death_gold_lost!=200:
+                  fail("Death must charge only 2% of carried gold")
+                  return
+              scene.enter_player_death("fixture","monster",100)
+              if scene.gold!=9800:
+                  fail("Repeated death event charged twice")
+                  return
+              scene.return_to_safe_zone()
+              scene.survival = {}
+              scene.player.position = scene.CITY_POS[3]
+              scene.recent_combat = 0.0
+              scene.gold = 1000000
+              scene.survival_timer("vip",1,50000,false)
+              if not scene.has_vip() or scene.gold!=950000 or scene.survival["vip"]!=3600.0:
+                  fail("VIP purchase incorrect")
+                  return
+              scene.survival_tick(1.0)
+              if scene.survival["vip"]!=3599.0:
+                  fail("VIP timer not online-time based")
+                  return
+              scene.bag_items = {0:{"item":"Zombie remains","count":10,"stackable":true}}
+              scene.mutant_exchange()
+              if scene.item_total(scene.bag_items,"Zombie remains")!=0 or scene.item_total(scene.bag_items,"Bio nutrient")!=1:
+                  fail("Mutant food exchange incorrect")
+                  return
+              scene.survival["pet"]={"type":"","rank":1,"special":true,"exp":99.99,"energy":100.0}
+              scene.mutant_hatch()
+              var pet_type = scene.survival["pet"]["type"]
+              if not scene.MUTANT_TYPES.has(pet_type) or scene.mutant_stat(pet_type)!=10.0:
+                  fail("Mutant hatch or bonus invalid")
+                  return
+              scene.survival["pet"]["energy"]=0.0
+              if scene.mutant_stat(pet_type)!=0.0:
+                  fail("Hungry mutant cannot provide bonus")
+                  return
+              scene.local_guild={"name":"Test","leader":scene.character_name,"members":{scene.character_name:0,"Member":3},"exp":500,"fund":10000}
+              scene.guild_upgrade()
+              if scene.guild_rank()!=2 or scene.guild_member_cap()!=25 or scene.local_guild["exp"]!=0 or scene.local_guild["fund"]!=0:
+                  fail("Guild progression invalid")
+                  return
+              scene.bag_items={0:{"item":"Zombie remains","count":10,"stackable":true}}
+              scene.guild_vault_transfer(0,5,false)
+              if scene.item_total(scene.bag_items,"Zombie remains")!=5 or scene.item_total(scene.local_guild.get("vault",{}),"Zombie remains")!=5:
+                  fail("Guild vault deposit invalid")
+                  return
+              scene.guild_vault_transfer(0,5,true)
+              if scene.item_total(scene.bag_items,"Zombie remains")!=10 or not scene.local_guild["vault"].is_empty():
+                  fail("Guild vault withdrawal invalid")
+                  return
+              print("PASS: Death wallet penalty, online VIP, mutant food/hatch/energy, guild levels and vault conservation")
               print("PASS: Top-right minimap, aligned bag, target locks and five bounded zoom levels")
               quit(0)
           EOF
