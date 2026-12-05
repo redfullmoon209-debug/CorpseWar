@@ -186,7 +186,7 @@ jobs:
               if scene.calculate_damage(1000.0,100.0)!=500 or scene.calculate_damage(1000.0,100.0,0.0,0.0,1.0,1.5)!=750:
                   fail("Defense or critical damage formula mismatch")
                   return
-              if scene.calculate_damage(1000.0,100.0,20.0,50.0)!=769 or scene.calculate_damage(1000.0,100.0,0.0,100.0)!=714:
+              if scene.calculate_damage(1000.0,100.0,20.0,50.0)!=769 or scene.calculate_damage(1000.0,100.0,0.0,100.0)!=769:
                   fail("Penetration order or 60 percent cap incorrect")
                   return
               if scene.calculate_damage(1000.0,0.0,0.0,0.0,0.9)!=950 or scene.calculate_damage(1000.0,0.0,0.0,0.0,1.1)!=1050:
@@ -342,7 +342,7 @@ jobs:
               scene.refresh_exp_ui()
               print("PASS: Combat Core 25 SP ranks Lv35–55 and matching item tier, shop and quest, class and patch locks, fourth-hit damage, Elite/Boss drops")
               print("PASS: Starter attributes, class progression, defense, crit, penetration, damage variance, block limits")
-              print("PASS: EXP table Lv400, patch cap Lv100, EXP carry, one reward per defeat, no training EXP")
+              print("PASS: EXP table Lv1000, patch cap Lv100, EXP carry, one reward per defeat, no training EXP")
               scene.bag_tab = 3
               scene.character_job = 2
               scene.skill_job = 2
@@ -1704,17 +1704,17 @@ jobs:
                       return
               print("PASS: Separate PvE/PvP Surge values at all five ranks")
               for cap_job in range(1,5):
-                  for cap_key in ["ATK_SPEED","CRIT_RATE","CRIT_DMG","CDR"]:
-                      var start_cap = scene.combat_stat_cap(cap_key,1,cap_job)
-                      var end_cap = scene.combat_stat_cap(cap_key,1000,cap_job)
-                      var launch_cap = lerpf(start_cap,40.0 if cap_job==4 and cap_key=="CDR" else end_cap,99.0/399.0)
-                      for cap_level in [100,200,400,700,1000]:
-                          var expected_cap = lerpf(launch_cap,end_cap,float(cap_level-100)/900.0)
-                          if absf(scene.combat_stat_cap(cap_key,cap_level,cap_job)-expected_cap)>0.00001:
-                              fail("Level 1000 combat cap progression mismatch")
-                              return
-              if scene.combat_stat_cap("CRIT_DMG",1000,2)!=300.0 or scene.combat_stat_cap("ATK_SPEED",1000,1)!=100.0 or scene.combat_stat_cap("CDR",1000,3)!=40.0 or scene.combat_stat_cap("CDR",1000,4)!=50.0:
-                  fail("Class endgame cap mismatch")
+                  for cap_key in scene.STAT_HARD:
+                      var hard = float(scene.STAT_HARD[cap_key])
+                      var soft = float(scene.STAT_SOFT[cap_key])
+                      if scene.combat_stat_cap(cap_key,1,cap_job)!=hard or scene.combat_stat_cap(cap_key,1000,cap_job)!=hard or scene.capped_stat(cap_key,soft)!=soft or scene.capped_stat(cap_key,10000.0)!=hard:
+                          fail("Shared hard/soft cap invalid")
+                          return
+                      if absf(scene.capped_stat(cap_key,soft+2.0)-minf(hard,soft+1.0))>0.00001:
+                          fail("Soft cap must halve marginal gains")
+                          return
+              if scene.combat_stat_cap("CRIT_DMG")!=350.0 or scene.combat_stat_cap("ATK_SPEED")!=150.0 or scene.combat_stat_cap("CDR")!=60.0:
+                  fail("Shared cap mismatch")
                   return
               var naked = scene.naked_power_at(1000)
               if naked["HP"]!=3484.0 or naked["MP"]!=2638.0 or naked["ATK"]!=174.0:
@@ -1739,15 +1739,25 @@ jobs:
                       scene.equipped[part]=scene.special_name(scene.normal_armor_name(gear_job,1000,part),1000,5,10)
                   for part in scene.ACCESSORY_PARTS:
                       scene.equipped[part]=scene.special_name("Normal Lv.1000 "+part,1000,5,10)
-                  if absf(scene.max_health()-naked["HP"]*6.0)>0.01 or absf(scene.max_mana()-naked["MP"]*6.0)>0.01 or absf(scene.raw_attack_value(gear_job==3)-naked["ATK"]*6.0)>0.01 or absf(scene.player_defense()-naked["DEF"]*6.0)>0.01 or absf(scene.chemical_defense()-naked["CHEM_DEF"]*6.0)>0.01:
-                      fail("Full Lv1000 gear must reach six times naked main stats")
+                  if absf(scene.max_health()-naked["HP"]*10.0)>0.01 or absf(scene.max_mana()-naked["MP"]*10.0)>0.01 or absf(scene.raw_attack_value(gear_job==3)-naked["ATK"]*10.0)>0.01 or absf(scene.player_defense()-naked["DEF"]*10.0)>0.01 or absf(scene.chemical_defense()-naked["CHEM_DEF"]*10.0)>0.01:
+                      fail("Full Lv1000 gear must reach ten times naked main stats")
                       return
+              for rank_check in range(0,6):
+                  if absf(scene.gear_quality_bonus(rank_check,0,0)-float(scene.GEAR_QUALITY_BONUS[rank_check]))>0.00001:
+                      fail("Gear rank budget mismatch")
+                      return
+              if scene.gear_quality_bonus(5,15,0)!=9.0 or scene.gear_quality_bonus(5,10,1)!=9.0:
+                  fail("Max enhancement budget mismatch")
+                  return
+              if scene.reference_mob_profile(100,"normal")["hp"]>=scene.reference_mob_profile(100,"elite")["hp"] or scene.reference_mob_profile(100,"elite")["hp"]>=scene.reference_mob_profile(100,"world_boss")["hp"]:
+                  fail("Monster progression invalid")
+                  return
               scene.character_job=previous_job
               scene.character_level=previous_level
               scene.equipped=previous_equipment
               scene.survival=previous_survival
               scene.player_buffs=previous_buffs
-              print("PASS: Lv1000 endgame caps, preserved launch progression, sixfold full gear budget")
+              print("PASS: Shared caps, Lv1000 tenfold full gear budget")
 
 
 

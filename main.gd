@@ -264,7 +264,14 @@ const DASH_SPEED_PERCENT := 20.0
 const DASH_DETAIL_ID := -2
 const MAX_CHARACTER_LEVEL := 1000
 const LEGACY_STAT_CAP_LEVEL := 400
-const ENDGAME_GEAR_POWER := 6.0
+const ENDGAME_GEAR_POWER := 10.0
+const GEAR_QUALITY_BONUS := [1.0,1.5,2.0,2.8,3.8,5.0]
+const STAT_SOFT := {"ATK_SPEED":80.0,"CRIT_RATE":50.0,"CRIT_DMG":250.0,"CDR":35.0,"PEN_PCT":40.0,"DAMAGE_REDUCTION":30.0,"BLOCK_RATE":25.0,"RESISTANCE":35.0,"LIFESTEAL":5.0,"REFLECT":5.0,"SPEED":30.0}
+const STAT_HARD := {"ATK_SPEED":150.0,"CRIT_RATE":80.0,"CRIT_DMG":350.0,"CDR":60.0,"PEN_PCT":70.0,"DAMAGE_REDUCTION":50.0,"BLOCK_RATE":40.0,"RESISTANCE":60.0,"LIFESTEAL":15.0,"REFLECT":10.0,"SPEED":50.0}
+const PVP_GEAR_FACTOR := 0.65
+const PVP_STATUS_FACTOR := 0.70
+const COMBAT_TARGET_SECONDS := {"normal":[5,12],"elite":[30,60],"boss":[180,480],"world_boss":[600,1200],"pvp":[20,45]}
+const BASIC_DAMAGE_SHARE := [0.75,0.75,0.60,0.20,0.30]
 const OPEN_LEVEL_CAP := 100
 # Endgame hard caps: beginner, Striker, Ranger, Catalyst, Specialist.
 const ENDGAME_ATK_SPEED_CAP := [100.0,100.0,60.0,50.0,50.0]
@@ -382,7 +389,7 @@ const EXP_TABLE := [
 # Growth rows: beginner, Striker, Ranger, Catalyst, Specialist (STR, STA, INT, DEX, AGI).
 # Same base attributes for all classes. Weapon style, reach and skills determine combat output.
 const ATTRIBUTE_GROWTH := [[0.55,0.55,0.55,0.35,0.35],[0.85,0.85,0.85,0.55,0.55],[0.85,0.85,0.85,0.55,0.55],[0.85,0.85,0.85,0.55,0.55],[0.85,0.85,0.85,0.55,0.55]]
-const CLASS_DPS_FACTOR := [1.0,1.20,1.00,1.10,1.10]
+const CLASS_DPS_FACTOR := [1.0,1.20,1.00,0.78,0.86]
 const BRANCH_DPS_FACTOR := [0.80,1.0]
 const REFERENCE_ATTACK_INTERVAL := 0.80
 const EQUIPMENT_STATS := {"Starter sword":{"ATK":10.0,"slot":"Right weapon"},"Survivor shirt":{"DEF":5.0,"slot":"Shirt"}}
@@ -1144,7 +1151,7 @@ func equipment_slot_for(item: String) -> String:
 func can_equip_item(item: String) -> bool:
 	if not core_item_data(item).is_empty():
 		return can_equip_core(item)
-	if TEST_WEAPONS.has(item) or item=="Starter sword" or is_special_weapon(item):
+	if TEST_WEAPONS.has(item) or item=="Starter sword" or is_special_weapon(item) or not normal_weapon_data(item).is_empty():
 		return can_equip_weapon(item)
 	var data: Dictionary = normal_equipment_data(item)
 	return not str(data.get("slot","")).is_empty() and (int(data.get("job",0))==0 or int(data.get("job"))==character_job) and character_level>=int(data.get("level",1))
@@ -1631,24 +1638,25 @@ func spawn_mob(pos: Vector3, kind: int, size_factor: float, practice := false):
 	for side in [-1,1]:
 		mesh(mob,Vector3(0.25,0.85,0.25),Vector3(side*0.5,0.9,0),c)
 	mob.scale = Vector3.ONE*size_factor
-	var max_hp := roundi(100.0*size_factor)
-	if practice:
-		max_hp = 300
+	var level := 1 if practice else (100 if kind==10 else (kind+1)*10)
+	var profile := reference_mob_profile(level,"world_boss" if kind==10 else ("elite" if size_factor>1.0 else "normal"))
+	var max_hp := 300 if practice else int(profile["hp"])
 	var title := "Training dummy" if practice else ("WORLD BOSS" if kind==10 else ("ELITE "+str(kind+1) if size_factor>1.0 else "Zombie "+str(kind+1)))
 	mob.set_meta("max_hp",max_hp)
 	mob.set_meta("hp",max_hp)
 	mob.set_meta("title",title)
-	mob.set_meta("level",1 if practice else (100 if kind==10 else (kind+1)*10))
+	mob.set_meta("level",level)
 	mob.set_meta("spawn_pos",pos)
 	mob.set_meta("is_boss",kind==10)
 	mob.set_meta("is_elite",kind!=10 and size_factor>1.0)
-	mob.set_meta("base_def",50.0 if kind==10 else 0.0)
+	mob.set_meta("base_def",0.0 if practice else float(profile["def"]))
+	mob.set_meta("chem_def",0.0 if practice else float(profile["def"]))
 	mob.set_meta("armor_break",{})
 	mob.set_meta("practice",practice)
 	mob.set_meta("attack_wait",1.2)
 	mob.set_meta("windup",0.0)
 	mob.set_meta("strike_radius",5.0 if kind==10 else 2.6)
-	mob.set_meta("attack_damage",30 if kind==10 else (16 if size_factor>1.0 else 12))
+	mob.set_meta("attack_damage",12 if practice else int(profile["damage"]))
 	var label := Label3D.new()
 	label.name = "CombatHP"
 	label.text = title+"  "+str(max_hp)+"/"+str(max_hp)
@@ -2636,7 +2644,7 @@ func total_attribute(key: String) -> float:
 
 # Combat mode is determined by the target, never by a global speed toggle.
 func mode_equipment_stat(key: String, pvp: bool = false) -> float:
-	return equipment_stat(key)+equipment_stat(("PVP_" if pvp else "PVE_")+key)
+	return equipment_stat(key)*(PVP_GEAR_FACTOR if pvp else 1.0)+equipment_stat(("PVP_" if pvp else "PVE_")+key)
 
 func mode_support_value(key: String, pvp: bool = false, unit: Node3D = null) -> float:
 	var record: Dictionary = support_buffs(unit).get(key,{})
@@ -2663,51 +2671,45 @@ func level_bonus_progress(level: int = -1) -> float:
 		return float(lv-1)/float(LEGACY_STAT_CAP_LEVEL-1)
 	return lerpf(launch_progress,1.0,float(lv-OPEN_LEVEL_CAP)/float(MAX_CHARACTER_LEVEL-OPEN_LEVEL_CAP))
 
-func combat_stat_cap(key: String, level: int = -1, job: int = -1) -> float:
-	var cls := clampi(character_job if job<0 else job,0,4)
-	var progress := level_bonus_progress(level)
-	match key:
-		"ATK_SPEED": return lerpf(0.0,float(ENDGAME_ATK_SPEED_CAP[cls]),progress)
-		"CRIT_RATE": return lerpf(5.0,float(ENDGAME_CRIT_RATE_CAP[cls]),progress)
-		"CRIT_DMG": return lerpf(150.0,float(ENDGAME_CRIT_DAMAGE_CAP[cls]),progress)
-		"CDR":
-			if cls==4:
-				var lv := clampi(character_level if level<0 else level,1,MAX_CHARACTER_LEVEL)
-				var launch_cdr := 40.0*float(OPEN_LEVEL_CAP-1)/float(LEGACY_STAT_CAP_LEVEL-1)
-				return 40.0*float(lv-1)/float(LEGACY_STAT_CAP_LEVEL-1) if lv<=OPEN_LEVEL_CAP else lerpf(launch_cdr,float(ENDGAME_CDR_CAP[cls]),float(lv-OPEN_LEVEL_CAP)/float(MAX_CHARACTER_LEVEL-OPEN_LEVEL_CAP))
-			return lerpf(0.0,float(ENDGAME_CDR_CAP[cls]),progress)
-	return 0.0
+# The final cap is shared across jobs and levels; gear availability limits early builds.
+func combat_stat_cap(key: String, _level: int = -1, _job: int = -1) -> float:
+	return float(STAT_HARD.get(key,0.0))
+
+func capped_stat(key: String, raw: float) -> float:
+	var soft := float(STAT_SOFT.get(key,0.0))
+	var hard := float(STAT_HARD.get(key,0.0))
+	return clampf(raw if raw<=soft else soft+(raw-soft)*0.5,0.0,hard)
 
 func critical_rate() -> float:
 	var extra := maxf(0.0,core_attribute("DEX")-10.0+equipment_stat("DEX"))
-	return clampf(5.0+25.0*extra/(100.0+extra)+support_value("DEX")*0.5+equipment_stat("CRIT_RATE")+potion_value("CRIT_RATE"),0.0,minf(100.0,combat_stat_cap("CRIT_RATE")+potion_value("CRIT_RATE")))
+	return capped_stat("CRIT_RATE",5.0+25.0*extra/(100.0+extra)+support_value("DEX")*0.5+equipment_stat("CRIT_RATE")+potion_value("CRIT_RATE"))
 
 func critical_multiplier() -> float:
-	return clampf(150.0+support_value("CRIT DMG")+equipment_stat("CRIT_DMG"),100.0,combat_stat_cap("CRIT_DMG"))/100.0
+	return maxf(100.0,capped_stat("CRIT_DMG",150.0+support_value("CRIT DMG")+equipment_stat("CRIT_DMG")))/100.0
 
 func penetration_flat(chemical: bool = false) -> float:
 	return maxf(0.0,equipment_stat("CHEM_PEN_FLAT" if chemical else "PEN_FLAT"))
 
 func penetration_percent(chemical: bool = false) -> float:
-	return clampf(equipment_stat("CHEM_PEN_PCT" if chemical else "PEN_PCT"),0.0,60.0)
+	return capped_stat("PEN_PCT",equipment_stat("CHEM_PEN_PCT" if chemical else "PEN_PCT"))
 
 func block_rate() -> float:
-	return clampf(equipment_stat("BLOCK_RATE"),0.0,40.0)
+	return capped_stat("BLOCK_RATE",equipment_stat("BLOCK_RATE"))
 
 func block_reduction() -> float:
 	return clampf(30.0+equipment_stat("BLOCK_REDUCTION"),0.0,50.0)
 
 func status_resistance() -> float:
-	return clampf(equipment_stat("RESISTANCE"),0.0,50.0)
+	return capped_stat("RESISTANCE",equipment_stat("RESISTANCE"))
 
 func attack_speed_bonus() -> float:
 	var extra := maxf(0.0,core_attribute("AGI")-10.0+equipment_stat("AGI"))
 	var dex_extra := maxf(0.0,total_attribute("DEX")-10.0) if character_job==2 else 0.0
 	var ranger_speed := 30.0*dex_extra/(100.0+dex_extra)
-	return clampf(50.0*extra/(100.0+extra)+minf(20.0,support_value("AGI"))+equipment_stat("ATK_SPEED")+ranger_speed+potion_value("ATK_SPEED"),0.0,combat_stat_cap("ATK_SPEED")+potion_value("ATK_SPEED"))
+	return capped_stat("ATK_SPEED",50.0*extra/(100.0+extra)+minf(20.0,support_value("AGI"))+equipment_stat("ATK_SPEED")+ranger_speed+potion_value("ATK_SPEED"))
 
 func cooldown_reduction() -> float:
-	return clampf(equipment_stat("CDR")+potion_value("CDR"),0.0,minf(80.0,combat_stat_cap("CDR")+potion_value("CDR")))
+	return capped_stat("CDR",equipment_stat("CDR")+potion_value("CDR"))
 
 func effective_skill_cooldown(item: Dictionary) -> float:
 	# Dash has its own fixed timer; revive retains the existing fixed cooldown.
@@ -2723,11 +2725,11 @@ func chemical_defense(pvp: bool = false) -> float:
 func calculate_damage(raw: float, defense: float, flat_pen: float = 0.0, pct_pen: float = 0.0, variance: float = 1.0, crit_mult: float = 1.0, block_pct: float = 0.0) -> int:
 	if raw<=0.0:
 		return 0
-	var effective := maxf(0.0,maxf(0.0,defense)*(1.0-clampf(pct_pen,0.0,60.0)/100.0)-maxf(0.0,flat_pen))
-	return maxi(1,roundi(raw*clampf(variance,0.95,1.05)*clampf(crit_mult,1.0,3.0)*100.0/(100.0+effective)*(1.0-clampf(block_pct,0.0,50.0)/100.0)))
+	var effective := maxf(0.0,maxf(0.0,defense)*(1.0-clampf(pct_pen,0.0,70.0)/100.0)-maxf(0.0,flat_pen))
+	return maxi(1,roundi(raw*clampf(variance,0.95,1.05)*clampf(crit_mult,1.0,3.5)*100.0/(100.0+effective)*(1.0-clampf(block_pct,0.0,50.0)/100.0)))
 
 func character_stat_values() -> Dictionary:
-	return {"HP":str(roundi(combat_health))+" / "+str(roundi(max_health())),"MP":str(roundi(combat_energy))+" / "+str(roundi(max_mana())),"ATK":str(base_damage()),"DMG":str(normal_attack_raw()),"PvE DMG":str(normal_attack_raw(false)),"PvP DMG":str(normal_attack_raw(true)),"PvP DEF":str(roundi(player_defense(true))),"DPS":str(snappedf(normal_attack_dps(),0.1)),"DEF":str(roundi(player_defense())),"Chem DMG":str(chemical_damage()),"Chem DEF":str(roundi(chemical_defense())),"Crit Rate":str(snappedf(critical_rate(),0.1))+"%","Crit DMG":str(roundi(critical_multiplier()*100.0))+"%","ATK Speed":str(snappedf(1.0/normal_attack_cooldown(),0.01))+" / s","Penetration":str(roundi(penetration_flat()))+" + "+str(roundi(penetration_percent()))+"%","Block":str(roundi(block_rate()))+"%","HP Regen":str(support_value("REGEN"))+" / s","MP Regen":str(6.0+support_mana_regen())+" / s","Walk Speed":str(snappedf(2.5*(1.0+support_value("SPEED")/100.0),0.1))+" m/s","Run Speed":str(snappedf(7.0*(1.0+run_speed_bonus()/100.0),0.1))+" m/s","Range":str(normal_attack_range())+" m","Resistance":str(roundi(status_resistance()))+"%"}
+	return {"HP":str(roundi(combat_health))+" / "+str(roundi(max_health())),"MP":str(roundi(combat_energy))+" / "+str(roundi(max_mana())),"ATK":str(base_damage()),"DMG":str(normal_attack_raw()),"PvE DMG":str(normal_attack_raw(false)),"PvP DMG":str(normal_attack_raw(true)),"PvP DEF":str(roundi(player_defense(true))),"DPS":str(snappedf(normal_attack_dps(),0.1)),"DEF":str(roundi(player_defense())),"Chem DMG":str(chemical_damage()),"Chem DEF":str(roundi(chemical_defense())),"Crit Rate":str(snappedf(critical_rate(),0.1))+"%","Crit DMG":str(roundi(critical_multiplier()*100.0))+"%","ATK Speed":str(snappedf(1.0/normal_attack_cooldown(),0.01))+" / s","Penetration":str(roundi(penetration_flat()))+" + "+str(roundi(penetration_percent()))+"%","Block":str(roundi(block_rate()))+"%","HP Regen":str(support_value("REGEN"))+" / s","MP Regen":str(6.0+support_mana_regen())+" / s","Walk Speed":str(snappedf(2.5*(1.0+capped_stat("SPEED",support_value("SPEED")+equipment_stat("SPEED"))/100.0),0.1))+" m/s","Run Speed":str(snappedf(7.0*(1.0+run_speed_bonus()/100.0),0.1))+" m/s","Range":str(normal_attack_range())+" m","Resistance":str(roundi(status_resistance()))+"%"}
 
 func stat_card(title: String, rows: Array, pos: Vector2):
 	var panel := Panel.new()
@@ -3955,7 +3957,7 @@ func equip_selected():
 		return
 	var item := item_name(bag_items[selected])
 	var is_core := not core_item_data(item).is_empty()
-	var is_weapon := item=="Starter sword" or TEST_WEAPONS.has(item) or is_special_weapon(item)
+	var is_weapon := item=="Starter sword" or TEST_WEAPONS.has(item) or is_special_weapon(item) or not normal_weapon_data(item).is_empty()
 	if is_weapon and not can_equip_weapon(item):
 		core_feedback(tr3("อาวุธต้องตรงอาชีพและเลเวล","Weapon requires matching class and level","武器需要对应职业和等级"))
 		return
@@ -4328,7 +4330,7 @@ func attack_skill_power(id: int, level: int = -1) -> float:
 	var data: Dictionary=SKILLS[id]
 	var job := int(data["job"])
 	var factor := weapon_dps_factor(job,int(data["branch"])) if job>0 else 1.0
-	return float(data["power"])*(1.0+0.1*float(lv-1))*factor
+	return float(data["power"])*(1.0+0.1*float(lv-1))*factor*float([1.0,0.86,1.0,1.25,1.15][job])
 
 func support_scaled_item(id: int, preview_level: int = -1) -> Dictionary:
 	var item: Dictionary = SKILLS[id].duplicate(true)
@@ -5195,7 +5197,7 @@ func dash_speed_duration() -> float:
 	return float(DASH_SPEED_TIMES[dash_rank()-1])
 
 func run_speed_bonus() -> float:
-	return clampf(maxf(support_value("SPEED"),DASH_SPEED_PERCENT if dash_speed_remaining>0.0 else 0.0),0.0,20.0)
+	return capped_stat("SPEED",maxf(support_value("SPEED")+equipment_stat("SPEED"),DASH_SPEED_PERCENT if dash_speed_remaining>0.0 else 0.0))
 
 func movement_input() -> Vector2:
 	var axis := move_axis
@@ -5402,7 +5404,10 @@ func apply_mob_damage(mob: Node3D, actual: int, damage_job: int = 0, critical :=
 		return
 	show_damage_breakdown(mob,actual,damage_job,critical,armor_saved,0.0,false)
 	var practice := bool(mob.get_meta("practice",false))
-	var hp := maxi(1 if practice else 0,int(mob.get_meta("hp",0))-actual)
+	var prior_hp := int(mob.get_meta("hp",0))
+	if not practice:
+		combat_health=minf(max_health(),combat_health+float(mini(prior_hp,actual))*capped_stat("LIFESTEAL",equipment_stat("LIFESTEAL"))/100.0)
+	var hp := maxi(1 if practice else 0,prior_hp-actual)
 	mob.set_meta("hp",hp)
 	if practice:
 		mob.set_meta("practice_reset",3.0)
@@ -5820,15 +5825,15 @@ func receive_player_damage(raw_damage: float, attacker: String, source_type: Str
 		show_floating_number(player,tr3("หลบ","DODGE","闪避"),Color("#c8cdd0"))
 		combat_message(tr3("หลบสมบูรณ์!","PERFECT DODGE!","完美闪避！"))
 		return 0
+	var pvp := source_type.to_lower() in ["player","pvp"]
 	for key in statuses:
-		player_statuses[key] = maxf(float(player_statuses.get(key,0.0)),float(statuses[key])*(1.0-status_resistance()/100.0))
+		player_statuses[key] = maxf(float(player_statuses.get(key,0.0)),float(statuses[key])*(1.0-status_resistance()/100.0)*(PVP_STATUS_FACTOR if pvp else 1.0))
 	if raw_damage<=0.0:
 		return 0
 	var blocked := randf()*100.0<block_rate()
 	var block_pct := block_reduction() if blocked else 0.0
-	var pvp := source_type.to_lower() in ["player","pvp"]
 	var result := damage_breakdown(raw_damage,chemical_defense(pvp) if chemical else player_defense(pvp),flat_pen,pct_pen,1.0,1.0,block_pct)
-	var damage := int(result["actual"])
+	var damage := maxi(1,roundi(float(result["actual"])*(1.0-capped_stat("DAMAGE_REDUCTION",equipment_stat("DAMAGE_REDUCTION"))/100.0)))
 	if damage>0:
 		riding=false
 	combat_health = maxf(0.0,combat_health-float(damage))
@@ -5999,7 +6004,10 @@ func mob_combat_tick(delta: float):
 				clear_mob_windup(mob)
 				mob.set_meta("attack_wait",2.0)
 				if distance_to_player<=float(mob.get_meta("strike_radius",2.6)):
-					receive_player_damage(float(mob.get_meta("attack_damage",12)),str(mob.get_meta("title","Monster")))
+					var dealt := receive_player_damage(float(mob.get_meta("attack_damage",12)),str(mob.get_meta("title","Monster")))
+					var reflected := floori(float(dealt)*capped_stat("REFLECT",equipment_stat("REFLECT"))/100.0)
+					if reflected>0 and not player_dead and is_live_mob(mob):
+						apply_mob_damage(mob,reflected)
 					if player_dead:
 						return
 			continue
@@ -6219,7 +6227,7 @@ func _process(delta):
 	if motion_duration>0.0:
 		advance_combat_motion(delta)
 	elif direction.length() > 0.05:
-		player.position += direction*lerpf(2.5,7.0,axis.length())*(1.0+(float(survival.get("mount_speed",0)) if riding else lerpf(support_value("SPEED"),run_speed_bonus(),axis.length()))/100.0)*delta
+		player.position += direction*lerpf(2.5,7.0,axis.length())*(1.0+(float(survival.get("mount_speed",0)) if riding else lerpf(capped_stat("SPEED",support_value("SPEED")+equipment_stat("SPEED")),run_speed_bonus(),axis.length()))/100.0)*delta
 		player.position.x = clampf(player.position.x,-map_walk_limit(),map_walk_limit())
 		player.position.z = clampf(player.position.z,-map_walk_limit(),map_walk_limit())
 		player.rotation.y = atan2(direction.x,direction.z)
@@ -6944,6 +6952,8 @@ func city_stock(id: int) -> Array:
 	if id==0:
 		for item in TEST_WEAPONS:
 			out.append([item,500])
+			for lv in range(10,OPEN_LEVEL_CAP+1,10):
+				out.append([normal_weapon_name(item,lv),lv*100])
 	elif id==1:
 		out.append(["Survivor shirt",100])
 		for job in range(1,5):
@@ -8400,7 +8410,9 @@ func normal_armor_data(item: String) -> Dictionary:
 	var part := str(bits[3])
 	if job<1 or level<10 or level>MAX_CHARACTER_LEVEL or level%10!=0 or not ARMOR_PARTS.has(part) or item!=normal_armor_name(job,level,part):
 		return {}
-	return {"slot":part,"job":job,"level":level,"DEF":float(level)*0.2,"normal":true}
+	var stats := gear_budget_stats(level,job,1,0,0)
+	stats.merge({"slot":part,"job":job,"level":level,"normal":true},true)
+	return stats
 
 func normal_equipment_data(item: String) -> Dictionary:
 	if EQUIPMENT_STATS.has(item):
@@ -8409,23 +8421,25 @@ func normal_equipment_data(item: String) -> Dictionary:
 	if not special.is_empty():
 		var base := str(special["base"])
 		var lv := int(special["level"])
-		var stats: Dictionary = TEST_WEAPONS[base].duplicate(true) if TEST_WEAPONS.has(base) else normal_equipment_data(base).duplicate(true)
-		stats["slot"]="Right weapon" if TEST_WEAPONS.has(base) else stats.get("slot","")
+		var c := int(special["category"])
+		var stats: Dictionary = TEST_WEAPONS[base].duplicate(true) if c==0 else normal_equipment_data(base).duplicate(true)
+		var job := int(stats.get("job",0))
+		stats["slot"]="Right weapon" if c==0 else stats.get("slot","")
 		stats["level"]=lv
-		var mult := 1.0+0.15*int(special["rank"])+0.05*int(special["plus"])
-		for key in ["ATK","CHEM_ATK","DEF","HP","MP","STR","STA","INT","DEX","AGI"]:
-			if stats.has(key):
-				stats[key]=float(stats[key])*mult*(maxf(1.0,float(lv)/10.0) if TEST_WEAPONS.has(base) else 1.0)
-		if lv>OPEN_LEVEL_CAP:
-			return planned_special_stats(stats,special)
+		stats.merge(gear_budget_stats(lv,job,c,int(special["rank"]),int(special["plus"])),true)
 		return stats
+	var weapon := normal_weapon_data(item)
+	if not weapon.is_empty():
+		return weapon
 	if item.begins_with("Normal Lv."):
 		var bits := item.split(" ")
 		if bits.size()==3:
 			var lv := int(bits[1].substr(3))
 			var part := str(bits[2])
 			if lv>=10 and lv<=MAX_CHARACTER_LEVEL and lv%10==0 and ACCESSORY_PARTS.has(part) and item=="Normal Lv."+str(lv)+" "+part:
-				return {"slot":part,"level":lv,"job":0,"STA":float(lv)*0.05}
+				var stats := gear_budget_stats(lv,0,2,0,0)
+				stats.merge({"slot":part,"level":lv,"job":0},true)
+				return stats
 	return normal_armor_data(item)
 
 func shop_switch_cash(cash: bool):
@@ -8482,9 +8496,9 @@ func shop_catalog() -> Array:
 	else:
 		for row in city_stock(shop_mode):
 			var name := str(row[0])
-			if shop_mode==0 and shop_job>0 and int(TEST_WEAPONS.get(name,{}).get("job",0))!=shop_job:
+			if shop_mode==0 and shop_job>0 and int(weapon_data(name).get("job",0))!=shop_job:
 				continue
-			if shop_mode==0 and shop_part>0 and int(TEST_WEAPONS.get(name,{}).get("branch",-1))!=shop_part-1:
+			if shop_mode==0 and shop_part>0 and int(weapon_data(name).get("branch",-1))!=shop_part-1:
 				continue
 			out.append(shop_offer(name,int(row[1])))
 		if shop_mode==7:
@@ -8573,8 +8587,9 @@ func shop_short_name(offer: Dictionary) -> String:
 	var data := normal_armor_data(name)
 	if not data.is_empty():
 		return str(CORE_JOB_NAMES[int(data["job"])]).left(3)+" "+str(data["slot"]).left(3)+"\nLv."+str(data["level"])
-	if TEST_WEAPONS.has(name):
-		return str(TEST_WEAPONS[name]["names"][bag_lang]).left(12)
+	if not weapon_data(name).is_empty():
+		var data := weapon_data(name)
+		return str(data["names"][bag_lang]).left(10)+"\nLv."+str(data.get("level",10))
 	return name.left(18)
 
 func draw_shop_catalog(p: Control):
@@ -8752,7 +8767,7 @@ func is_special_weapon(name: String) -> bool:
 func weapon_data(name: String) -> Dictionary:
 	if TEST_WEAPONS.has(name):
 		return TEST_WEAPONS[name]
-	return normal_equipment_data(name) if is_special_weapon(name) else {}
+	return normal_equipment_data(name) if is_special_weapon(name) else normal_weapon_data(name)
 
 func forge_drop(mob: Node3D, lv: int):
 	if lv<10 or in_training_map:
@@ -8772,6 +8787,8 @@ func forge_drop(mob: Node3D, lv: int):
 		add_item_count(bag_items,special_name(base,level,1,0),1)
 	if randf()<(0.5 if boss else 0.15 if elite else 0.02):
 		add_item_count(bag_items,FORGE_TYPES[randi_range(0,2)]+" stone",1)
+	if boss and randf()<0.08:
+		add_item_count(bag_items,FORGE_TYPES[randi_range(0,2)]+" luck",1)
 
 func forge_access() -> bool:
 	return shop_base_access() and not in_training_map and shop_mode==BLACKSMITH and shop_session==0 and not shop_cash and bag.visible and near_city_shop(BLACKSMITH)
@@ -8984,28 +9001,74 @@ func full_gear_budget(level: int, job: int = 1) -> Dictionary:
 		base[key]=float(base[key])*(ENDGAME_GEAR_POWER-1.0)
 	return base
 
-func planned_special_stats(stats: Dictionary, item: Dictionary) -> Dictionary:
-	var lv := int(item["level"])
-	var c := int(item["category"])
-	var rank := int(item["rank"])
-	var plus := int(item["plus"])
-	var mult := 1.0+0.15*rank+0.05*plus
-	var progress := clampf(float(lv-OPEN_LEVEL_CAP)/float(MAX_CHARACTER_LEVEL-OPEN_LEVEL_CAP),0.0,1.0)
-	var budget := full_gear_budget(MAX_CHARACTER_LEVEL)
-	var factor := mult/(2.5 if c==0 else 2.25)
-	var target: Dictionary={}
-	var start: Dictionary={}
-	if c==0:
-		var key := "CHEM_ATK" if int(stats.get("job",0))==3 else "ATK"
-		target[key]=float(budget[key])*0.8*factor
-		start[key]=18.0*float(OPEN_LEVEL_CAP)/10.0*mult
-	elif c==1:
-		target={"HP":float(budget["HP"])*0.8/5.0*factor,"MP":float(budget["MP"])*0.7/5.0*factor,"DEF":float(budget["DEF"])*0.9/5.0*factor,"CHEM_DEF":float(budget["CHEM_DEF"])*0.9/5.0*factor}
-		start["DEF"]=float(OPEN_LEVEL_CAP)*0.2*mult
+# A rank or enhancement contributes to the total gear budget, not a hard cap on HP or ATK.
+func gear_quality_bonus(rank: int, plus: int, category: int) -> float:
+	var quality := float(GEAR_QUALITY_BONUS[clampi(rank,0,5)])
+	if rank==0:
+		return quality
+	var maximum := 15 if category==0 else 10
+	return quality*(1.0+0.8*float(clampi(plus,0,maximum))/float(maximum))
+
+func gear_budget_stats(level: int, job: int, category: int, rank: int, plus: int) -> Dictionary:
+	var b := naked_power_at(level,job)
+	var q := gear_quality_bonus(rank,plus,category)
+	var stats: Dictionary={}
+	if category==0:
+		var key := "CHEM_ATK" if job==3 else "ATK"
+		stats[key]=float(b[key])*0.8*q
+	elif category==1:
+		stats={"HP":float(b["HP"])*0.8/5.0*q,"MP":float(b["MP"])*0.7/5.0*q,"DEF":float(b["DEF"])*0.9/5.0*q,"CHEM_DEF":float(b["CHEM_DEF"])*0.9/5.0*q}
 	else:
-		target={"HP":float(budget["HP"])*0.2/3.0*factor,"MP":float(budget["MP"])*0.3/3.0*factor,"ATK":float(budget["ATK"])*0.2/3.0*factor,"CHEM_ATK":float(budget["CHEM_ATK"])*0.2/3.0*factor,"DEF":float(budget["DEF"])*0.1/3.0*factor,"CHEM_DEF":float(budget["CHEM_DEF"])*0.1/3.0*factor}
-		start["STA"]=float(OPEN_LEVEL_CAP)*0.05*mult
-		target["STA"]=0.0
-	for key in target:
-		stats[key]=lerpf(float(start.get(key,0.0)),float(target[key]),progress)
+		stats={"HP":float(b["HP"])*0.2/3.0*q,"MP":float(b["MP"])*0.3/3.0*q,"ATK":float(b["ATK"])*0.2/3.0*q,"CHEM_ATK":float(b["CHEM_ATK"])*0.2/3.0*q,"DEF":float(b["DEF"])*0.1/3.0*q,"CHEM_DEF":float(b["CHEM_DEF"])*0.1/3.0*q}
+	# Secondary ratings grow with level, favor class play style but share common caps.
+	var scale := float(level)/float(MAX_CHARACTER_LEVEL)*q/9.0
+	if category==0:
+		match job:
+			1: stats.merge({"ATK_SPEED":110.0*scale,"CRIT_RATE":15.0*scale,"CRIT_DMG":30.0*scale,"CDR":8.0*scale})
+			2: stats.merge({"ATK_SPEED":35.0*scale,"CRIT_RATE":65.0*scale,"CRIT_DMG":190.0*scale,"CDR":10.0*scale})
+			3: stats.merge({"ATK_SPEED":8.0*scale,"CRIT_RATE":8.0*scale,"CRIT_DMG":20.0*scale,"CDR":55.0*scale})
+			4: stats.merge({"ATK_SPEED":12.0*scale,"CRIT_RATE":8.0*scale,"CRIT_DMG":20.0*scale,"CDR":65.0*scale})
+	elif category==1:
+		stats.merge({"BLOCK_RATE":4.0*scale,"RESISTANCE":5.0*scale,"DAMAGE_REDUCTION":3.0*scale})
+	else:
+		stats.merge({"ATK_SPEED":8.0*scale,"CRIT_RATE":5.0*scale,"CRIT_DMG":20.0*scale,"CDR":6.0*scale,"PEN_PCT":12.0*scale,"CHEM_PEN_PCT":12.0*scale,"LIFESTEAL":2.0*scale,"REFLECT":1.0*scale,"SPEED":5.0*scale})
 	return stats
+
+func normal_weapon_name(base: String, level: int) -> String:
+	return "Normal weapon|"+base+"|"+str(level)
+
+func normal_weapon_data(name: String) -> Dictionary:
+	var bits := name.split("|")
+	if bits.size()!=3 or bits[0]!="Normal weapon" or not TEST_WEAPONS.has(bits[1]):
+		return {}
+	var level := int(bits[2])
+	if level<10 or level>MAX_CHARACTER_LEVEL or level%10!=0 or name!=normal_weapon_name(bits[1],level):
+		return {}
+	var data: Dictionary=TEST_WEAPONS[bits[1]].duplicate(true)
+	data.merge(gear_budget_stats(level,int(data["job"]),0,0,0),true)
+	data["slot"]="Right weapon"
+	data["level"]=level
+	return data
+
+func reference_mob_profile(level: int, kind: String) -> Dictionary:
+	# Fixed reference equipment and rotation assumptions, never reads current player gear.
+	var b := naked_power_at(level)
+	var reference_attack := float(b["ATK"])*2.0
+	var reference_dps := reference_attack/REFERENCE_ATTACK_INTERVAL*1.35
+	var def := float(b["DEF"])*0.7
+	var seconds := 8.0
+	var hit := float(b["HP"])*0.07
+	match kind:
+		"elite":
+			seconds=45.0
+			def*=1.25
+			hit*=2.0
+		"boss":
+			seconds=300.0
+			def*=1.5
+			hit*=3.0
+		"world_boss":
+			seconds=900.0*5.0
+			def*=1.5
+			hit*=4.0
+	return {"hp":maxi(1,roundi(reference_dps*100.0/(100.0+def)*seconds)),"def":def,"damage":maxi(1,roundi(hit))}
