@@ -345,8 +345,6 @@ const SUPPORT_COUNT := 13
 const SUPPORT_SPECIAL_FIRST := 128
 const SUPPORT_TOTAL := 15
 const SPECIAL_VALUES := [30,50,75,85,100]
-const SURGE_FULL_TARGET := 1.70
-const SURGE_TARGET_GROWTH := 0.70
 var support_test_level := 20
 var support_weapon_path := 0
 var support_special_button: Button
@@ -3925,7 +3923,7 @@ func support_description(item: Dictionary) -> String:
 	var amount := float(item["amount"])
 	if item.get("special",false):
 		if key=="POWER SURGE":
-			return tr3("ดาบ ","Sword ","剑 ")+surge_percent_text(1,amount)+" · "+tr3("ปืน ","Gun ","枪 ")+surge_percent_text(2,amount)+"\n"+tr3("เคมี/ซัพ ","Chem/Support ","化学/辅助 ")+surge_percent_text(3,amount)+" / 20s"
+			return "PvE: "+tr3("ตนเอง ","Self ","自身 ")+surge_percent_text(amount,true,false)+" · "+tr3("เพื่อน ","Ally ","队友 ")+surge_percent_text(amount,false,false)+"\nPvP: "+tr3("ตนเอง ","Self ","自身 ")+surge_percent_text(amount,true,true)+" · "+tr3("เพื่อน ","Ally ","队友 ")+surge_percent_text(amount,false,true)+" / 20s"
 		return "DEF -"+str(amount)+"% / 20s | Lv."+str(item["required_level"])
 	if key=="REVIVE":
 		return tr3("ร่าย 5 วิ • ฟื้น HP/MP ","Cast 5s • Restore HP/MP ","施法5秒 • 恢复生命法力 ")+str(amount)+"%"
@@ -4040,12 +4038,12 @@ func apply_support_buff(unit: Node3D, item: Dictionary):
 	var old_mp := max_mana(unit)
 	var amount := float(item["amount"])
 	if key=="POWER SURGE":
-		amount=(30.0 if unit==player else 70.0)*clampf(amount/100.0,0.0,1.0)
+		amount=surge_bonus_percent(float(item["amount"]),unit==null or unit==player,false)
 	if support_value(key,unit)>amount:
 		return
 	buffs[key] = {"amount":amount,"remaining":float(item["duration"]),"mp_regen":float(item.get("mp_regen",0.0)),"level":int(item.get("skill_level",1))}
 	if key=="POWER SURGE":
-		buffs[key]["pvp_amount"] = amount*(10.0/30.0 if unit==player else 15.0/70.0)
+		buffs[key]["pvp_amount"] = surge_bonus_percent(float(item["amount"]),unit==null or unit==player,true)
 	if unit==player:
 		combat_health = minf(max_health(),combat_health+maxf(0.0,max_health()-old_hp))
 		combat_energy = minf(max_mana(),combat_energy+maxf(0.0,max_mana()-old_mp))
@@ -7295,13 +7293,10 @@ func show_damage_breakdown(unit: Node3D, actual: int, job: int, critical: bool, 
 	if armor_saved>0:
 		show_floating_number(unit,"ARMOR "+str(armor_saved),Color("#b9c1cb"),false,height,true,lane)
 
-# Equal post-Surge theoretical DPS at every skill rank, before rounding.
-# Ranger remains the reference 100%, with tier V set to 170%.
-func surge_target_factor(strength: float) -> float:
-	return 1.0+SURGE_TARGET_GROWTH*clampf(strength/100.0,0.0,1.0)
+# Current split-mode prototype caps; final class DPS tuning is separate.
+func surge_bonus_percent(strength: float, is_self: bool, pvp: bool = false) -> float:
+	var cap := (10.0 if is_self else 15.0) if pvp else (30.0 if is_self else 70.0)
+	return cap*clampf(strength/100.0,0.0,1.0)
 
-func surge_bonus_percent(job: int, strength: float) -> float:
-	return maxf(0.0,(surge_target_factor(strength)/float(CLASS_DPS_FACTOR[clampi(job,0,4)])-1.0)*100.0)
-
-func surge_percent_text(job: int, strength: float) -> String:
-	return "+"+str(snappedf(surge_bonus_percent(job,strength),0.01))+"%"
+func surge_percent_text(strength: float, is_self: bool, pvp: bool) -> String:
+	return "+"+str(snappedf(surge_bonus_percent(strength,is_self,pvp),0.01))+"%"

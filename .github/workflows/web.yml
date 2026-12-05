@@ -740,9 +740,10 @@ jobs:
                   return
               scene.support_cooldowns[129] = 0.0
               scene.support_recipient = scene.player
-              var raw_damage = scene.raw_attack_value()/(1.0+scene.support_value("POWER SURGE")/100.0)
-              if not scene.cast_special_support() or absf(scene.raw_attack_value()-raw_damage*1.7/1.1)>0.001 or absf(scene.support_value("POWER SURGE")-54.5454545455)>0.001:
-                  fail("Gauntlet self buff must equalize DPS without doubling it")
+              var raw_damage = scene.raw_attack_value()/(1.0+scene.mode_support_value("POWER SURGE",false)/100.0)
+              var pvp_raw_damage = scene.raw_attack_value(false,true)/(1.0+scene.mode_support_value("POWER SURGE",true)/100.0)
+              if not scene.cast_special_support() or absf(scene.raw_attack_value()-raw_damage*1.3)>0.001 or absf(scene.support_value("POWER SURGE")-30.0)>0.001 or absf(scene.raw_attack_value(false,true)-pvp_raw_damage*1.1)>0.001 or absf(scene.mode_support_value("POWER SURGE",true,ally)-15.0)>0.001:
+                  fail("Gauntlet PvE/PvP recipient multipliers incorrect")
                   return
               scene.support_tick(20.1)
               if scene.boss_armor_break(boss)!=0.0 or scene.support_value("POWER SURGE",ally)!=0.0 or scene.support_value("POWER SURGE")!=0.0:
@@ -1634,12 +1635,11 @@ jobs:
               scene.player_buffs=balance_buffs
               print("PASS: Equal base stats, cadence-normalized DPS at four levels, melee hammer/fist paths")
               for strength in scene.SPECIAL_VALUES:
-                  for job in range(1,5):
-                      var factor = scene.CLASS_DPS_FACTOR[job]*(1.0+scene.surge_bonus_percent(job,float(strength))/100.0)
-                      if absf(factor-scene.surge_target_factor(float(strength)))>0.00001:
-                          fail("Surge must equalize every class at every rank")
-                          return
-              print("PASS: Exact theoretical post-Surge equality for all four classes and five ranks")
+                  var rank_scale = float(strength)/100.0
+                  if absf(scene.surge_bonus_percent(float(strength),true,false)-30.0*rank_scale)>0.00001 or absf(scene.surge_bonus_percent(float(strength),false,false)-70.0*rank_scale)>0.00001 or absf(scene.surge_bonus_percent(float(strength),true,true)-10.0*rank_scale)>0.00001 or absf(scene.surge_bonus_percent(float(strength),false,true)-15.0*rank_scale)>0.00001:
+                      fail("Surge mode and recipient caps incorrect")
+                      return
+              print("PASS: Separate PvE/PvP Surge values at all five ranks")
 
 
 
