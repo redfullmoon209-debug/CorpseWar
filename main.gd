@@ -2891,11 +2891,11 @@ func draw_skills():
 		var currency := skill_point_type(id)
 		var scroll := skill_upgrade_scroll(id)
 		var up := fixed_button(bag_content,tr3("อัป +1","Upgrade +1","升级 +1")+" (1 "+currency+")",Vector2(34,500),Vector2(205 if group==0 else 423,52),func(): upgrade_support_skill(id))
-		up.tooltip_text = tr3("ต้องใช้ ","Requires ","需要 ")+skill_scroll_label(scroll)+" ×1"
+		up.tooltip_text = tr3("ต้องใช้ ","Requires ","需要 ")+skill_scroll_label(scroll)+" ×1 · Lv."+str(skill_rank_required_level(id,support_level(id)+1))
 		up.disabled = not can_upgrade_skill(id)
 		if group==0:
 			var play := fixed_button(bag_content,tr3("เล่นตัวอย่าง","Play preview","播放预览"),Vector2(247,500),Vector2(210,52),play_skill_demo)
-		skill_label(bag_content,tr3("ถึงขั้นสูงสุด","Maximum rank","已满阶") if scroll.is_empty() else skill_scroll_label(scroll)+"  "+str(item_total(bag_items,scroll))+"/1  |  "+currency+" "+str(points_available(id)),Vector2(34,554),Vector2(423,24),13)
+		skill_label(bag_content,tr3("ถึงขั้นสูงสุด","Maximum rank","已满阶") if scroll.is_empty() else skill_scroll_label(scroll)+" "+str(item_total(bag_items,scroll))+"/1 | "+currency+" "+str(points_available(id))+" | Lv."+str(skill_rank_required_level(id,support_level(id)+1)),Vector2(34,554),Vector2(423,24),13)
 	var current_job := skill_label(bag_content,tr3("อาชีพปัจจุบัน: ","Current class: ","当前职业：")+str(SKILL_JOBS[character_job][bag_lang]),Vector2(490,78),Vector2(682,40),22)
 	current_job.add_theme_color_override("font_color",Color("#292923"))
 	var aoe := fixed_button(bag_content,tr3("AOE · โจมตีหมู่","AOE · Area","AOE · 群攻"),Vector2(490,124),Vector2(218 if skill_job==4 else 333,38),func(): set_skill_branch(0))
@@ -3984,8 +3984,16 @@ func support_max_level(id: int) -> int:
 func support_level(id: int) -> int:
 	return clampi(int(support_levels.get(id,1)),1,support_max_level(id))
 
+func skill_rank_required_level(id: int, rank: int) -> int:
+	if id<0 or id>=SKILLS.size():
+		return 1
+	var step := clampi(rank,1,support_max_level(id))
+	if SKILLS[id].get("special",false):
+		return step*20
+	return 1 if step==1 else step*10
+
 func special_level_available(id: int) -> bool:
-	return not SKILLS[id].get("special",false) or support_test_level>=support_level(id)*20
+	return not SKILLS[id].get("special",false) or character_level>=skill_rank_required_level(id,support_level(id))
 
 func support_progress_key() -> String:
 	return (current_account+"|"+character_name).sha256_text()
@@ -4112,7 +4120,7 @@ func can_upgrade_skill(id: int) -> bool:
 		return can_upgrade_core_skill()
 	if not skill_matches_class(id):
 		return false
-	return points_available(id)>0 and support_level(id)<support_max_level(id) and skill_exp_value(id)>=skill_exp_required(id) and item_total(bag_items,skill_upgrade_scroll(id))>0 and (not SKILLS[id].get("special",false) or support_test_level>=(support_level(id)+1)*20)
+	return points_available(id)>0 and support_level(id)<support_max_level(id) and skill_exp_value(id)>=skill_exp_required(id) and item_total(bag_items,skill_upgrade_scroll(id))>0 and character_level>=skill_rank_required_level(id,support_level(id)+1)
 
 func upgrade_support_skill(id: int) -> bool:
 	if id==CORE_SKILL_ID:
@@ -4230,7 +4238,7 @@ func cycle_support_weapon():
 	refresh_special_hud()
 
 func cycle_support_test_level():
-	support_test_level = 20 if support_test_level>=100 else support_test_level+20
+	# Rank gates always read the actual character level; GM uses the GM level control.
 	refresh_special_hud()
 
 func cycle_support_recipient():
@@ -4245,7 +4253,8 @@ func refresh_special_hud():
 	var id := SUPPORT_SPECIAL_FIRST+support_weapon_path
 	var item := support_scaled_item(id)
 	support_weapon_button.text = tr3("ทดสอบ: ค้อน","Test: Hammer","测试：重锤") if support_weapon_path==0 else tr3("ทดสอบ: ถุงมือ","Test: Gauntlet","测试：拳套")
-	support_level_button.text = "Test Lv."+str(support_test_level)
+	support_level_button.text = "Lv."+str(character_level)
+	support_level_button.disabled = true
 	var image := Image.new()
 	if image.load_svg_from_string(skill_icon_svg(id))==OK:
 		support_special_button.icon = ImageTexture.create_from_image(image)
@@ -4488,6 +4497,8 @@ func support_tick(delta: float):
 			support_cast_timer = 0.45
 	if is_instance_valid(combat_health_label):
 		refresh_hud_profile()
+	if is_instance_valid(support_level_button):
+		support_level_button.text = "Lv."+str(character_level)
 	if is_instance_valid(support_status):
 		support_status.text = tr3("บัฟที่ทำงาน: ","Active buffs: ","生效增益：")+str(player_buffs.size())
 	if is_instance_valid(support_all):

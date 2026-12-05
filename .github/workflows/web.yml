@@ -407,12 +407,19 @@ jobs:
               if not scene.add_item_count(scene.bag_items,scene.SKILL_SCROLLS[0],2):
                   fail("Skill scroll test fixture failed")
                   return
+              var level_before_passives = scene.character_level
+              scene.character_level = 19
+              if scene.upgrade_support_skill(sp_passives[0]):
+                  fail("Rank 2 must be locked before actual character Lv20")
+                  return
+              scene.character_level = 20
               if not scene.upgrade_support_skill(sp_passives[0]) or scene.support_sp!=19 or scene.skill_pp!=20:
                   fail("SP passive spent incorrect currency")
                   return
               if not scene.upgrade_support_skill(pp_passives[0]) or scene.skill_pp!=19 or scene.support_sp!=19 or scene.item_total(scene.bag_items,scene.SKILL_SCROLLS[0])!=0:
                   fail("PP passive spent incorrect currency")
                   return
+              scene.character_level = level_before_passives
               scene.select_skill(sp_passives[0])
               scene.install_skill()
               if scene.skill_slots[0]!=-1:
@@ -711,6 +718,8 @@ jobs:
               if not scene.add_item_count(scene.bag_items,scene.SKILL_SCROLLS[0],3):
                   fail("Support scroll fixture failed")
                   return
+              var level_before_support = scene.character_level
+              scene.character_level = 20
               scene.skill_exp[115] = scene.skill_exp_required(115)
               if not scene.upgrade_support_skill(115) or scene.support_level(115)!=2 or scene.skill_pp!=19 or scene.support_sp!=20:
                   fail("Support PP upgrade failed or spent SP")
@@ -747,11 +756,13 @@ jobs:
                       if int(item["amount"])!=expected[tier-1] or int(item["required_level"])!=tier*20 or float(item["duration"])!=20.0:
                           fail("Special buff tier mismatch")
                           return
-              scene.support_test_level = 20
+              scene.character_level = 39
+              scene.support_test_level = 100
+              scene.skill_exp[128] = scene.skill_exp_required(128)
               if scene.upgrade_support_skill(128):
                   fail("Special tier unlocked too early")
                   return
-              scene.support_test_level = 100
+              scene.character_level = 100
               scene.skill_exp[128] = scene.skill_exp_required(128)
               if not scene.upgrade_support_skill(128):
                   fail("Special tier upgrade failed")
@@ -800,6 +811,7 @@ jobs:
               if scene.boss_armor_break(boss)!=0.0 or scene.support_value("POWER SURGE",ally)!=0.0 or scene.support_value("POWER SURGE")!=0.0:
                   fail("Special buff expiry failed")
                   return
+              scene.character_level = level_before_support
               scene.player.position = Vector3(12,0,27)
               scene.auto_revive_scroll = false
               scene.combat_health = 60.0
@@ -1765,6 +1777,26 @@ jobs:
                   fail("Training map exit must restore field")
                   return
               print("PASS: Isolated skill training map and independent per-skill EXP")
+              scene.support_levels[train_skill] = 9
+              scene.skill_exp[train_skill] = scene.skill_exp_required(train_skill)
+              scene.support_sp = 10
+              scene.skill_pp = 10
+              if not scene.add_item_count(scene.bag_items,scene.skill_upgrade_scroll(train_skill),1):
+                  fail("Rank 10 scroll fixture failed")
+                  return
+              scene.character_level = 99
+              if scene.can_upgrade_skill(train_skill) or scene.upgrade_support_skill(train_skill):
+                  fail("Rank 10 must stay locked until Lv100")
+                  return
+              scene.character_level = 100
+              if not scene.upgrade_support_skill(train_skill) or scene.support_level(train_skill)!=10 or scene.can_upgrade_skill(train_skill):
+                  fail("Rank 10 must unlock at Lv100 and cap there")
+                  return
+              for rank in range(2,11):
+                  if scene.skill_rank_required_level(train_skill,rank)!=rank*10:
+                      fail("Regular skill level gate mismatch")
+                      return
+              print("PASS: Character-level rank gates, no test level bypass, Lv100 rank 10 cap")
               print("PASS: Top-right minimap, aligned bag, target locks and five bounded zoom levels")
               quit(0)
           EOF
