@@ -311,6 +311,8 @@ jobs:
               var elite = null
               var world_boss = null
               for mob in scene.combat_mobs:
+                  if bool(mob.get_meta("practice",false)):
+                      continue
                   if bool(mob.get_meta("is_boss",false)):
                       world_boss = mob
                   elif bool(mob.get_meta("is_elite",false)) and int(mob.get_meta("level"))>=scene.CORE_REQUIRED_LEVEL:
@@ -744,6 +746,8 @@ jobs:
                   return
               var boss = null
               for mob in scene.combat_mobs:
+                  if bool(mob.get_meta("practice",false)):
+                      continue
                   if bool(mob.get_meta("is_boss",false)):
                       boss = mob
                       break
