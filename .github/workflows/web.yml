@@ -136,6 +136,34 @@ jobs:
                               quit(1)
                               return
               print("PASS: Profile camera fits full male skeleton bounds")
+              game.hair=1
+              game.hair_color=Color("#b05a30")
+              game.refresh_profile_preview()
+              var hair_sockets: Array=game.creation_model.find_children("HairHeadSocket","BoneAttachment3D",true,false)
+              if hair_sockets.size()!=1:
+                  push_error("Male hair must attach to the imported head bone")
+                  quit(1)
+                  return
+              var socket: BoneAttachment3D=hair_sockets[0]
+              if game.animation_bone_key(str(socket.bone_name))!="head":
+                  push_error("Hair attached to wrong bone")
+                  quit(1)
+                  return
+              game.set_creation_hair_color(Color("#4466bb"))
+              var colored := 0
+              for node in socket.find_children("*","MeshInstance3D",true,false):
+                  if node.has_meta("modular_hair") and node.material_override is StandardMaterial3D and node.material_override.albedo_color.is_equal_approx(Color("#4466bb")):
+                      colored+=1
+              if colored==0:
+                  push_error("Hair color preview did not update")
+                  quit(1)
+                  return
+              game.load_character({"name":"HairFixture","gender":0,"hair":1,"hair_color":"d09945"})
+              if game.hair!=1 or not game.hair_color.is_equal_approx(Color("#d09945")):
+                  push_error("Saved hairstyle or color was not restored")
+                  quit(1)
+                  return
+              print("PASS: Modular male hair import, head attachment, live recolor and saved appearance")
               profile.free()
               game.free()
               print("PASS: all three imported GLB models contain meshes, skeleton, skin and color textures")
