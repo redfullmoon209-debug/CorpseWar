@@ -122,6 +122,36 @@ jobs:
           EOF
           godot --headless --path . --script verify_character_assets.gd
           rm verify_character_assets.gd
+          cat > verify_character_deletion.gd <<'EOF'
+          extends SceneTree
+          func _initialize():
+              call_deferred("verify")
+          func verify():
+              var scene = load("res://main.tscn").instantiate()
+              var salt := Crypto.new().generate_random_bytes(32).hex_encode()
+              var password := "TestDelete123"
+              var record := {"name":"DeleteFixture","profile_id":salt,"delete_salt":salt,"delete_hash":scene.character_delete_hash(password,salt)}
+              scene.current_account="deletion-ci-fixture"
+              scene.local_accounts={scene.current_account:[record,{"name":"LegacyFixture"}],"other":[{"name":"OtherFixture"}]}
+              if salt.length()!=64 or not scene.character_delete_matches(record,password) or scene.character_delete_matches(record,"WrongPassword"):
+                  push_error("Deletion password verifier incorrect")
+                  quit(1)
+                  return
+              if scene.delete_character_record("other",0,"OtherFixture",password)==0 or scene.delete_character_record(scene.current_account,1,"LegacyFixture",password)==0 or scene.delete_character_record(scene.current_account,0,"DeleteFixture","WrongPassword")==0 or scene.account_characters().size()!=2:
+                  push_error("Unauthorized or legacy character deletion permitted")
+                  quit(1)
+                  return
+              if scene.delete_character_record(scene.current_account,0,"DeleteFixture",password)!=0 or scene.account_characters().size()!=1 or scene.local_accounts["other"].size()!=1:
+                  push_error("Authorized deletion failed or removed other characters")
+                  quit(1)
+                  return
+              DirAccess.remove_absolute("user://corpsewar_profiles.cfg")
+              scene.free()
+              print("PASS: independent deletion password, wrong-password rejection, legacy protection, account-scoped deletion")
+              quit(0)
+          EOF
+          godot --headless --path . --script verify_character_deletion.gd
+          rm verify_character_deletion.gd
           cat > verify_skill_ui.gd <<'EOF'
           extends SceneTree
           func _initialize():
@@ -1954,7 +1984,8 @@ jobs:
               if scene.mutant_stat(pet_type)!=0.0:
                   fail("Hungry mutant cannot provide bonus")
                   return
-              scene.local_guild={"name":"Test","leader":scene.character_name,"members":{scene.character_name:0,"Member":3},"exp":500,"fund":10000}
+              scene.character_faction="Eden"
+              scene.local_guild={"name":"Test","faction":"Eden","leader":scene.character_name,"members":{scene.character_name:0,"Member":3},"exp":500,"fund":10000}
               scene.guild_upgrade()
               if scene.guild_rank()!=2 or scene.guild_member_cap()!=25 or scene.local_guild["exp"]!=0 or scene.local_guild["fund"]!=0:
                   fail("Guild progression invalid")
