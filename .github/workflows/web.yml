@@ -137,7 +137,7 @@ jobs:
                   push_error("Deletion password verifier incorrect")
                   quit(1)
                   return
-              if scene.delete_character_record("other",0,"OtherFixture",password)==0 or scene.delete_character_record(scene.current_account,1,"LegacyFixture",password)==0 or scene.delete_character_record(scene.current_account,0,"DeleteFixture","WrongPassword")==0 or scene.account_characters().size()!=2:
+              if scene.delete_character_record("other",0,"OtherFixture",password)==0 or scene.delete_character_record(scene.current_account,1,"LegacyFixture",password)==0 or scene.delete_character_record(scene.current_account,0,"DeleteFixture","WrongPassword")==0 or scene.delete_character_record(scene.current_account,0,"DeleteFixture","",true)==0 or scene.account_characters().size()!=2:
                   push_error("Unauthorized or legacy character deletion permitted")
                   quit(1)
                   return
@@ -145,9 +145,13 @@ jobs:
                   push_error("Authorized deletion failed or removed other characters")
                   quit(1)
                   return
+              if scene.delete_character_record(scene.current_account,0,"LegacyFixture","",true)!=0 or not scene.account_characters().is_empty() or scene.local_accounts["other"].size()!=1:
+                  push_error("Explicit legacy test deletion failed")
+                  quit(1)
+                  return
               DirAccess.remove_absolute("user://corpsewar_profiles.cfg")
               scene.free()
-              print("PASS: independent deletion password, wrong-password rejection, legacy protection, account-scoped deletion")
+              print("PASS: independent deletion password, wrong-password rejection, explicit legacy test deletion, account-scoped deletion")
               quit(0)
           EOF
           godot --headless --path . --script verify_character_deletion.gd
