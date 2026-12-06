@@ -26,6 +26,8 @@ var current_account := "guest"
 var local_accounts: Dictionary = {}
 var creation_model: Node3D
 var profile_camera: Camera3D
+var profile_preview_motion: Dictionary={}
+var inventory_preview_motion: Dictionary={}
 var profile_preview_aspect := 1.0
 var creation_name: LineEdit
 var creation_status: Label
@@ -656,6 +658,8 @@ func _ready():
 	loading("CORPSE WAR", login)
 
 func reset_ui():
+	profile_preview_motion.clear()
+	inventory_preview_motion.clear()
 	hud_editing=false
 	hud_edit_overlay=null
 	hud_edit_controls.clear()
@@ -860,6 +864,7 @@ func profile_preview(parent: Control, pos: Vector2, extent: Vector2):
 	refresh_profile_preview()
 
 func refresh_profile_preview():
+	profile_preview_motion.clear()
 	if not is_instance_valid(creation_model):
 		return
 	for child in creation_model.get_children():
@@ -869,9 +874,115 @@ func refresh_profile_preview():
 		creation_model.scale=Vector3.ONE*stature
 		if attach_character_asset(creation_model,MODEL_TEST_PATHS[1])!=null:
 			fit_profile_camera()
+			profile_preview_motion=bind_preview_motion(creation_model)
 			return
 	human(creation_model,false)
 	fit_profile_camera()
+	profile_preview_motion=bind_preview_motion(creation_model)
+
+# Independent animation state for each displayed model. The live actor is never modified.
+func bind_preview_motion(model: Node3D) -> Dictionary:
+	var rig: Skeleton3D
+	for child in model.find_children("*","Skeleton3D",true,false):
+		rig=child as Skeleton3D
+		break
+	if not is_instance_valid(rig):
+		return {"model":model,"clock":0.0,"base_scale":model.scale}
+	var bones: Dictionary={}
+	var rest: Dictionary={}
+	var global_rest: Dictionary={}
+	for i in range(rig.get_bone_count()):
+		bones[animation_bone_key(str(rig.get_bone_name(i)))]=i
+		rest[i]=rig.get_bone_pose_rotation(i)
+		global_rest[i]=rig.get_bone_global_rest(i).basis.orthonormalized().get_rotation_quaternion()
+	var keys: Array[String]=[]
+	for key in ["idle","idle2","idle3"]:
+		var data := read_uploaded_clip(key)
+		if data.is_empty():
+			continue
+		var matches := 0
+		for bone_name in bones:
+			if data["tracks"].has(bone_name):
+				matches+=1
+		if matches>=12:
+			keys.append(key)
+	var state := {"model":model,"rig":rig,"bones":bones,"rest":rest,"global_rest":global_rest,"keys":keys,"key":"","time":0.0,"action":false}
+	pick_preview_idle(state)
+	update_preview_motion(state,0.0,true)
+	return state
+
+func pick_preview_idle(state: Dictionary):
+	var choices: Array=state.get("keys",[]).duplicate()
+	if choices.size()>1:
+		choices.erase(state.get("key",""))
+	if choices.is_empty():
+		return
+	state["key"]=choices[randi_range(0,choices.size()-1)]
+	state["time"]=0.0
+	state["action"]=false
+
+func preview_action(state: Dictionary,key: String) -> bool:
+	if not state.has("rig") or not is_instance_valid(state["rig"]):
+		return false
+	var data := read_uploaded_clip(key)
+	if data.is_empty():
+		return false
+	var matches := 0
+	for bone_name in state["bones"]:
+		if data["tracks"].has(bone_name):
+			matches+=1
+	if matches<12:
+		return false
+	state["key"]=key
+	state["time"]=0.0
+	state["action"]=true
+	return true
+
+func update_preview_motion(state: Dictionary, delta: float, instant: bool=false):
+	if state.is_empty():
+		return
+	var model: Node3D=state.get("model")
+	if not is_instance_valid(model) or not model.is_inside_tree():
+		return
+	var rig: Skeleton3D=state.get("rig")
+	if not is_instance_valid(rig):
+		# Female placeholder has no uploaded rig: subtle idle only.
+		state["clock"]=float(state.get("clock",0.0))+delta
+		var base: Vector3=state.get("base_scale",Vector3.ONE)
+		model.scale=base*Vector3(1,1.0+sin(float(state["clock"])*2.0)*0.006,1)
+		return
+	var key := str(state.get("key",""))
+	if key.is_empty():
+		return
+	var data := read_uploaded_clip(key)
+	if data.is_empty():
+		return
+	var clip: Animation=data["clip"]
+	state["time"]=float(state["time"])+delta
+	if float(state["time"])>=maxf(0.01,clip.length):
+		pick_preview_idle(state)
+		data=read_uploaded_clip(str(state["key"]))
+		if data.is_empty():
+			return
+		clip=data["clip"]
+	var time := minf(float(state["time"]),clip.length)
+	var blend := 1.0 if instant else clampf(delta*12.0,0.0,1.0)
+	var tracks: Dictionary=data["tracks"]
+	for name_value in state["bones"]:
+		var bone := int(state["bones"][name_value])
+		var goal: Quaternion=state["rest"][bone]
+		if tracks.has(name_value):
+			var info: Dictionary=tracks[name_value]
+			var source_rest: Quaternion=info["rest"]
+			var source_global: Quaternion=info["global"]
+			var target_global: Quaternion=state["global_rest"][bone]
+			var axes := target_global.inverse()*source_global
+			var sample := clip.rotation_track_interpolate(int(info["track"]),time)
+			goal=(goal*axes*(source_rest.inverse()*sample)*axes.inverse()).normalized()
+		var previous := rig.get_bone_pose_rotation(bone)
+		rig.set_bone_pose_rotation(bone,previous.slerp(goal,blend))
+	# No root motion in UI previews; keep the model centered.
+	rig.force_update_all_bone_transforms()
 
 func fit_profile_camera():
 	if not is_instance_valid(profile_camera):
@@ -2870,6 +2981,8 @@ func change_lang(lang: int):
 		draw_hud_menu()
 
 func draw_bag():
+	inventory_preview_motion.clear()
+	inventory_model=null
 	if skill_demo_tween != null and skill_demo_tween.is_valid():
 		skill_demo_tween.kill()
 	skill_demo_fx = null
@@ -3347,6 +3460,7 @@ func inventory_preview(pos := Vector2(112,126), extent := Vector2(250,326), demo
 			human(model,false)
 		inventory_model = model
 		model.rotation = Vector3(0,inventory_yaw,0)
+		inventory_preview_motion=bind_preview_motion(model)
 	var cam := Camera3D.new()
 	stage.add_child(cam)
 	cam.position = Vector3(0,1.5,4.0)
@@ -3854,6 +3968,7 @@ func draw_skills():
 	inventory_preview(Vector2(34,118),Vector2(423,218),true)
 	if skill_selected==DASH_DETAIL_ID:
 		draw_dash_details()
+		preview_action(inventory_preview_motion,"dash")
 	elif skill_selected==CORE_SKILL_ID:
 		draw_core_skill_details()
 	elif item.is_empty():
@@ -3902,6 +4017,9 @@ func draw_skills():
 		up.disabled = not can_upgrade_skill(id)
 		if group==0:
 			var play := fixed_button(bag_content,tr3("เล่นตัวอย่าง","Play preview","播放预览"),Vector2(247,500),Vector2(210,52),play_skill_demo)
+		if group!=2:
+			var action_key := "revive" if str(item.get("support_key",""))=="REVIVE" else ("cast" if item.has("support_key") or skill_job in [3,4] else ("dash" if item.has("mobility") else "attack"))
+			preview_action(inventory_preview_motion,action_key)
 		skill_label(bag_content,tr3("ถึงขั้นสูงสุด","Maximum rank","已满阶") if scroll.is_empty() else skill_scroll_label(scroll)+" "+str(item_total(bag_items,scroll))+"/1 | "+currency+" "+str(points_available(id))+" | Lv."+str(skill_rank_required_level(id,support_level(id)+1)),Vector2(34,554),Vector2(423,24),13)
 	var current_job := skill_label(bag_content,tr3("อาชีพปัจจุบัน: ","Current class: ","当前职业：")+str(SKILL_JOBS[character_job][bag_lang]),Vector2(490,78),Vector2(682,40),22)
 	current_job.add_theme_color_override("font_color",Color("#292923"))
@@ -4036,6 +4154,7 @@ func play_skill_demo():
 	var aoe := float(item["radius"])>0.0
 	if skill_group(str(item["role"]))!=0:
 		return
+	var uses_clip := preview_action(inventory_preview_motion,"dash" if item.has("mobility") else ("cast" if skill_job in [3,4] else "attack"))
 	inventory_model.rotation = Vector3(0,0,0)
 	inventory_model.position = Vector3.ZERO
 	skill_demo_fx = Node3D.new()
@@ -4070,7 +4189,12 @@ func play_skill_demo():
 		skill_demo_tween.tween_property(inventory_model,"position:z",1.3,0.2)
 	elif str(item.get("mobility",""))=="retreat":
 		skill_demo_tween.tween_property(inventory_model,"position:z",-1.3,0.32)
-	if aoe:
+	if uses_clip:
+		if aoe:
+			skill_demo_tween.tween_property(effect,"scale",Vector3(float(item["radius"])*0.5,0.15,float(item["radius"])*0.5),0.65)
+		else:
+			skill_demo_tween.tween_property(effect,"position:z",1.65,0.45)
+	elif aoe:
 		skill_demo_tween.tween_property(inventory_model,"rotation:y",TAU,0.65)
 		skill_demo_tween.parallel().tween_property(effect,"scale",Vector3(float(item["radius"])*0.5,0.15,float(item["radius"])*0.5),0.65)
 	else:
@@ -4083,6 +4207,7 @@ func play_skill_demo():
 			skill_demo_fx.queue_free()
 		if is_instance_valid(inventory_model):
 			inventory_model.rotation.y=inventory_yaw
+			inventory_model.position=Vector3.ZERO
 	)
 
 # Offline test counterpart. Offers reserve bag slots; no assets move until both confirm.
@@ -7126,7 +7251,10 @@ func _process(delta):
 	if not active:
 		if is_instance_valid(creation_name) and creation_name.is_inside_tree() and is_instance_valid(creation_confirm) and creation_name.text != creation_last_checked:
 			validate_creation_name()
+		update_preview_motion(profile_preview_motion,delta)
 		return
+	if is_instance_valid(bag) and bag.visible:
+		update_preview_motion(inventory_preview_motion,delta)
 	survival_tick(delta)
 	hunt_tick(delta)
 	if hud_editing:
