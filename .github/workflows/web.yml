@@ -133,6 +133,9 @@ jobs:
               var scene = load("res://main.tscn").instantiate()
               root.add_child(scene)
               scene.gameplay()
+              if scene.gender==0 and (scene.model_test_mode!=1 or not is_instance_valid(scene.model_test_root) or scene.model_test_placeholder[0].visible):
+                  fail("Male gameplay must start with imported Master Male, not visible placeholder")
+                  return
               if scene.EXP_TABLE.size()!=999 or scene.MAX_CHARACTER_LEVEL!=1000 or scene.OPEN_LEVEL_CAP!=100:
                   fail("Expected full Lv1000 EXP table with launch cap Lv100")
                   return
@@ -1689,8 +1692,8 @@ jobs:
               scene.apply_gameplay_layout(Vector2(1280,720))
               print("PASS: Editable HUD, independent orientations, reset, graphics and audio settings")
               scene.set_hud_tracker(0)
-              if scene.quest_tracker_headers.size()!=3 or not scene.quest_tracker_list.visible:
-                  fail("Quest tracker needs main, side and daily sections")
+              if scene.quest_tracker_headers.size()!=5 or not scene.quest_tracker_list.visible:
+                  fail("Quest tracker needs all five current sections")
                   return
               scene.set_tracker_focus(true)
               if not scene.tracker_focus or scene.stick.modulate==Color.WHITE or scene.move_axis!=Vector2.ZERO:
