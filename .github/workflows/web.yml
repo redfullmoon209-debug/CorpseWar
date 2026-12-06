@@ -202,6 +202,23 @@ jobs:
                   if not is_instance_valid(scene.avatar_skeleton) or scene.avatar_bones.size()!=41:
                       fail("Imported player animation rig binding failed")
                       return
+                  var usable_clips := 0
+                  for key in scene.MALE_ANIMATION_FILES:
+                      var data: Dictionary=scene.read_uploaded_clip(key)
+                      var matches := 0
+                      if not data.is_empty():
+                          for bone_name in scene.avatar_bones:
+                              if data["tracks"].has(scene.animation_bone_key(bone_name)):
+                                  matches+=1
+                      if matches>=12:
+                          usable_clips+=1
+                          print("PASS: FBX retarget ",key," matched bones=",matches," duration=",data["clip"].length)
+                      else:
+                          print("FBX NOT READY: ",key," matched bones=",matches)
+                  if usable_clips==0:
+                      fail("No uploaded male FBX clip matches the target rig")
+                      return
+                  print("PASS: usable uploaded male clips ",usable_clips,"/",scene.MALE_ANIMATION_FILES.size())
                   var arm: int=scene.avatar_bones["LeftArm"]
                   var leg: int=scene.avatar_bones["LeftUpLeg"]
                   var rest_arm: Quaternion=scene.avatar_rest[arm]
