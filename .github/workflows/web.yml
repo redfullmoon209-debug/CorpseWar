@@ -51,7 +51,6 @@ jobs:
           base_font = ExtResource("1")
           fallbacks = Array[Font]([ExtResource("2")])
           EOF
-          printf '\n[gui]\ntheme/custom_font="res://fonts/ui_font.tres"\n' >> project.godot
           cat > verify_fonts.gd <<'EOF'
           extends SceneTree
           func _initialize():
@@ -74,6 +73,7 @@ jobs:
           release="v${GITHUB_RUN_NUMBER}"
           mkdir -p "build/$release"
           godot --headless --editor --import --path .
+          printf '\n[gui]\ntheme/custom_font="res://fonts/ui_font.tres"\n' >> project.godot
           godot --headless --path . --script verify_fonts.gd
           godot --headless --path . --check-only --script main.gd
           cat > verify_skill_ui.gd <<'EOF'
@@ -107,12 +107,21 @@ jobs:
               if scene.grant_exp(2)!=1 or scene.character_level!=2 or scene.character_exp!=1:
                   fail("Level up or EXP carry incorrect")
                   return
+              scene.character_level = 9
+              scene.character_exp = 0
+              scene.character_job = 0
+              scene.grant_exp(scene.required_exp(9)+scene.required_exp(10))
+              if scene.character_level!=10 or scene.character_exp>=scene.required_exp(10):
+                  fail("Beginner must stop at Lv10 until choosing a class")
+                  return
+              scene.character_job = 1
               scene.character_level = 99
               scene.character_exp = 0
               scene.grant_exp(scene.required_exp(99)+scene.required_exp(100))
               if scene.character_level!=100 or scene.character_exp!=0 or scene.grant_exp(999999)!=0:
                   fail("Patch cap must stop progression at Lv100")
                   return
+              scene.character_job = 0
               scene.character_level = 1
               scene.character_exp = 0
               var practice = null
@@ -198,35 +207,35 @@ jobs:
               scene.progression_debug_override = true
               scene.character_level = 10
               scene.player.position = Vector3.ZERO
-              if not scene.choose_character_job(1) or scene.choose_character_job(2):
-                  fail("Class selection must be one-time and start at Lv10")
+              if scene.choose_character_job(1,-1) or not scene.choose_character_job(1,0) or scene.choose_character_job(2,1):
+                  fail("Class and branch selection must be valid, one-time and start at Lv10")
                   return
-              if scene.item_total(scene.bag_items,"Test greatsword")!=1 or scene.item_total(scene.bag_items,"Test dual swords")!=1 or scene.claim_test_weapons():
-                  fail("Class change must grant exactly two matching test weapons once")
+              if scene.character_branch!=0 or scene.item_name(scene.equipped.get("Right weapon",""))!="Test greatsword" or scene.claim_test_weapons():
+                  fail("Class change must equip the selected AOE weapon and prevent duplicate rewards")
                   return
-              if scene.can_equip_weapon("Test sniper gun") or not scene.can_equip_weapon("Test greatsword"):
-                  fail("Test weapon class gate failed")
+              if scene.can_equip_weapon("Test sniper gun") or scene.can_equip_weapon("Test dual swords") or not scene.can_equip_weapon("Test greatsword"):
+                  fail("Test weapon class and branch gate failed")
                   return
-              for slot in scene.bag_items:
-                  if scene.item_name(scene.bag_items[slot])=="Test greatsword":
-                      scene.selected = slot
-                      break
-              scene.equip_selected()
               if scene.active_weapon().get("radius",0.0)<=0.0 or scene.equipment_stat("ATK")!=18.0 or scene.arms[0].get_node_or_null("HeldWeapon")==null:
                   fail("Greatsword equip, stats, AOE and visible model failed")
-                  return
-              for slot in scene.bag_items:
-                  if scene.item_name(scene.bag_items[slot])=="Test dual swords":
-                      scene.selected = slot
-                      break
-              scene.equip_selected()
-              if scene.active_weapon().get("radius",1.0)!=0.0 or scene.equipment_stat("ATK")!=18.0 or scene.item_total(scene.bag_items,"Test greatsword")!=1 or scene.arms[1].get_node_or_null("HeldWeapon")==null:
-                  fail("Dual weapon swap, single target and paired model failed")
                   return
               scene.unequip("Right weapon")
               if scene.equipment_stat("ATK")!=0.0 or scene.arms[0].get_node_or_null("HeldWeapon")!=null:
                   fail("Weapon unequip failed")
                   return
+              # Independent single-path character fixture, not a live class switch.
+              scene.character_job = 0
+              scene.character_branch = -1
+              scene.test_weapons_claimed = false
+              if not scene.choose_character_job(1,1) or scene.character_branch!=1 or scene.can_equip_weapon("Test greatsword"):
+                  fail("Single path selection and AOE restriction failed")
+                  return
+              if scene.item_name(scene.equipped.get("Right weapon",""))!="Test dual swords" or scene.active_weapon().get("radius",1.0)!=0.0 or scene.equipment_stat("ATK")!=18.0 or scene.arms[1].get_node_or_null("HeldWeapon")==null:
+                  fail("Single target dual weapon stats and paired model failed")
+                  return
+              scene.unequip("Right weapon")
+              # Remaining legacy weapon/combat fixtures intentionally exercise all branches.
+              scene.character_branch = -1
               scene.character_job = 2
               scene.equipped["Right weapon"] = "Test sniper gun"
               if scene.normal_attack_range()!=14.0 or scene.equipment_stat("ATK")!=18.0:
@@ -245,7 +254,7 @@ jobs:
               scene.character_job = 1
               scene.equipped.erase("Right weapon")
               scene.refresh_weapon_model()
-              print("PASS: 8 provisional class weapons, class reward, equip swap, melee/ranged/chemical profiles and visible held meshes")
+              print("PASS: Lv10 class and path selection, branch-specific weapon reward, class and branch restrictions, melee/ranged/chemical profiles and visible held meshes")
               scene.character_level = 34
               scene.gold = 20000
               scene.support_sp = 30
