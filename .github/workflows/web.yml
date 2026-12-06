@@ -76,6 +76,52 @@ jobs:
           printf '\n[gui]\ntheme/custom_font="res://fonts/ui_font.tres"\n' >> project.godot
           godot --headless --path . --script verify_fonts.gd
           godot --headless --path . --check-only --script main.gd
+          cat > verify_character_assets.gd <<'EOF'
+          extends SceneTree
+          func _initialize():
+              call_deferred("verify")
+          func verify():
+              for path in ["res://Master_Male.glb","res://Striker_Mk10_Male.glb","res://Striker_Mk10_Male_Equipped.glb"]:
+                  var packed := load(path) as PackedScene
+                  if packed==null:
+                      push_error("Character asset import failed: "+path)
+                      quit(1)
+                      return
+                  var model := packed.instantiate()
+                  root.add_child(model)
+                  var meshes := 0
+                  var skinned := 0
+                  var textured := 0
+                  var bones := 0
+                  for node in model.find_children("*","Skeleton3D",true,false):
+                      var skeleton := node as Skeleton3D
+                      bones = maxi(bones,skeleton.get_bone_count())
+                      var names: Array[String] = []
+                      for i in range(skeleton.get_bone_count()):
+                          names.append(skeleton.get_bone_name(i))
+                      print("BONES ",path,": ",skeleton.get_bone_count()," ",names)
+                  for node in model.find_children("*","MeshInstance3D",true,false):
+                      var part := node as MeshInstance3D
+                      if part.mesh==null:
+                          continue
+                      meshes+=1
+                      if part.skin!=null:
+                          skinned+=1
+                      for i in range(part.mesh.get_surface_count()):
+                          var material := part.get_active_material(i) as BaseMaterial3D
+                          if material!=null and material.albedo_texture!=null:
+                              textured+=1
+                  print("GLB CHECK ",path," meshes=",meshes," skinned=",skinned," bones=",bones," textured_surfaces=",textured)
+                  model.free()
+                  if meshes==0 or skinned==0 or bones==0 or textured==0:
+                      push_error("Missing mesh, skin, rig or color texture: "+path)
+                      quit(1)
+                      return
+              print("PASS: all three imported GLB models contain meshes, skeleton, skin and color textures")
+              quit(0)
+          EOF
+          godot --headless --path . --script verify_character_assets.gd
+          rm verify_character_assets.gd
           cat > verify_skill_ui.gd <<'EOF'
           extends SceneTree
           func _initialize():
@@ -734,8 +780,10 @@ jobs:
                   fail("Support PP upgrade failed or spent SP")
                   return
               scene.character_job = 1
+              scene.character_branch = -1
               scene.skill_exp[3] = scene.skill_exp_required(3)
-              if not scene.upgrade_support_skill(3) or scene.support_sp!=19 or scene.skill_pp!=19 or scene.attack_skill_power(3)<=float(scene.SKILLS[3]["power"]):
+              var attack_power_before = scene.attack_skill_power(3)
+              if not scene.upgrade_support_skill(3) or scene.support_sp!=19 or scene.skill_pp!=19 or scene.attack_skill_power(3)<=attack_power_before:
                   fail("SP attack upgrade failed or spent PP")
                   return
               scene.character_job = 4
