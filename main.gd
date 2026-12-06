@@ -21,6 +21,8 @@ const PROFILE_PATH := "user://corpsewar_profiles.cfg"
 var current_account := "guest"
 var local_accounts: Dictionary = {}
 var creation_model: Node3D
+var profile_camera: Camera3D
+var profile_preview_aspect := 1.0
 var creation_name: LineEdit
 var creation_status: Label
 var creation_confirm: Button
@@ -831,11 +833,11 @@ func profile_preview(parent: Control, pos: Vector2, extent: Vector2):
 	stage.add_child(creation_model)
 	var cam := Camera3D.new()
 	stage.add_child(cam)
-	cam.position = Vector3(0,1.45,5)
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	cam.size = 2.95
-	cam.look_at(Vector3(0,1.12,0))
+	cam.keep_aspect = Camera3D.KEEP_HEIGHT
 	cam.current = true
+	profile_camera=cam
+	profile_preview_aspect=extent.x/maxf(1.0,extent.y)
 	refresh_profile_preview()
 
 func refresh_profile_preview():
@@ -847,8 +849,21 @@ func refresh_profile_preview():
 	if gender==0:
 		creation_model.scale=Vector3.ONE*stature
 		if attach_character_asset(creation_model,MODEL_TEST_PATHS[1])!=null:
+			fit_profile_camera()
 			return
 	human(creation_model,false)
+	fit_profile_camera()
+
+func fit_profile_camera():
+	if not is_instance_valid(profile_camera):
+		return
+	var bounds := character_visual_bounds(creation_model)
+	if bounds.size.y<0.001:
+		bounds=AABB(Vector3(-0.8,0,-0.4),Vector3(1.6,2.1,0.8))
+	var center := bounds.get_center()*stature
+	profile_camera.position=center+Vector3(0,0,5)
+	profile_camera.look_at(center)
+	profile_camera.size=maxf(bounds.size.y*stature, bounds.size.x*stature/maxf(0.1,profile_preview_aspect))*1.30
 
 func load_character(record: Dictionary):
 	character_level = clampi(int(record.get("level",1)),1,OPEN_LEVEL_CAP)
@@ -1643,7 +1658,41 @@ func human(parent: Node3D, track_animation := true):
 			arms.append(arm)
 	parent.scale = Vector3.ONE*stature
 
-# Import a textured character as a visual child without altering game movement or stats.
+# Skinned assets can have mesh AABBs in bind-space with different unit scales.
+# Use the actual transformed skeleton joints for rigged characters, not the raw mesh AABB.
+func character_visual_bounds(node: Node3D) -> AABB:
+	var inverse := node.global_transform.affine_inverse()
+	var bounds := AABB()
+	var found := false
+	for child in node.find_children("*","Skeleton3D",true,false):
+		var skeleton := child as Skeleton3D
+		skeleton.force_update_all_bone_transforms()
+		var local := inverse*skeleton.global_transform
+		for i in range(skeleton.get_bone_count()):
+			var point := local*skeleton.get_bone_global_pose(i).origin
+			if not point.is_finite():
+				continue
+			if not found:
+				bounds=AABB(point,Vector3.ZERO)
+				found=true
+			else:
+				bounds=bounds.expand(point)
+	if found and bounds.size.y>0.00001:
+		# Joint extents omit the scalp and the skin around hands and feet.
+		var margin := bounds.size.y*0.065
+		return bounds.grow(margin)
+	found=false
+	for child in node.find_children("*","MeshInstance3D",true,false):
+		var part := child as MeshInstance3D
+		if part.mesh==null:
+			continue
+		var box := (inverse*part.global_transform)*part.get_aabb()
+		bounds=box if not found else bounds.merge(box)
+		found=true
+	return bounds
+
+# Scale the common parent of skeleton and meshes, keeping the original imported
+# GLB transforms, skin bind matrices and bone hierarchy unchanged.
 func attach_character_asset(parent: Node3D, path: String) -> Node3D:
 	var packed := ResourceLoader.load(path) as PackedScene
 	if packed==null:
@@ -1655,23 +1704,14 @@ func attach_character_asset(parent: Node3D, path: String) -> Node3D:
 	visual.name="ImportedCharacter"
 	parent.add_child(visual)
 	visual.add_child(asset)
-	var bounds := AABB()
-	var found := false
-	for node in visual.find_children("*","MeshInstance3D",true,false):
-		var part := node as MeshInstance3D
-		if part.mesh==null:
-			continue
-		var local_transform := visual.global_transform.affine_inverse()*part.global_transform
-		var box := local_transform*part.get_aabb()
-		bounds=box if not found else bounds.merge(box)
-		found=true
-	if not found or bounds.size.y<0.001:
+	var bounds := character_visual_bounds(visual)
+	if bounds.size.y<0.00001 or not bounds.size.is_finite():
 		parent.remove_child(visual)
 		visual.queue_free()
 		return null
 	var unit_scale := 1.9/bounds.size.y
-	asset.scale*=unit_scale
-	asset.position=asset.position*unit_scale-Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)*unit_scale
+	visual.scale=Vector3.ONE*unit_scale
+	visual.position=-Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)*unit_scale
 	return visual
 
 func set_model_test_mode(mode: int) -> bool:
