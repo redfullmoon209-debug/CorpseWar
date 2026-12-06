@@ -117,6 +117,27 @@ jobs:
                       push_error("Missing mesh, skin, rig or color texture: "+path)
                       quit(1)
                       return
+              var game = load("res://main.tscn").instantiate()
+              root.add_child(game)
+              game.gender=0
+              game.stature=1.0
+              var profile := Control.new()
+              root.add_child(profile)
+              game.profile_preview(profile,Vector2.ZERO,Vector2(440,535))
+              var frame: AABB=game.character_visual_bounds(game.creation_model)
+              var cam: Camera3D=game.profile_camera
+              var viewport_size: Vector2=cam.get_viewport().get_visible_rect().size
+              for x in [frame.position.x,frame.end.x]:
+                  for y in [frame.position.y,frame.end.y]:
+                      for z in [frame.position.z,frame.end.z]:
+                          var point: Vector2=cam.unproject_position(game.creation_model.to_global(Vector3(x,y,z)))
+                          if point.x<0 or point.x>viewport_size.x or point.y<0 or point.y>viewport_size.y:
+                              push_error("Character profile camera clips full body bounds")
+                              quit(1)
+                              return
+              print("PASS: Profile camera fits full male skeleton bounds")
+              profile.free()
+              game.free()
               print("PASS: all three imported GLB models contain meshes, skeleton, skin and color textures")
               quit(0)
           EOF
@@ -170,6 +191,14 @@ jobs:
               if scene.gender==0 and (scene.model_test_mode!=1 or not is_instance_valid(scene.model_test_root) or scene.model_test_placeholder[0].visible):
                   fail("Male gameplay must start with imported Master Male, not visible placeholder")
                   return
+              if scene.gender==0:
+                  var bounds: AABB = scene.character_visual_bounds(scene.model_test_root)
+                  var height: float = bounds.size.y*scene.model_test_root.scale.y
+                  var ground: float = bounds.position.y*scene.model_test_root.scale.y+scene.model_test_root.position.y
+                  if absf(height-1.9)>0.02 or absf(ground)>0.02:
+                      fail("Imported male height or ground alignment differs from gameplay scale")
+                      return
+                  print("PASS: Imported Master Male normalized height=",height," ground=",ground)
               if scene.EXP_TABLE.size()!=999 or scene.MAX_CHARACTER_LEVEL!=1000 or scene.OPEN_LEVEL_CAP!=100:
                   fail("Expected full Lv1000 EXP table with launch cap Lv100")
                   return
