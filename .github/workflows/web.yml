@@ -199,6 +199,57 @@ jobs:
                       fail("Imported male height or ground alignment differs from gameplay scale")
                       return
                   print("PASS: Imported Master Male normalized height=",height," ground=",ground)
+                  if not is_instance_valid(scene.avatar_skeleton) or scene.avatar_bones.size()!=41:
+                      fail("Imported player animation rig binding failed")
+                      return
+                  var arm: int=scene.avatar_bones["LeftArm"]
+                  var leg: int=scene.avatar_bones["LeftUpLeg"]
+                  var rest_arm: Quaternion=scene.avatar_rest[arm]
+                  scene.avatar_update_animation(0.1,0.0,true)
+                  var idle_leg: Quaternion=scene.avatar_skeleton.get_bone_pose_rotation(leg)
+                  if scene.avatar_pose_state!="idle" or scene.avatar_skeleton.get_bone_pose_rotation(arm).angle_to(rest_arm)<0.1:
+                      fail("Idle must lower the imported T-pose arms")
+                      return
+                  scene.avatar_update_animation(0.17,1.0,true)
+                  if scene.avatar_pose_state!="run" or scene.avatar_skeleton.get_bone_pose_rotation(leg).angle_to(idle_leg)<0.1:
+                      fail("Run must animate imported leg bones")
+                      return
+                  scene.avatar_update_animation(0.15,0.4,true)
+                  if scene.avatar_pose_state!="walk":
+                      fail("Walk animation state missing")
+                      return
+                  scene.attack_pose=0.15
+                  scene.avatar_action_job=1
+                  scene.avatar_update_animation(0.01,0.0,true)
+                  if scene.avatar_pose_state!="attack":
+                      fail("Imported attack animation state missing")
+                      return
+                  scene.attack_pose=0.0
+                  scene.motion_duration=0.25
+                  scene.dash_left=0.2
+                  scene.avatar_update_animation(0.01,0.0,true)
+                  if scene.avatar_pose_state!="dash":
+                      fail("Imported dash animation state missing")
+                      return
+                  scene.motion_duration=0.0
+                  scene.dash_left=0.0
+                  scene.revive_remaining=1.0
+                  scene.avatar_update_animation(0.01,0.0,true)
+                  if scene.avatar_pose_state!="revive":
+                      fail("Imported revive animation state missing")
+                      return
+                  scene.revive_remaining=0.0
+                  scene.player_dead=true
+                  scene.avatar_update_animation(0.01,0.0,true)
+                  if scene.avatar_pose_state!="death":
+                      fail("Imported death animation state missing")
+                      return
+                  scene.player_dead=false
+                  for bone in scene.avatar_rest:
+                      scene.avatar_skeleton.set_bone_pose_rotation(int(bone),scene.avatar_rest[bone])
+                  scene.avatar_skeleton.force_update_all_bone_transforms()
+                  scene.avatar_pose_state="idle"
+                  print("PASS: Imported rig idle arm lowering, walk/run bone motion, attack, dash, revive and death states")
               if scene.EXP_TABLE.size()!=999 or scene.MAX_CHARACTER_LEVEL!=1000 or scene.OPEN_LEVEL_CAP!=100:
                   fail("Expected full Lv1000 EXP table with launch cap Lv100")
                   return
