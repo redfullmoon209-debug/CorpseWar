@@ -164,6 +164,28 @@ jobs:
                   quit(1)
                   return
               print("PASS: Modular male hair import, head attachment, live recolor and saved appearance")
+              game.refresh_profile_preview()
+              var motion: Dictionary=game.profile_preview_motion
+              if motion.get("keys",[]).size()!=3:
+                  push_error("Profile preview must have all three imported idle clips")
+                  quit(1)
+                  return
+              var first: String=motion["key"]
+              game.update_preview_motion(motion,20.0,true)
+              if motion["key"]==first or not motion["key"] in motion["keys"]:
+                  push_error("Idle preview must select a different valid clip after completion")
+                  quit(1)
+                  return
+              if not game.preview_action(motion,"attack") or motion["key"]!="attack":
+                  push_error("Preview action could not use uploaded attack clip")
+                  quit(1)
+                  return
+              game.update_preview_motion(motion,20.0,true)
+              if motion["action"] or not motion["key"] in motion["keys"]:
+                  push_error("Preview must return to idle after action")
+                  quit(1)
+                  return
+              print("PASS: Three imported preview idles, random nonrepeat selection and return after skill action")
               profile.free()
               game.free()
               print("PASS: all three imported GLB models contain meshes, skeleton, skin and color textures")
@@ -295,6 +317,21 @@ jobs:
                   scene.avatar_skeleton.force_update_all_bone_transforms()
                   scene.avatar_pose_state="idle"
                   print("PASS: Imported rig idle arm lowering, walk/run bone motion, attack, dash, revive and death states")
+              scene.bag.visible=true
+              for preview_tab in [0,2,3]:
+                  scene.bag_tab=preview_tab
+                  scene.draw_bag()
+                  var motion: Dictionary=scene.inventory_preview_motion
+                  if motion.get("keys",[]).size()!=3 or not is_instance_valid(motion.get("rig")):
+                      fail("Missing animated male preview for bag tab "+str(preview_tab))
+                      return
+                  if motion["rig"]==scene.avatar_skeleton:
+                      fail("UI preview must not animate live player skeleton")
+                      return
+              scene.bag.visible=false
+              scene.bag_tab=0
+              scene.draw_bag()
+              print("PASS: Independent animated bag, character info and skill previews")
               if scene.EXP_TABLE.size()!=999 or scene.MAX_CHARACTER_LEVEL!=1000 or scene.OPEN_LEVEL_CAP!=100:
                   fail("Expected full Lv1000 EXP table with launch cap Lv100")
                   return
