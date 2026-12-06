@@ -838,6 +838,10 @@ func refresh_profile_preview():
 	for child in creation_model.get_children():
 		creation_model.remove_child(child)
 		child.queue_free()
+	if gender==0:
+		creation_model.scale=Vector3.ONE*stature
+		if attach_character_asset(creation_model,MODEL_TEST_PATHS[1])!=null:
+			return
 	human(creation_model,false)
 
 func load_character(record: Dictionary):
@@ -1465,53 +1469,59 @@ func human(parent: Node3D, track_animation := true):
 			arms.append(arm)
 	parent.scale = Vector3.ONE*stature
 
-# Temporary visual inspection only. The live character and equipment logic remain intact.
+# Import a textured character as a visual child without altering game movement or stats.
+func attach_character_asset(parent: Node3D, path: String) -> Node3D:
+	var packed := ResourceLoader.load(path) as PackedScene
+	if packed==null:
+		return null
+	var asset := packed.instantiate() as Node3D
+	if asset==null:
+		return null
+	var visual := Node3D.new()
+	visual.name="ImportedCharacter"
+	parent.add_child(visual)
+	visual.add_child(asset)
+	var bounds := AABB()
+	var found := false
+	for node in visual.find_children("*","MeshInstance3D",true,false):
+		var part := node as MeshInstance3D
+		if part.mesh==null:
+			continue
+		var local_transform := visual.global_transform.affine_inverse()*part.global_transform
+		var box := local_transform*part.get_aabb()
+		bounds=box if not found else bounds.merge(box)
+		found=true
+	if not found or bounds.size.y<0.001:
+		parent.remove_child(visual)
+		visual.queue_free()
+		return null
+	var unit_scale := 1.9/bounds.size.y
+	asset.scale*=unit_scale
+	asset.position=asset.position*unit_scale-Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)*unit_scale
+	return visual
+
 func set_model_test_mode(mode: int) -> bool:
-	if not is_instance_valid(player) or mode<0 or mode>=MODEL_TEST_PATHS.size():
+	if not is_instance_valid(player) or mode<1 or mode>=MODEL_TEST_PATHS.size() or gender!=0:
 		return false
-	if mode>0 and gender!=0:
-		combat_message(tr3("มีเฉพาะโมเดลชายทดลอง","Only male test assets available","目前只有男性测试模型"))
+	var next_model := attach_character_asset(player,MODEL_TEST_PATHS[mode])
+	if next_model==null:
+		combat_message(tr3("โหลดโมเดลไม่สำเร็จ","Model load failed","模型加载失败"))
 		return false
-	var next_model: Node3D = null
-	if mode>0:
-		var packed := ResourceLoader.load(MODEL_TEST_PATHS[mode]) as PackedScene
-		if packed==null:
-			combat_message(tr3("โหลดโมเดลไม่สำเร็จ","Model load failed","模型加载失败"))
-			return false
-		next_model=packed.instantiate() as Node3D
-		if next_model==null:
-			return false
-		player.add_child(next_model)
-		var bounds := AABB()
-		var found := false
-		for node in next_model.find_children("*","MeshInstance3D",true,false):
-			var part := node as MeshInstance3D
-			if part.mesh==null:
-				continue
-			var local_transform := next_model.global_transform.affine_inverse()*part.global_transform
-			var box := local_transform*part.get_aabb()
-			bounds=box if not found else bounds.merge(box)
-			found=true
-		if not found or bounds.size.y<0.001:
-			next_model.queue_free()
-			return false
-		var unit_scale := 1.9/bounds.size.y
-		next_model.scale=Vector3.ONE*unit_scale
-		next_model.position=-Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)*unit_scale
 	if is_instance_valid(model_test_root):
 		model_test_root.hide()
+		player.remove_child(model_test_root)
 		model_test_root.queue_free()
 	model_test_root=next_model
 	model_test_mode=mode
 	for part in model_test_placeholder:
 		if is_instance_valid(part):
-			part.visible=mode==0
-	var label: String=["Original","Master Male","Striker Mk10 Male"][mode]
-	combat_message(tr3("ทดลองโมเดล: ","Model preview: ","模型预览：")+label)
+			part.hide()
+	var label: String=["","Master Male","Striker Mk10 Male"][mode]
+	combat_message(tr3("โมเดล: ","Character model: ","角色模型：")+label)
 	return true
 
 func cycle_model_test():
-	set_model_test_mode((model_test_mode+1)%MODEL_TEST_PATHS.size())
+	set_model_test_mode(2 if model_test_mode==1 else 1)
 
 func gameplay():
 	reset_ui()
@@ -1633,6 +1643,8 @@ func gameplay():
 		if child is Node3D:
 			model_test_placeholder.append(child)
 	refresh_weapon_model()
+	if gender==0:
+		set_model_test_mode(1)
 	spawn_support_ally("Test ally",Vector3(4,0,3),45.0)
 	spawn_support_ally("Fallen test ally",Vector3(-4,0,3),0.0)
 	spawn_city_shops()
