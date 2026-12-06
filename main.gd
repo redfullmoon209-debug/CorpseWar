@@ -24,6 +24,10 @@ var creation_model: Node3D
 var creation_name: LineEdit
 var creation_status: Label
 var creation_confirm: Button
+var creation_delete_password: LineEdit
+var creation_delete_repeat: LineEdit
+var character_profile_id := ""
+var delete_failures: Dictionary = {}
 var creation_last_checked := ""
 var hud_control_hint: Label
 var male_button: Button
@@ -865,6 +869,7 @@ func load_character(record: Dictionary):
 	if not character_faction in ["Eden","Hades"]:
 		character_faction=""
 	character_name = str(record.get("name","Survivor"))
+	character_profile_id = str(record.get("profile_id",""))
 	gender = clampi(int(record.get("gender",0)),0,1)
 	hair = clampi(int(record.get("hair",0)),0,2)
 	face = clampi(int(record.get("face",0)),0,2)
@@ -923,6 +928,8 @@ func character_selection(index: int = -1):
 	profile_button(bg,tr3("สร้างตัวละครใหม่","Create character","创建角色"),Vector2(35,570),Vector2(350,62),Color("#d3cbbb"),begin_creation)
 	var enter := profile_button(bg,tr3("เข้าเกม","Enter world","进入游戏"),Vector2(870,570),Vector2(350,62),Color("#ffc629"),func(): loading("Entering world",gameplay))
 	enter.disabled = records.is_empty()
+	var delete_button := profile_button(bg,tr3("ลบตัวละคร","Delete character","删除角色"),Vector2(870,495),Vector2(350,56),Color("#a83a40"),func(): request_character_delete(index))
+	delete_button.disabled = records.is_empty()
 	profile_button(bg,tr3("กลับ","Back","返回"),Vector2(35,645),Vector2(160,45),Color("#49545b"),login)
 	profile_languages(bg,func(): character_selection(index))
 
@@ -977,6 +984,17 @@ func customize(draft: String = ""):
 		stature = v
 		refresh_profile_preview()
 	)
+	profile_text(bg,tr3("รหัสลบตัวละคร (6–64 ตัว)","Deletion password (6–64)","删除密码（6–64位）"),Vector2(65,366),Vector2(265,28))
+	creation_delete_password = LineEdit.new()
+	creation_delete_password.secret = true
+	creation_delete_password.max_length = 64
+	creation_delete_password.placeholder_text = tr3("ตั้งรหัสลบ แยกจากรหัสไอดี","Set separate deletion password","设置独立删除密码")
+	at(bg,creation_delete_password,Vector2(65,402),Vector2(265,46))
+	creation_delete_repeat = LineEdit.new()
+	creation_delete_repeat.secret = true
+	creation_delete_repeat.max_length = 64
+	creation_delete_repeat.placeholder_text = tr3("ยืนยันรหัสลบอีกครั้ง","Repeat deletion password","再次输入删除密码")
+	at(bg,creation_delete_repeat,Vector2(65,458),Vector2(265,46))
 	creation_confirm = profile_button(bg,tr3("สร้างตัวละคร","Create character","创建角色"),Vector2(850,570),Vector2(365,65),Color("#ffc629"),confirm_creation)
 	creation_name.text_submitted.connect(func(_value):
 		creation_name.release_focus()
@@ -1024,8 +1042,17 @@ func confirm_creation():
 	creation_name.release_focus()
 	if not validate_creation_name():
 		return
+	var password := creation_delete_password.text
+	if password.length()<6 or password.length()>64 or password!=creation_delete_repeat.text:
+		creation_status.text=tr3("รหัสลบ 6–64 ตัวและต้องตรงกัน","Deletion passwords must match (6–64)","删除密码须一致（6–64位）")
+		creation_status.add_theme_color_override("font_color",Color("#ff6666"))
+		return
+	var salt := Crypto.new().generate_random_bytes(32).hex_encode()
+	if salt.length()!=64:
+		creation_status.text=tr3("สร้างรหัสลบไม่สำเร็จ","Could not secure deletion password","无法设置删除密码")
+		return
 	var records := account_characters().duplicate()
-	records.append({"name":creation_name.text.strip_edges(),"gender":gender,"hair":hair,"face":face,"skin":skin,"height":stature,"level":1,"exp":0,"job":0})
+	records.append({"name":creation_name.text.strip_edges(),"gender":gender,"hair":hair,"face":face,"skin":skin,"height":stature,"level":1,"exp":0,"job":0,"profile_id":salt,"delete_salt":salt,"delete_hash":character_delete_hash(password,salt)})
 	var next_accounts := local_accounts.duplicate()
 	next_accounts[current_account] = records
 	var config := ConfigFile.new()
@@ -1035,7 +1062,116 @@ func confirm_creation():
 		creation_status.add_theme_color_override("font_color",Color("#ff6666"))
 		return
 	local_accounts = next_accounts
+	creation_delete_password.clear()
+	creation_delete_repeat.clear()
 	character_selection(records.size()-1)
+
+# Local prototype only. Production deletion must be authorized by the account server.
+func character_delete_hash(password: String, salt: String) -> String:
+	var digest := (salt+":"+password).sha256_text()
+	for i in range(10000):
+		digest=(salt+":"+digest).sha256_text()
+	return digest
+
+func character_delete_matches(record: Dictionary, password: String) -> bool:
+	var salt := str(record.get("delete_salt",""))
+	var expected := str(record.get("delete_hash",""))
+	if salt.length()!=64 or expected.length()!=64 or password.length()<6 or password.length()>64:
+		return false
+	return character_delete_hash(password,salt)==expected
+
+func request_character_delete(index: int):
+	if active or index<0 or index>=account_characters().size():
+		return
+	var record: Dictionary=account_characters()[index]
+	var name_value := str(record.get("name",""))
+	var dialog := ConfirmationDialog.new()
+	dialog.title=tr3("ยืนยันลบตัวละคร","Confirm character deletion","确认删除角色")
+	ui.add_child(dialog)
+	if str(record.get("delete_hash","")).is_empty():
+		dialog.dialog_text=tr3("ตัวละครเก่ายังไม่มีรหัสลบ จึงล็อกการลบไว้","Legacy character has no deletion password. Deletion is locked.","旧角色未设置删除密码，删除已锁定。")
+		dialog.get_ok_button().hide()
+	else:
+		dialog.dialog_text=tr3("ลบตัวละคร ","Delete character ","删除角色 ")+name_value+"?\n"+tr3("ตัวละครและไอเทมจะหายถาวร","Character and items will be permanently lost.","角色及物品将永久删除。")
+		dialog.get_ok_button().text=tr3("ดำเนินการต่อ","Continue","继续")
+		dialog.confirmed.connect(func():
+			dialog.queue_free()
+			open_delete_password.call_deferred(current_account,index,name_value)
+		)
+	dialog.get_cancel_button().text=tr3("ยกเลิก","Cancel","取消")
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(460,200))
+
+func open_delete_password(account: String,index: int,name_value: String):
+	if active or account!=current_account or index<0 or index>=account_characters().size() or str(account_characters()[index].get("name",""))!=name_value:
+		return
+	var dialog := ConfirmationDialog.new()
+	dialog.title=tr3("กรอกรหัสลบตัวละคร","Enter deletion password","输入删除密码")
+	dialog.dialog_hide_on_ok=false
+	ui.add_child(dialog)
+	var fields := VBoxContainer.new()
+	fields.custom_minimum_size=Vector2(400,120)
+	dialog.add_child(fields)
+	var label := Label.new()
+	label.text=name_value+" · "+tr3("ยืนยันการลบถาวร","Confirm permanent deletion","确认永久删除")
+	fields.add_child(label)
+	var password := LineEdit.new()
+	password.secret=true
+	password.max_length=64
+	password.placeholder_text=tr3("รหัสที่ตั้งตอนสร้างตัวละคร","Password set at creation","创建角色时设置的密码")
+	fields.add_child(password)
+	var status := Label.new()
+	fields.add_child(status)
+	dialog.get_ok_button().text=tr3("ลบถาวร","Delete permanently","永久删除")
+	dialog.get_cancel_button().text=tr3("ยกเลิก","Cancel","取消")
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.confirmed.connect(func():
+		var result := delete_character_record(account,index,name_value,password.text)
+		password.clear()
+		if result==0:
+			dialog.hide()
+			dialog.queue_free()
+			character_selection.call_deferred()
+		elif result==2:
+			status.text=tr3("ลองผิดหลายครั้ง รอ 30 วินาที","Too many attempts; wait 30 seconds","尝试过多，请等待30秒")
+		elif result==3:
+			status.text=tr3("บันทึกไม่สำเร็จ ไม่ได้ลบตัวละคร","Save failed; character not deleted","保存失败，角色未删除")
+		else:
+			status.text=tr3("รหัสลบไม่ถูกต้อง","Incorrect deletion password","删除密码错误")
+	)
+	dialog.popup_centered(Vector2i(460,220))
+	password.grab_focus()
+
+func delete_character_record(account: String,index: int,name_value: String,password: String) -> int:
+	if active or account!=current_account or index<0 or index>=account_characters().size():
+		return 1
+	var records := account_characters().duplicate(true)
+	var record: Dictionary=records[index]
+	if str(record.get("name",""))!=name_value or str(record.get("delete_hash","")).is_empty():
+		return 1
+	var key := account+"|"+str(record.get("profile_id",name_value))
+	var attempt: Dictionary=delete_failures.get(key,{"count":0,"until":0})
+	var now := Time.get_ticks_msec()
+	if int(attempt["until"])>now:
+		return 2
+	if int(attempt["until"])>0:
+		attempt={"count":0,"until":0}
+	if not character_delete_matches(record,password):
+		attempt["count"]=int(attempt["count"])+1
+		if int(attempt["count"])>=3:
+			attempt["until"]=now+30000
+		delete_failures[key]=attempt
+		return 1
+	records.remove_at(index)
+	var next_accounts := local_accounts.duplicate(true)
+	next_accounts[account]=records
+	var config := ConfigFile.new()
+	config.set_value("profiles","accounts",next_accounts)
+	if config.save(PROFILE_PATH)!=OK:
+		return 3
+	local_accounts=next_accounts
+	delete_failures.erase(key)
+	return 0
 
 func required_exp(level: int) -> int:
 	if level < 1 or level >= MAX_CHARACTER_LEVEL:
@@ -4342,7 +4478,7 @@ func special_level_available(id: int) -> bool:
 	return not SKILLS[id].get("special",false) or character_level>=skill_rank_required_level(id,support_level(id))
 
 func support_progress_key() -> String:
-	return (current_account+"|"+character_name).sha256_text()
+	return (current_account+"|"+(character_profile_id if not character_profile_id.is_empty() else character_name)).sha256_text()
 
 func load_support_progress():
 	sp_awarded_level = 1
