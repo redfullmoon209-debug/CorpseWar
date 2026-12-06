@@ -605,6 +605,10 @@ var knob: ColorRect
 var walk_phase := 0.0
 var legs: Array[Node3D] = []
 var arms: Array[Node3D] = []
+var model_test_mode := 0
+var model_test_root: Node3D
+var model_test_placeholder: Array[Node3D] = []
+const MODEL_TEST_PATHS := ["", "res://Master_Male.glb", "res://Striker_Mk10_Male_Equipped.glb"]
 
 func _ready():
 	var layer := CanvasLayer.new()
@@ -1461,6 +1465,54 @@ func human(parent: Node3D, track_animation := true):
 			arms.append(arm)
 	parent.scale = Vector3.ONE*stature
 
+# Temporary visual inspection only. The live character and equipment logic remain intact.
+func set_model_test_mode(mode: int) -> bool:
+	if not is_instance_valid(player) or mode<0 or mode>=MODEL_TEST_PATHS.size():
+		return false
+	if mode>0 and gender!=0:
+		combat_message(tr3("มีเฉพาะโมเดลชายทดลอง","Only male test assets available","目前只有男性测试模型"))
+		return false
+	var next_model: Node3D = null
+	if mode>0:
+		var packed := ResourceLoader.load(MODEL_TEST_PATHS[mode]) as PackedScene
+		if packed==null:
+			combat_message(tr3("โหลดโมเดลไม่สำเร็จ","Model load failed","模型加载失败"))
+			return false
+		next_model=packed.instantiate() as Node3D
+		if next_model==null:
+			return false
+		player.add_child(next_model)
+		var bounds := AABB()
+		var found := false
+		for node in next_model.find_children("*","MeshInstance3D",true,false):
+			var part := node as MeshInstance3D
+			if part.mesh==null:
+				continue
+			var local_transform := next_model.global_transform.affine_inverse()*part.global_transform
+			var box := local_transform*part.get_aabb()
+			bounds=box if not found else bounds.merge(box)
+			found=true
+		if not found or bounds.size.y<0.001:
+			next_model.queue_free()
+			return false
+		var unit_scale := 1.9/bounds.size.y
+		next_model.scale=Vector3.ONE*unit_scale
+		next_model.position=-Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)*unit_scale
+	if is_instance_valid(model_test_root):
+		model_test_root.hide()
+		model_test_root.queue_free()
+	model_test_root=next_model
+	model_test_mode=mode
+	for part in model_test_placeholder:
+		if is_instance_valid(part):
+			part.visible=mode==0
+	var label: String=["Original","Master Male","Striker Mk10 Male"][mode]
+	combat_message(tr3("ทดลองโมเดล: ","Model preview: ","模型预览：")+label)
+	return true
+
+func cycle_model_test():
+	set_model_test_mode((model_test_mode+1)%MODEL_TEST_PATHS.size())
+
 func gameplay():
 	reset_ui()
 	in_training_map = false
@@ -1574,6 +1626,12 @@ func gameplay():
 	player = Node3D.new()
 	world.add_child(player)
 	human(player)
+	model_test_root=null
+	model_test_mode=0
+	model_test_placeholder.clear()
+	for child in player.get_children():
+		if child is Node3D:
+			model_test_placeholder.append(child)
 	refresh_weapon_model()
 	spawn_support_ally("Test ally",Vector3(4,0,3),45.0)
 	spawn_support_ally("Fallen test ally",Vector3(-4,0,3),0.0)
@@ -5633,7 +5691,7 @@ func create_gm_ui():
 	gm_button.add_theme_stylebox_override("normal",flat(Color("#875e36")))
 	gm_panel = Panel.new()
 	gm_panel.add_theme_stylebox_override("panel",flat(Color(0.12,0.16,0.18,0.96)))
-	at(ui,gm_panel,Vector2(730,94),Vector2(382,540))
+	at(ui,gm_panel,Vector2(730,94),Vector2(382,590))
 	label_at(gm_panel,tr3("GM · โหมดทดสอบ ไม่บันทึก","GM · Unsaved sandbox","GM · 不保存的沙盒"),Vector2(12,6),Vector2(320,32))
 	fixed_button(gm_panel,"X",Vector2(332,8),Vector2(38,34),toggle_gm_panel)
 	gm_status = label_at(gm_panel,"",Vector2(12,42),Vector2(358,32))
@@ -5663,6 +5721,7 @@ func create_gm_ui():
 	fixed_button(gm_panel,tr3("ทดสอบตาย","Test death","测试死亡"),Vector2(12,419),Vector2(174,52),gm_test_death)
 	fixed_button(gm_panel,tr3("ทดสอบ Dash","Test Dash","测试闪避"),Vector2(194,419),Vector2(176,52),gm_cycle_dash_level)
 	fixed_button(gm_panel,tr3("จำลองคนขอเทรด","Test incoming trade","测试收到交易请求"),Vector2(12,478),Vector2(358,48),gm_test_incoming_trade)
+	fixed_button(gm_panel,tr3("ทดลองโมเดล Master / Mk10","Test Master / Mk10 model","测试基础模型 / Mk10"),Vector2(12,530),Vector2(358,48),cycle_model_test)
 	gm_refresh_status()
 	gm_panel.hide()
 
