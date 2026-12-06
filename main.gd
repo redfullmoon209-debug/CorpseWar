@@ -622,6 +622,14 @@ var avatar_clock := 0.0
 var avatar_stride := 0.0
 var avatar_action_job := 0
 var avatar_pose_state := "idle"
+const MALE_ANIMATION_FILES := {"idle":"Male_Idle1.fbx","idle2":"Male_Idle2.fbx","idle3":"Male_Idle3.fbx","walk":"Male_Walk.fbx","run":"Male_Run.fbx","backwalk":"Male_Walking Backwards.fbx","dash":"Male_Dash.fbx","death":"Male_Death.fbx","rise":"Male_Revive.fbx","revive":"Male_ReviveAdministering Cpr.fbx","cast":"Male_Cast.fbx","attack":"Male_atkcombat.fbx"}
+var uploaded_clips: Dictionary = {}
+var uploaded_clip_key := ""
+var uploaded_clip_time := 0.0
+var uploaded_idle_index := 0
+var uploaded_rise_left := 0.0
+var uploaded_hip_rest := Vector3.ZERO
+var uploaded_hip_index := -1
 var model_test_placeholder: Array[Node3D] = []
 const MODEL_TEST_PATHS := ["", "res://Master_Male.glb", "res://Striker_Mk10_Male_Equipped.glb"]
 
@@ -1757,12 +1765,164 @@ func attach_character_asset(parent: Node3D, path: String) -> Node3D:
 	return visual
 
 # Procedural animation for the imported skeleton, in gameplay-space directions.
+func animation_bone_key(value: String) -> String:
+	var key := value.to_lower().replace("mixamorig","").replace("_","").replace(":","").replace(" ","")
+	while not key.is_empty() and key.substr(0,1).is_valid_int():
+		key=key.substr(1)
+	return key
+
+func read_uploaded_clip(key: String) -> Dictionary:
+	if uploaded_clips.has(key):
+		return uploaded_clips[key]
+	if not MALE_ANIMATION_FILES.has(key):
+		return {}
+	var path := "res://Animations/Male/"+str(MALE_ANIMATION_FILES[key])
+	if not ResourceLoader.exists(path):
+		uploaded_clips[key]={}
+		return {}
+	var packed := load(path) as PackedScene
+	if packed==null:
+		uploaded_clips[key]={}
+		return {}
+	var source := packed.instantiate()
+	var skeleton: Skeleton3D
+	for node in source.find_children("*","Skeleton3D",true,false):
+		skeleton=node as Skeleton3D
+		break
+	var clip: Animation
+	if is_instance_valid(skeleton):
+		for node in source.find_children("*","AnimationPlayer",true,false):
+			var ap := node as AnimationPlayer
+			for name_value in ap.get_animation_list():
+				if name_value=="RESET":
+					continue
+				var candidate := ap.get_animation(name_value)
+				if candidate!=null and (clip==null or candidate.length>clip.length):
+					clip=candidate
+	if clip==null or not is_instance_valid(skeleton):
+		source.free()
+		uploaded_clips[key]={}
+		return {}
+	var source_bones: Dictionary={}
+	for i in range(skeleton.get_bone_count()):
+		source_bones[animation_bone_key(str(skeleton.get_bone_name(i)))]=i
+	var tracks: Dictionary={}
+	var hip_track := -1
+	var hip_rest := Vector3.ZERO
+	for i in range(clip.get_track_count()):
+		var path_value := clip.track_get_path(i)
+		if path_value.get_subname_count()==0:
+			continue
+		var name_value := animation_bone_key(str(path_value.get_subname(0)))
+		if not source_bones.has(name_value):
+			continue
+		var bone := int(source_bones[name_value])
+		if clip.track_get_type(i)==Animation.TYPE_ROTATION_3D and clip.track_get_key_count(i)>0:
+			tracks[name_value]={"track":i,"rest":skeleton.get_bone_rest(bone).basis.orthonormalized().get_rotation_quaternion(),"global":skeleton.get_bone_global_rest(bone).basis.orthonormalized().get_rotation_quaternion()}
+		elif name_value=="hips" and clip.track_get_type(i)==Animation.TYPE_POSITION_3D and clip.track_get_key_count(i)>0:
+			hip_track=i
+			hip_rest=skeleton.get_bone_rest(bone).origin
+	var data := {}
+	if tracks.size()>=12:
+		data={"clip":clip,"tracks":tracks,"hip_track":hip_track,"hip_rest":hip_rest}
+		print("MALE ANIMATION ",key," duration=",clip.length," rotation_tracks=",tracks.size())
+	source.free()
+	uploaded_clips[key]=data
+	return data
+
+func avatar_play_uploaded(delta: float, strength: float, instant: bool) -> bool:
+	var state := "run" if strength>0.65 else ("walk" if strength>0.05 else "idle")
+	if player_dead:
+		state="death"
+	elif uploaded_rise_left>0.0:
+		state="rise"
+	elif motion_duration>0.0:
+		state="dash" if dash_left>0.0 else "leap"
+	elif revive_remaining>0.0:
+		state="revive"
+	elif has_control("stun"):
+		state="idle"
+	elif attack_pose>0.0:
+		state="cast" if avatar_action_job==3 or avatar_action_job==4 else "attack"
+	var key := state
+	if key=="leap":
+		key="dash"
+	if state=="idle" and uploaded_idle_index>0:
+		key="idle"+str(uploaded_idle_index+1)
+	var data := read_uploaded_clip(key)
+	if data.is_empty() and state=="idle":
+		key="idle"
+		data=read_uploaded_clip(key)
+	if data.is_empty():
+		return false
+	var clip: Animation=data["clip"]
+	var changed := uploaded_clip_key!=key
+	if changed:
+		uploaded_clip_key=key
+		uploaded_clip_time=0.0
+	var looping := state in ["idle","walk","run","revive"]
+	var length := maxf(0.01,clip.length)
+	var speed := 1.0
+	if state in ["attack","cast"]:
+		speed=length/maxf(0.01,attack_pose_span)
+	elif state in ["dash","leap"]:
+		speed=length/maxf(0.01,motion_duration)
+	uploaded_clip_time+=delta*speed
+	var time := fposmod(uploaded_clip_time,length) if looping else minf(uploaded_clip_time,length)
+	# CPR loops for the full existing cast; death holds its final frame.
+	# Horizontal root motion is ignored because gameplay already moves the actor.
+	var blend := 1.0 if instant else clampf(delta*18.0,0.0,1.0)
+	var tracks: Dictionary=data["tracks"]
+	var matched := 0
+	for name_value in avatar_bones:
+		var bone := int(avatar_bones[name_value])
+		var canonical := animation_bone_key(str(name_value))
+		var goal: Quaternion=avatar_rest[bone]
+		if tracks.has(canonical):
+			var info: Dictionary=tracks[canonical]
+			var source_rest: Quaternion=info["rest"]
+			var source_global: Quaternion=info["global"]
+			var target_global := avatar_skeleton.get_bone_global_rest(bone).basis.orthonormalized().get_rotation_quaternion()
+			var axes := target_global.inverse()*source_global
+			var sample := clip.rotation_track_interpolate(int(info["track"]),time)
+			var relative := source_rest.inverse()*sample
+			goal=(goal*axes*relative*axes.inverse()).normalized()
+			matched+=1
+		var previous := avatar_skeleton.get_bone_pose_rotation(bone)
+		avatar_skeleton.set_bone_pose_rotation(bone,previous.slerp(goal,blend))
+	if matched<12:
+		return false
+	if uploaded_hip_index>=0:
+		var pos := uploaded_hip_rest
+		var hip_track := int(data["hip_track"])
+		var source_hip: Vector3=data["hip_rest"]
+		if hip_track>=0 and absf(source_hip.y)>0.00001:
+			var sampled := clip.position_track_interpolate(hip_track,time)
+			var offset := (sampled.y-source_hip.y)/absf(source_hip.y)
+			pos.y+=clampf(offset,-0.85,0.35)*absf(uploaded_hip_rest.y)
+		avatar_skeleton.set_bone_pose_position(uploaded_hip_index,pos)
+	avatar_skeleton.force_update_all_bone_transforms()
+	avatar_pose_state=state
+	if state=="death":
+		player.rotation.z=0.0
+	if state=="rise":
+		uploaded_rise_left=maxf(0.0,uploaded_rise_left-delta)
+	if state=="idle" and uploaded_clip_time>=length:
+		uploaded_idle_index=(uploaded_idle_index+1)%3
+		uploaded_clip_time=0.0
+	return true
+
 func avatar_bind_rig():
 	avatar_skeleton=null
 	avatar_bones.clear()
 	avatar_rest.clear()
 	avatar_clock=0.0
 	avatar_stride=0.0
+	uploaded_clip_key=""
+	uploaded_clip_time=0.0
+	uploaded_idle_index=0
+	uploaded_rise_left=0.0
+	uploaded_hip_index=-1
 	if not is_instance_valid(model_test_root):
 		return
 	for node in model_test_root.find_children("*","Skeleton3D",true,false):
@@ -1774,6 +1934,9 @@ func avatar_bind_rig():
 		var bone_name := String(avatar_skeleton.get_bone_name(i)).replace("mixamorig_","").replace("mixamorig:","")
 		avatar_bones[bone_name]=i
 		avatar_rest[i]=avatar_skeleton.get_bone_pose_rotation(i)
+		if animation_bone_key(bone_name)=="hips":
+			uploaded_hip_index=i
+			uploaded_hip_rest=avatar_skeleton.get_bone_pose_position(i)
 
 func avatar_aim_bone(name_value: String, child_name: String, direction: Vector3):
 	if not avatar_bones.has(name_value) or not avatar_bones.has(child_name) or direction.length_squared()<0.00001:
@@ -1797,6 +1960,10 @@ func avatar_update_animation(delta: float, move_strength: float, instant: bool =
 	if not is_instance_valid(avatar_skeleton) or not is_instance_valid(player):
 		return
 	avatar_clock+=delta
+	if avatar_play_uploaded(delta,move_strength,instant):
+		return
+	if uploaded_hip_index>=0:
+		avatar_skeleton.set_bone_pose_position(uploaded_hip_index,uploaded_hip_rest)
 	var speed := clampf(move_strength,0.0,1.0)
 	var moving := speed>0.05
 	avatar_stride+=delta*lerpf(5.0,11.0,speed) if moving else 0.0
@@ -6551,10 +6718,16 @@ func death_tick(delta: float):
 	else:
 		update_death_ui()
 
-func recover_player(destination: Vector3, fraction: float = 1.0):
+func recover_player(destination: Vector3, fraction: float = 1.0, from_support: bool = false):
 	if not player_dead:
 		return
 	player_dead = false
+	uploaded_rise_left=0.0
+	if from_support and gender==0:
+		var rise := read_uploaded_clip("rise")
+		if not rise.is_empty():
+			var clip: Animation=rise["clip"]
+			uploaded_rise_left=clip.length
 	dash_left = 0.0
 	dash_speed_remaining = 0.0
 	player_statuses.clear()
@@ -6881,6 +7054,8 @@ func _process(delta):
 			axis=Vector2.ZERO
 	combat_tick(delta)
 	if has_control("root") or has_control("stun"):
+		axis=Vector2.ZERO
+	if uploaded_rise_left>0.0:
 		axis=Vector2.ZERO
 	var direction := Vector3(axis.x,0,axis.y).rotated(Vector3.UP,yaw)
 	if motion_duration>0.0:
