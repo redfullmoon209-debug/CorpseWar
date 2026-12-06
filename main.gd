@@ -28,6 +28,8 @@ var creation_delete_password: LineEdit
 var creation_delete_repeat: LineEdit
 var character_profile_id := ""
 var delete_failures: Dictionary = {}
+# Local prototype migration only. Disable when authenticated server accounts launch.
+const ALLOW_LEGACY_CHARACTER_DELETE := true
 var creation_last_checked := ""
 var hud_control_hint: Label
 var male_button: Button
@@ -1089,8 +1091,17 @@ func request_character_delete(index: int):
 	dialog.title=tr3("ยืนยันลบตัวละคร","Confirm character deletion","确认删除角色")
 	ui.add_child(dialog)
 	if str(record.get("delete_hash","")).is_empty():
-		dialog.dialog_text=tr3("ตัวละครเก่ายังไม่มีรหัสลบ จึงล็อกการลบไว้","Legacy character has no deletion password. Deletion is locked.","旧角色未设置删除密码，删除已锁定。")
-		dialog.get_ok_button().hide()
+		if not ALLOW_LEGACY_CHARACTER_DELETE:
+			dialog.dialog_text=tr3("ตัวละครเก่ายังไม่มีรหัสลบ จึงล็อกการลบไว้","Legacy character has no deletion password. Deletion is locked.","旧角色未设置删除密码，删除已锁定。")
+			dialog.get_ok_button().hide()
+		else:
+			dialog.dialog_text=name_value+"\n"+tr3("ตัวละครเก่ายังไม่มีรหัสลบ อนุญาตให้ลบเฉพาะช่วงทดสอบ ข้อมูลจะหายถาวร","Legacy test character has no deletion password. Deletion is permanent.","旧测试角色没有删除密码。删除后不可恢复。")
+			dialog.get_ok_button().text=tr3("ดำเนินการต่อ","Continue","继续")
+			var account := current_account
+			dialog.confirmed.connect(func():
+				dialog.queue_free()
+				confirm_legacy_delete.call_deferred(account,index,name_value)
+			)
 	else:
 		dialog.dialog_text=tr3("ลบตัวละคร ","Delete character ","删除角色 ")+name_value+"?\n"+tr3("ตัวละครและไอเทมจะหายถาวร","Character and items will be permanently lost.","角色及物品将永久删除。")
 		dialog.get_ok_button().text=tr3("ดำเนินการต่อ","Continue","继续")
@@ -1100,6 +1111,30 @@ func request_character_delete(index: int):
 		)
 	dialog.get_cancel_button().text=tr3("ยกเลิก","Cancel","取消")
 	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(460,200))
+
+func confirm_legacy_delete(account: String,index: int,name_value: String):
+	if active or account!=current_account or index<0 or index>=account_characters().size() or not ALLOW_LEGACY_CHARACTER_DELETE:
+		return
+	var record: Dictionary=account_characters()[index]
+	if str(record.get("name",""))!=name_value or not str(record.get("delete_hash","")).is_empty() or record.has("delete_salt") or record.has("profile_id"):
+		return
+	var dialog := ConfirmationDialog.new()
+	dialog.title=tr3("ยืนยันครั้งสุดท้าย","Final confirmation","最后确认")
+	dialog.dialog_text=tr3("ลบถาวร: ","Permanently delete: ","永久删除：")+name_value
+	dialog.dialog_hide_on_ok=false
+	ui.add_child(dialog)
+	dialog.get_ok_button().text=tr3("ลบถาวร","Delete permanently","永久删除")
+	dialog.get_cancel_button().text=tr3("ยกเลิก","Cancel","取消")
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.confirmed.connect(func():
+		if delete_character_record(account,index,name_value,"",true)==0:
+			dialog.hide()
+			dialog.queue_free()
+			character_selection.call_deferred()
+		else:
+			dialog.dialog_text=tr3("ลบไม่สำเร็จ ข้อมูลยังไม่ถูกลบ","Deletion failed; character retained","删除失败，角色仍保留")
+	)
 	dialog.popup_centered(Vector2i(460,200))
 
 func open_delete_password(account: String,index: int,name_value: String):
@@ -1142,12 +1177,15 @@ func open_delete_password(account: String,index: int,name_value: String):
 	dialog.popup_centered(Vector2i(460,220))
 	password.grab_focus()
 
-func delete_character_record(account: String,index: int,name_value: String,password: String) -> int:
+func delete_character_record(account: String,index: int,name_value: String,password: String,legacy_confirmed: bool = false) -> int:
 	if active or account!=current_account or index<0 or index>=account_characters().size():
 		return 1
 	var records := account_characters().duplicate(true)
 	var record: Dictionary=records[index]
-	if str(record.get("name",""))!=name_value or str(record.get("delete_hash","")).is_empty():
+	if str(record.get("name",""))!=name_value:
+		return 1
+	var legacy := ALLOW_LEGACY_CHARACTER_DELETE and legacy_confirmed and password.is_empty() and not record.has("delete_hash") and not record.has("delete_salt") and not record.has("profile_id")
+	if not legacy and str(record.get("delete_hash","")).is_empty():
 		return 1
 	var key := account+"|"+str(record.get("profile_id",name_value))
 	var attempt: Dictionary=delete_failures.get(key,{"count":0,"until":0})
@@ -1156,7 +1194,7 @@ func delete_character_record(account: String,index: int,name_value: String,passw
 		return 2
 	if int(attempt["until"])>0:
 		attempt={"count":0,"until":0}
-	if not character_delete_matches(record,password):
+	if not legacy and not character_delete_matches(record,password):
 		attempt["count"]=int(attempt["count"])+1
 		if int(attempt["count"])>=3:
 			attempt["until"]=now+30000
