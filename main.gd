@@ -1658,37 +1658,72 @@ func human(parent: Node3D, track_animation := true):
 			arms.append(arm)
 	parent.scale = Vector3.ONE*stature
 
-# Skinned assets can have mesh AABBs in bind-space with different unit scales.
-# Use the actual transformed skeleton joints for rigged characters, not the raw mesh AABB.
+# Calculate the actual posed surface bounds, not the skeleton's joint extents.
+# CPU skinning uses the same bind matrices and bone weights as the renderer.
 func character_visual_bounds(node: Node3D) -> AABB:
 	var inverse := node.global_transform.affine_inverse()
 	var bounds := AABB()
 	var found := false
-	for child in node.find_children("*","Skeleton3D",true,false):
-		var skeleton := child as Skeleton3D
-		skeleton.force_update_all_bone_transforms()
-		var local := inverse*skeleton.global_transform
-		for i in range(skeleton.get_bone_count()):
-			var point := local*skeleton.get_bone_global_pose(i).origin
-			if not point.is_finite():
-				continue
-			if not found:
-				bounds=AABB(point,Vector3.ZERO)
-				found=true
-			else:
-				bounds=bounds.expand(point)
-	if found and bounds.size.y>0.00001:
-		# Joint extents omit the scalp and the skin around hands and feet.
-		var margin := bounds.size.y*0.065
-		return bounds.grow(margin)
-	found=false
 	for child in node.find_children("*","MeshInstance3D",true,false):
 		var part := child as MeshInstance3D
-		if part.mesh==null:
+		if part.mesh==null or not part.visible:
 			continue
-		var box := (inverse*part.global_transform)*part.get_aabb()
-		bounds=box if not found else bounds.merge(box)
-		found=true
+		var local := inverse*part.global_transform
+		var skin_resource := part.skin
+		var skeleton := part.get_node_or_null(part.skeleton) as Skeleton3D
+		var transforms: Array[Transform3D] = []
+		if skin_resource!=null and skeleton!=null:
+			skeleton.force_update_all_bone_transforms()
+			for bind in range(skin_resource.get_bind_count()):
+				var bone := skin_resource.get_bind_bone(bind)
+				var bind_name := skin_resource.get_bind_name(bind)
+				if not bind_name.is_empty():
+					bone=skeleton.find_bone(bind_name)
+				var transform := Transform3D.IDENTITY
+				if bone>=0 and bone<skeleton.get_bone_count():
+					transform=skeleton.get_bone_global_pose(bone)*skin_resource.get_bind_pose(bind)
+				transforms.append(transform)
+		var part_found := false
+		for surface in range(part.mesh.get_surface_count()):
+			var arrays := part.mesh.surface_get_arrays(surface)
+			if arrays.size()!=Mesh.ARRAY_MAX or arrays[Mesh.ARRAY_VERTEX]==null:
+				continue
+			var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+			var indices: Variant=arrays[Mesh.ARRAY_BONES]
+			var weights: Variant=arrays[Mesh.ARRAY_WEIGHTS]
+			var influence_count := 0
+			if not transforms.is_empty() and indices!=null and weights!=null and not vertices.is_empty():
+				influence_count=roundi(float(indices.size())/float(vertices.size()))
+				if influence_count!=4 and influence_count!=8:
+					influence_count=0
+				elif weights.size()!=indices.size():
+					influence_count=0
+			for v in range(vertices.size()):
+				var point := vertices[v]
+				if influence_count>0:
+					var posed := Vector3.ZERO
+					var total := 0.0
+					for j in range(influence_count):
+						var slot := v*influence_count+j
+						var bind := int(indices[slot])
+						var weight := float(weights[slot])
+						if weight>0.0 and bind>=0 and bind<transforms.size():
+							posed+=(transforms[bind]*point)*weight
+							total+=weight
+					if total>0.00001:
+						point=posed
+				point=local*point
+				if not point.is_finite():
+					continue
+				bounds=bounds.expand(point) if found else AABB(point,Vector3.ZERO)
+				found=true
+				part_found=true
+		if not part_found:
+			# Static primitives or headless import fallback.
+			var box := local*part.get_aabb()
+			if box.size.y>0.00001:
+				bounds=bounds.merge(box) if found else box
+				found=true
 	return bounds
 
 # Scale the common parent of skeleton and meshes, keeping the original imported
@@ -2878,14 +2913,16 @@ func inventory_preview(pos := Vector2(112,126), extent := Vector2(250,326), demo
 	light.rotation_degrees = Vector3(-40,-30,0)
 	light.light_energy = 0.9
 	if is_instance_valid(player):
-		var model := player.duplicate() as Node3D
+		var model := Node3D.new()
 		stage.add_child(model)
-		model.position = Vector3.ZERO
+		model.scale=Vector3.ONE*stature
+		if gender==0 and model_test_mode>0:
+			if attach_character_asset(model,MODEL_TEST_PATHS[model_test_mode])==null:
+				human(model,false)
+		else:
+			human(model,false)
 		inventory_model = model
 		model.rotation = Vector3(0,inventory_yaw,0)
-		for part in model.get_children():
-			if part is Node3D:
-				part.rotation = Vector3.ZERO
 	var cam := Camera3D.new()
 	stage.add_child(cam)
 	cam.position = Vector3(0,1.5,4.0)
