@@ -615,6 +615,13 @@ var legs: Array[Node3D] = []
 var arms: Array[Node3D] = []
 var model_test_mode := 0
 var model_test_root: Node3D
+var avatar_skeleton: Skeleton3D
+var avatar_bones: Dictionary = {}
+var avatar_rest: Dictionary = {}
+var avatar_clock := 0.0
+var avatar_stride := 0.0
+var avatar_action_job := 0
+var avatar_pose_state := "idle"
 var model_test_placeholder: Array[Node3D] = []
 const MODEL_TEST_PATHS := ["", "res://Master_Male.glb", "res://Striker_Mk10_Male_Equipped.glb"]
 
@@ -1749,6 +1756,146 @@ func attach_character_asset(parent: Node3D, path: String) -> Node3D:
 	visual.position=-Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)*unit_scale
 	return visual
 
+# Procedural animation for the imported skeleton, in gameplay-space directions.
+func avatar_bind_rig():
+	avatar_skeleton=null
+	avatar_bones.clear()
+	avatar_rest.clear()
+	avatar_clock=0.0
+	avatar_stride=0.0
+	if not is_instance_valid(model_test_root):
+		return
+	for node in model_test_root.find_children("*","Skeleton3D",true,false):
+		avatar_skeleton=node as Skeleton3D
+		break
+	if not is_instance_valid(avatar_skeleton):
+		return
+	for i in range(avatar_skeleton.get_bone_count()):
+		var bone_name := String(avatar_skeleton.get_bone_name(i)).replace("mixamorig_","").replace("mixamorig:","")
+		avatar_bones[bone_name]=i
+		avatar_rest[i]=avatar_skeleton.get_bone_pose_rotation(i)
+
+func avatar_aim_bone(name_value: String, child_name: String, direction: Vector3):
+	if not avatar_bones.has(name_value) or not avatar_bones.has(child_name) or direction.length_squared()<0.00001:
+		return
+	var bone := int(avatar_bones[name_value])
+	var child := int(avatar_bones[child_name])
+	avatar_skeleton.force_update_all_bone_transforms()
+	var pose := avatar_skeleton.get_bone_global_pose(bone)
+	var origin_direction := avatar_skeleton.get_bone_global_pose(child).origin-pose.origin
+	if origin_direction.length_squared()<0.00000001:
+		return
+	var target := avatar_skeleton.global_transform.basis.inverse()*(player.global_transform.basis*direction)
+	if target.length_squared()<0.00000001:
+		return
+	var current := pose.basis.orthonormalized().get_rotation_quaternion()
+	var turn := Quaternion(origin_direction.normalized(),target.normalized())
+	var relative := current.inverse()*turn*current
+	avatar_skeleton.set_bone_pose_rotation(bone,(avatar_skeleton.get_bone_pose_rotation(bone)*relative).normalized())
+
+func avatar_update_animation(delta: float, move_strength: float, instant: bool = false):
+	if not is_instance_valid(avatar_skeleton) or not is_instance_valid(player):
+		return
+	avatar_clock+=delta
+	var speed := clampf(move_strength,0.0,1.0)
+	var moving := speed>0.05
+	avatar_stride+=delta*lerpf(5.0,11.0,speed) if moving else 0.0
+	var wave := sin(avatar_stride)
+	var swing := lerpf(0.24,0.72,speed) if moving else 0.0
+	var breathing := sin(avatar_clock*2.0)*0.025
+	var side_sign := 1.0
+	if avatar_bones.has("LeftArm") and avatar_bones.has("RightArm"):
+		var lp := avatar_skeleton.get_bone_global_pose(int(avatar_bones["LeftArm"])).origin
+		var rp := avatar_skeleton.get_bone_global_pose(int(avatar_bones["RightArm"])).origin
+		var axis := player.global_transform.basis.inverse()*(avatar_skeleton.global_transform.basis*(lp-rp))
+		side_sign=1.0 if axis.x>=0.0 else -1.0
+	var la := Vector3(0.12*side_sign,-1.0,-wave*swing*0.7)
+	var ra := Vector3(-0.12*side_sign,-1.0,wave*swing*0.7)
+	var lf := la+Vector3(0,0,0.12+absf(wave)*swing*0.35)
+	var rf := ra+Vector3(0,0,0.12+absf(wave)*swing*0.35)
+	var ll := Vector3(0,-1.0,wave*swing)
+	var rl := Vector3(0,-1.0,-wave*swing)
+	var ls := Vector3(0,-1.0,wave*swing-maxf(0.0,-wave)*swing*0.9)
+	var rs := Vector3(0,-1.0,-wave*swing-maxf(0.0,wave)*swing*0.9)
+	var lean := 0.10*speed
+	avatar_pose_state="run" if speed>0.65 else ("walk" if moving else "idle")
+	if player_dead:
+		avatar_pose_state="death"
+		la=Vector3(la.x*3,-1,0.10)
+		ra=Vector3(ra.x*3,-1,-0.10)
+		lf=la
+		rf=ra
+		ll=Vector3(0,-1,0.05)
+		rl=Vector3(0,-1,-0.05)
+		ls=ll
+		rs=rl
+		lean=0.0
+	elif motion_duration>0.0:
+		avatar_pose_state="dash" if dash_left>0.0 else "leap"
+		lean=0.45
+		ll=Vector3(0,-0.65,0.55)
+		rl=Vector3(0,-0.65,-0.55)
+		ls=Vector3(0,-0.9,-0.65)
+		rs=Vector3(0,-0.9,-0.85)
+		la=Vector3(la.x,-0.65,-0.65)
+		ra=Vector3(ra.x,-0.65,-0.65)
+		lf=Vector3(la.x,-0.3,0.65)
+		rf=Vector3(ra.x,-0.3,0.65)
+	elif revive_remaining>0.0:
+		avatar_pose_state="revive"
+		la=Vector3(la.x,-0.20,0.75)
+		ra=Vector3(ra.x,-0.20,0.75)
+		lf=Vector3(-la.x,0.45+breathing,0.75)
+		rf=Vector3(-ra.x,0.45+breathing,0.75)
+	elif has_control("stun"):
+		avatar_pose_state="stun"
+		lean=-0.12
+		la=Vector3(la.x*2,-1,-0.15)
+		ra=Vector3(ra.x*2,-1,-0.15)
+		lf=la
+		rf=ra
+	elif attack_pose>0.0:
+		var strike := sin(clampf(attack_pose/maxf(0.01,attack_pose_span),0.0,1.0)*PI)
+		avatar_pose_state="attack"
+		lean=0.12*strike
+		match avatar_action_job:
+			2:
+				avatar_pose_state="shoot"
+				la=Vector3(la.x,-0.30,0.85)
+				ra=Vector3(ra.x,-0.30,0.85)
+				lf=Vector3(-la.x,0.15,1.0)
+				rf=Vector3(-ra.x,0.15,1.0)
+			3,4:
+				avatar_pose_state="cast" if avatar_action_job==3 or character_branch!=1 else "punch"
+				la=Vector3(la.x,-0.65,0.55+strike)
+				ra=Vector3(ra.x,-0.65,0.55+strike)
+				lf=Vector3(0,0.20,1.0)
+				rf=Vector3(0,0.20,1.0)
+			_:
+				ra=Vector3(ra.x*(1.0+strike*4),-0.75+strike*0.65,0.15+strike)
+				rf=Vector3(ra.x,-0.15,0.55+strike)
+				la=Vector3(la.x,-0.85,0.4*strike)
+				lf=la
+	var previous: Dictionary={}
+	for bone in avatar_rest:
+		previous[bone]=avatar_skeleton.get_bone_pose_rotation(int(bone))
+		avatar_skeleton.set_bone_pose_rotation(int(bone),avatar_rest[bone])
+	avatar_aim_bone("Spine","Spine1",Vector3(0,1,lean+breathing))
+	avatar_aim_bone("LeftUpLeg","LeftLeg",ll)
+	avatar_aim_bone("RightUpLeg","RightLeg",rl)
+	avatar_aim_bone("LeftLeg","LeftFoot",ls)
+	avatar_aim_bone("RightLeg","RightFoot",rs)
+	avatar_aim_bone("LeftArm","LeftForeArm",la)
+	avatar_aim_bone("RightArm","RightForeArm",ra)
+	avatar_aim_bone("LeftForeArm","LeftHand",lf)
+	avatar_aim_bone("RightForeArm","RightHand",rf)
+	var blend := 1.0 if instant else clampf(delta*16.0,0.0,1.0)
+	for bone in avatar_rest:
+		var goal := avatar_skeleton.get_bone_pose_rotation(int(bone))
+		var old: Quaternion=previous[bone]
+		avatar_skeleton.set_bone_pose_rotation(int(bone),old.slerp(goal,blend))
+	avatar_skeleton.force_update_all_bone_transforms()
+
 func set_model_test_mode(mode: int) -> bool:
 	if not is_instance_valid(player) or mode<1 or mode>=MODEL_TEST_PATHS.size() or gender!=0:
 		return false
@@ -1762,6 +1909,7 @@ func set_model_test_mode(mode: int) -> bool:
 		model_test_root.queue_free()
 	model_test_root=next_model
 	model_test_mode=mode
+	avatar_bind_rig()
 	for part in model_test_placeholder:
 		if is_instance_valid(part):
 			part.hide()
@@ -1886,6 +2034,7 @@ func gameplay():
 	world.add_child(player)
 	human(player)
 	model_test_root=null
+	avatar_skeleton=null
 	model_test_mode=0
 	model_test_placeholder.clear()
 	for child in player.get_children():
@@ -4967,6 +5116,7 @@ func cast_support_skill(id: int) -> bool:
 	support_cooldowns[id] = effective_skill_cooldown(item)
 	award_skill_exp(id)
 	attack_pose = 0.30
+	avatar_action_job=4
 	support_effect(player.position)
 	combat_message(skill_name(id)+"  •  "+str(affected)+tr3(" คน"," allies"," 人"))
 	return true
@@ -5770,6 +5920,7 @@ func apply_mob_control(mob: Node3D, statuses: Dictionary):
 func resolve_area_hit(center: Vector3, radius: float, power: float, id: int, single: bool):
 	attack_pose = 0.30
 	var job := int(SKILLS[id]["job"])
+	avatar_action_job=job
 	var damage := attack_skill_raw(id,power)
 	var control := roll_skill_control(id)
 	attack_animation_arm=0
@@ -5808,6 +5959,7 @@ func resolve_combat_hit(target: Node3D, radius: float, power: float, id: int):
 		center = player.position
 	attack_pose = 0.30
 	var job := int(SKILLS[id]["job"]) if id>=0 else int(active_weapon().get("job",0))
+	avatar_action_job=job
 	var damage := normal_attack_raw() if id<0 else attack_skill_raw(id,power)
 	var control := roll_skill_control(id)
 	attack_animation_arm=0
@@ -6700,6 +6852,7 @@ func _process(delta):
 		return
 	if player_dead:
 		death_tick(delta)
+		avatar_update_animation(delta,0.0)
 		update_camera()
 		return
 	recent_combat=maxf(0.0,recent_combat-delta)
@@ -6751,6 +6904,7 @@ func _process(delta):
 		attack_pose=maxf(0.0,attack_pose-delta)
 		if arms.size()>attack_animation_arm:
 			arms[attack_animation_arm].rotation.x = -sin(attack_pose/maxf(0.01,attack_pose_span)*PI)*1.65
+	avatar_update_animation(delta,axis.length())
 	knob.position = Vector2(46,46)+move_axis*44
 	update_camera()
 
