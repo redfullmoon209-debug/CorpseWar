@@ -13,6 +13,10 @@ var rig: Node3D
 var preview: Node3D
 var gender := 0
 var hair := 0
+var hair_color := Color("#302522")
+var creation_hair_options: OptionButton
+var creation_hair_color: ColorPickerButton
+const MALE_HAIR_FILES := ["res://Hairstyles/Male/Male_Hair_01.glb"]
 var face := 0
 var skin := 0
 var stature := 1.0
@@ -903,7 +907,9 @@ func load_character(record: Dictionary):
 	character_name = str(record.get("name","Survivor"))
 	character_profile_id = str(record.get("profile_id",""))
 	gender = clampi(int(record.get("gender",0)),0,1)
-	hair = clampi(int(record.get("hair",0)),0,2)
+	hair = clampi(int(record.get("hair",0)),0,MALE_HAIR_FILES.size() if gender==0 else 2)
+	hair_color=Color.from_string(str(record.get("hair_color","#302522")),Color("#302522"))
+	hair_color.a=1.0
 	face = clampi(int(record.get("face",0)),0,2)
 	skin = clampi(int(record.get("skin",0)),0,2)
 	stature = clampf(float(record.get("height",1.0)),0.85,1.15)
@@ -968,6 +974,7 @@ func character_selection(index: int = -1):
 func begin_creation():
 	gender = 0
 	hair = 0
+	hair_color=Color("#302522")
 	face = 0
 	skin = 0
 	stature = 1.0
@@ -977,7 +984,26 @@ func select_gender(value: int):
 	gender = value
 	male_button.text = ("✓ " if gender==0 else "")+tr3("ชาย","Male","男性")
 	female_button.text = ("✓ " if gender==1 else "")+tr3("หญิง","Female","女性")
+	refresh_hair_options()
 	refresh_profile_preview()
+
+func refresh_hair_options():
+	if not is_instance_valid(creation_hair_options):
+		return
+	creation_hair_options.clear()
+	creation_hair_options.add_item(tr3("ไม่มีผม","Bald","光头"),0)
+	var count := MALE_HAIR_FILES.size() if gender==0 else 2
+	for i in range(count):
+		creation_hair_options.add_item(tr3("ทรงผม ","Hair style ","发型 ")+str(i+1),i+1)
+	hair=clampi(hair,0,count)
+	creation_hair_options.select(hair)
+
+func set_creation_hair_color(value: Color):
+	hair_color=Color(value.r,value.g,value.b,1.0)
+	if is_instance_valid(creation_model) and gender==0:
+		tint_character_hair(creation_model,hair_color)
+	else:
+		refresh_profile_preview()
 
 func customize(draft: String = ""):
 	var bg := profile_screen(tr3("สร้างตัวละคร","Character Creation","创建角色"))
@@ -1000,11 +1026,21 @@ func customize(draft: String = ""):
 		profile_text(bg,labels[i],Vector2(850,254+i*63),Vector2(138,48))
 		var choices := OptionButton.new()
 		choices.add_theme_font_size_override("font_size",20)
-		for j in range(3):
-			choices.add_item(labels[i]+" "+str(j+1))
-		choices.select([hair,face,skin][i])
+		if i==0:
+			creation_hair_options=choices
+			refresh_hair_options()
+		else:
+			for j in range(3):
+				choices.add_item(labels[i]+" "+str(j+1))
+			choices.select([hair,face,skin][i])
 		at(bg,choices,Vector2(990,254+i*63),Vector2(225,48))
 		choices.item_selected.connect(func(v): change_appearance(i,v))
+	profile_text(bg,tr3("สีผม","Hair color","发色"),Vector2(850,506),Vector2(138,48))
+	creation_hair_color=ColorPickerButton.new()
+	creation_hair_color.color=hair_color
+	creation_hair_color.edit_alpha=false
+	at(bg,creation_hair_color,Vector2(990,506),Vector2(225,48))
+	creation_hair_color.color_changed.connect(set_creation_hair_color)
 	profile_text(bg,tr3("ความสูง","Height","身高"),Vector2(850,450),Vector2(138,48))
 	var height := HSlider.new()
 	height.min_value = 0.85
@@ -1084,7 +1120,7 @@ func confirm_creation():
 		creation_status.text=tr3("สร้างรหัสลบไม่สำเร็จ","Could not secure deletion password","无法设置删除密码")
 		return
 	var records := account_characters().duplicate()
-	records.append({"name":creation_name.text.strip_edges(),"gender":gender,"hair":hair,"face":face,"skin":skin,"height":stature,"level":1,"exp":0,"job":0,"profile_id":salt,"delete_salt":salt,"delete_hash":character_delete_hash(password,salt)})
+	records.append({"name":creation_name.text.strip_edges(),"gender":gender,"hair":hair,"hair_color":hair_color.to_html(false),"face":face,"skin":skin,"height":stature,"level":1,"exp":0,"job":0,"profile_id":salt,"delete_salt":salt,"delete_hash":character_delete_hash(password,salt)})
 	var next_accounts := local_accounts.duplicate()
 	next_accounts[current_account] = records
 	var config := ConfigFile.new()
@@ -1269,6 +1305,8 @@ func save_character_progress() -> bool:
 		record["story_kills"] = story_kills
 		record["hunt_data"]=hunt_data.duplicate(true)
 		record["faction"]=character_faction
+		record["hair"]=hair
+		record["hair_color"]=hair_color.to_html(false)
 		record["level"] = character_level
 		record["exp"] = character_exp
 		record["job"] = character_job
@@ -1655,9 +1693,9 @@ func human(parent: Node3D, track_animation := true):
 	for side in [-1,1]:
 		mesh(parent,Vector3(0.055+face*0.012,0.05,0.035),Vector3(side*0.10,1.79,0.222),Color("#27272a"),true)
 	if hair > 0:
-		mesh(parent,Vector3(0.49,0.18+hair*0.07,0.46),Vector3(0,1.99,0),Color("#302522"),true)
+		mesh(parent,Vector3(0.49,0.18+hair*0.07,0.46),Vector3(0,1.99,0),hair_color,true)
 		if hair == 2:
-			mesh(parent,Vector3(0.35,0.36,0.21),Vector3(0,1.75,-0.19),Color("#302522"),true)
+			mesh(parent,Vector3(0.35,0.36,0.21),Vector3(0,1.75,-0.19),hair_color,true)
 	for side in [-1,1]:
 		var leg := Node3D.new()
 		parent.add_child(leg)
@@ -1675,13 +1713,13 @@ func human(parent: Node3D, track_animation := true):
 
 # Calculate the actual posed surface bounds, not the skeleton's joint extents.
 # CPU skinning uses the same bind matrices and bone weights as the renderer.
-func character_visual_bounds(node: Node3D) -> AABB:
+func character_visual_bounds(node: Node3D, head_only: bool = false) -> AABB:
 	var inverse := node.global_transform.affine_inverse()
 	var bounds := AABB()
 	var found := false
 	for child in node.find_children("*","MeshInstance3D",true,false):
 		var part := child as MeshInstance3D
-		if part.mesh==null or not part.visible:
+		if part.mesh==null or not part.visible or (head_only and not str(part.name).to_lower().contains("head")):
 			continue
 		var local := inverse*part.global_transform
 		var skin_resource := part.skin
@@ -1743,6 +1781,75 @@ func character_visual_bounds(node: Node3D) -> AABB:
 
 # Scale the common parent of skeleton and meshes, keeping the original imported
 # GLB transforms, skin bind matrices and bone hierarchy unchanged.
+# Hair is an independent rigid accessory. Color belongs to the character,
+# not to a shared imported material or to the original hairstyle file.
+func tint_character_hair(root_node: Node3D, value: Color):
+	for child in root_node.find_children("*","MeshInstance3D",true,false):
+		var part := child as MeshInstance3D
+		if not part.has_meta("modular_hair"):
+			continue
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color=Color(value.r,value.g,value.b,1.0)
+		mat.roughness=0.8
+		part.material_override=mat
+
+func attach_male_hair(visual: Node3D, body_bounds: AABB) -> Node3D:
+	if gender!=0 or hair<=0 or hair>MALE_HAIR_FILES.size():
+		return null
+	var packed := load(MALE_HAIR_FILES[hair-1]) as PackedScene
+	if packed==null:
+		return null
+	var skeleton: Skeleton3D
+	var head_index := -1
+	for child in visual.find_children("*","Skeleton3D",true,false):
+		var candidate := child as Skeleton3D
+		for i in range(candidate.get_bone_count()):
+			if animation_bone_key(str(candidate.get_bone_name(i)))=="head":
+				skeleton=candidate
+				head_index=i
+				break
+		if head_index>=0:
+			break
+	if head_index<0:
+		return null
+	var head_box := character_visual_bounds(visual,true)
+	if head_box.size.x<body_bounds.size.y*0.04 or head_box.size.x>body_bounds.size.y*0.35 or head_box.size.y>body_bounds.size.y*0.45:
+		var head_point := visual.to_local(skeleton.to_global(skeleton.get_bone_global_pose(head_index).origin))
+		var width := body_bounds.size.y*0.13
+		head_box=AABB(Vector3(head_point.x-width*0.5,body_bounds.end.y-body_bounds.size.y*0.17,head_point.z-width*0.5),Vector3(width,body_bounds.size.y*0.17,width))
+	var hair_root := Node3D.new()
+	hair_root.name="ModularHair"
+	var asset := packed.instantiate() as Node3D
+	if asset==null:
+		hair_root.free()
+		return null
+	visual.add_child(hair_root)
+	hair_root.add_child(asset)
+	var hb := character_visual_bounds(hair_root)
+	if hb.size.x<0.000001 or hb.size.y<0.000001:
+		hair_root.queue_free()
+		return null
+	# Preserve authored coordinates when the source was fitted to the same head.
+	# Otherwise compensate for Blender/export unit differences uniformly.
+	var ratio := hb.size.x/maxf(head_box.size.x,0.000001)
+	var delta := hb.get_center()-head_box.get_center()
+	if ratio<0.85 or ratio>1.8 or absf(delta.x)>head_box.size.x*0.35 or absf(delta.z)>head_box.size.z*0.7 or absf(hb.end.y-head_box.end.y)>head_box.size.y*0.4:
+		var factor := head_box.size.x*1.15/hb.size.x
+		hair_root.scale=Vector3.ONE*factor
+		var target := Vector3(head_box.get_center().x,head_box.end.y+head_box.size.y*0.025,head_box.get_center().z)
+		hair_root.position=target-Vector3(hb.get_center().x,hb.end.y,hb.get_center().z)*factor
+	for child in hair_root.find_children("*","MeshInstance3D",true,false):
+		child.set_meta("modular_hair",true)
+	tint_character_hair(hair_root,hair_color)
+	var socket := BoneAttachment3D.new()
+	socket.name="HairHeadSocket"
+	skeleton.add_child(socket)
+	socket.bone_name=skeleton.get_bone_name(head_index)
+	skeleton.force_update_all_bone_transforms()
+	socket.transform=skeleton.get_bone_global_pose(head_index)
+	hair_root.reparent(socket,true)
+	return hair_root
+
 func attach_character_asset(parent: Node3D, path: String) -> Node3D:
 	var packed := ResourceLoader.load(path) as PackedScene
 	if packed==null:
@@ -1762,6 +1869,7 @@ func attach_character_asset(parent: Node3D, path: String) -> Node3D:
 	var unit_scale := 1.9/bounds.size.y
 	visual.scale=Vector3.ONE*unit_scale
 	visual.position=-Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)*unit_scale
+	attach_male_hair(visual,bounds)
 	return visual
 
 # Procedural animation for the imported skeleton, in gameplay-space directions.
