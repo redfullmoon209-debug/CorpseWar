@@ -12,11 +12,12 @@ var camera: Camera3D
 var rig: Node3D
 var preview: Node3D
 var gender := 0
-var hair := 0
-var hair_color := Color("#302522")
+var hair := 1
+var hair_color := Color("#211d1b")
 var creation_hair_options: OptionButton
 var creation_hair_color: ColorPickerButton
-const MALE_HAIR_FILES := ["res://Hairstyles/Male/Male_Hair_01.glb"]
+const MAX_HAIR_STYLE := 99
+var male_hair_catalog: Array[int]=[]
 var face := 0
 var skin := 0
 var stature := 1.0
@@ -1018,8 +1019,8 @@ func load_character(record: Dictionary):
 	character_name = str(record.get("name","Survivor"))
 	character_profile_id = str(record.get("profile_id",""))
 	gender = clampi(int(record.get("gender",0)),0,1)
-	hair = clampi(int(record.get("hair",0)),0,MALE_HAIR_FILES.size() if gender==0 else 2)
-	hair_color=Color.from_string(str(record.get("hair_color","#302522")),Color("#302522"))
+	hair = validated_hair_style(int(record.get("hair",1)),gender)
+	hair_color=Color.from_string(str(record.get("hair_color","#211d1b")),Color("#211d1b"))
 	hair_color.a=1.0
 	face = clampi(int(record.get("face",0)),0,2)
 	skin = clampi(int(record.get("skin",0)),0,2)
@@ -1084,30 +1085,53 @@ func character_selection(index: int = -1):
 
 func begin_creation():
 	gender = 0
-	hair = 0
-	hair_color=Color("#302522")
+	hair = 1
+	hair_color=Color("#211d1b")
 	face = 0
 	skin = 0
 	stature = 1.0
 	customize()
 
 func select_gender(value: int):
+	if gender!=value:
+		hair=1
 	gender = value
 	male_button.text = ("✓ " if gender==0 else "")+tr3("ชาย","Male","男性")
 	female_button.text = ("✓ " if gender==1 else "")+tr3("หญิง","Female","女性")
 	refresh_hair_options()
 	refresh_profile_preview()
 
+func male_hair_path(style: int) -> String:
+	return "res://Hairstyles/Male/Male_Hair_%02d.glb"%style
+
+func available_hair_styles(sex: int) -> Array[int]:
+	if sex!=0:
+		# Female models are still the existing procedural placeholder.
+		return [1,2]
+	if male_hair_catalog.is_empty():
+		for style in range(1,MAX_HAIR_STYLE+1):
+			if ResourceLoader.exists(male_hair_path(style)):
+				male_hair_catalog.append(style)
+	return male_hair_catalog.duplicate()
+
+func validated_hair_style(style: int, sex: int) -> int:
+	var styles := available_hair_styles(sex)
+	if style in styles:
+		return style
+	return styles[0] if not styles.is_empty() else 1
+
 func refresh_hair_options():
 	if not is_instance_valid(creation_hair_options):
 		return
 	creation_hair_options.clear()
-	creation_hair_options.add_item(tr3("ไม่มีผม","Bald","光头"),0)
-	var count := MALE_HAIR_FILES.size() if gender==0 else 2
-	for i in range(count):
-		creation_hair_options.add_item(tr3("ทรงผม ","Hair style ","发型 ")+str(i+1),i+1)
-	hair=clampi(hair,0,count)
-	creation_hair_options.select(hair)
+	var styles := available_hair_styles(gender)
+	hair=validated_hair_style(hair,gender)
+	for style in styles:
+		creation_hair_options.add_item(tr3("ทรงผม ","Hair style ","发型 ")+str(style),style)
+	var selected := creation_hair_options.get_item_index(hair)
+	if selected>=0:
+		creation_hair_options.select(selected)
+	creation_hair_options.disabled=styles.is_empty()
 
 func set_creation_hair_color(value: Color):
 	hair_color=Color(value.r,value.g,value.b,1.0)
@@ -1145,7 +1169,7 @@ func customize(draft: String = ""):
 				choices.add_item(labels[i]+" "+str(j+1))
 			choices.select([hair,face,skin][i])
 		at(bg,choices,Vector2(990,254+i*63),Vector2(225,48))
-		choices.item_selected.connect(func(v): change_appearance(i,v))
+		choices.item_selected.connect(func(v): change_appearance(i,choices.get_item_id(v) if i==0 else v))
 	profile_text(bg,tr3("สีผม","Hair color","发色"),Vector2(850,506),Vector2(138,48))
 	creation_hair_color=ColorPickerButton.new()
 	creation_hair_color.color=hair_color
@@ -1186,7 +1210,7 @@ func customize(draft: String = ""):
 
 func change_appearance(kind: int, value: int):
 	match kind:
-		0: hair = value
+		0: hair = validated_hair_style(value,gender)
 		1: face = value
 		2: skin = value
 	refresh_profile_preview()
@@ -1905,9 +1929,12 @@ func tint_character_hair(root_node: Node3D, value: Color):
 		part.material_override=mat
 
 func attach_male_hair(visual: Node3D, body_bounds: AABB) -> Node3D:
-	if gender!=0 or hair<=0 or hair>MALE_HAIR_FILES.size():
+	if gender!=0:
 		return null
-	var packed := load(MALE_HAIR_FILES[hair-1]) as PackedScene
+	var path := male_hair_path(validated_hair_style(hair,0))
+	if not ResourceLoader.exists(path):
+		return null
+	var packed := load(path) as PackedScene
 	if packed==null:
 		return null
 	var skeleton: Skeleton3D
