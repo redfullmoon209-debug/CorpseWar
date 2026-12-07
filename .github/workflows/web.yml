@@ -164,6 +164,23 @@ jobs:
                   quit(1)
                   return
               print("PASS: Modular male hair import, head attachment, live recolor and saved appearance")
+              game.load_character({"name":"LegacyBald","gender":0,"hair":0})
+              if game.hair!=1 or not game.hair_color.is_equal_approx(Color("#211d1b")):
+                  push_error("Legacy bald profile did not migrate to hairstyle 01 and default color")
+                  quit(1)
+                  return
+              game.begin_creation()
+              if game.hair!=1 or game.creation_hair_options.get_selected_id()!=1 or game.creation_hair_options.get_item_count()!=game.available_hair_styles(0).size():
+                  push_error("New character must default to first available hairstyle, without a bald option")
+                  quit(1)
+                  return
+              print("PASS: New character defaults to hairstyle 01, legacy migration and real asset catalog")
+              game.select_gender(1)
+              if game.hair!=1:
+                  push_error("Female creation must default to hairstyle 01")
+                  quit(1)
+                  return
+              game.select_gender(0)
               game.refresh_profile_preview()
               var motion: Dictionary=game.profile_preview_motion
               if motion.get("keys",[]).size()!=3:
@@ -242,7 +259,15 @@ jobs:
                   fail("Male gameplay must start with imported Master Male, not visible placeholder")
                   return
               if scene.gender==0:
+                  # Body scale is tested separately from the hairstyle silhouette.
+                  var hair_meshes: Array=[]
+                  for node in scene.model_test_root.find_children("*","MeshInstance3D",true,false):
+                      if node.has_meta("modular_hair"):
+                          hair_meshes.append(node)
+                          node.hide()
                   var bounds: AABB = scene.character_visual_bounds(scene.model_test_root)
+                  for node in hair_meshes:
+                      node.show()
                   var height: float = bounds.size.y*scene.model_test_root.scale.y
                   var ground: float = bounds.position.y*scene.model_test_root.scale.y+scene.model_test_root.position.y
                   if absf(height-1.9)>0.02 or absf(ground)>0.02:
@@ -269,6 +294,48 @@ jobs:
                       fail("No uploaded male FBX clip matches the target rig")
                       return
                   print("PASS: usable uploaded male clips ",usable_clips,"/",scene.MALE_ANIMATION_FILES.size())
+                  # Inspect source and destination in anatomical coordinates, not merely by track count.
+                  # These logs are diagnostic, not proof of visual correctness.
+                  var target: Skeleton3D=scene.avatar_skeleton
+                  for key in ["idle","idle2","idle3","walk","run"]:
+                      var path: String="res://Animations/Male/"+str(scene.MALE_ANIMATION_FILES[key])
+                      var source_asset: Node=load(path).instantiate()
+                      var source: Skeleton3D=source_asset.find_children("*","Skeleton3D",true,false)[0]
+                      var source_names: Dictionary={}
+                      for i in range(source.get_bone_count()):
+                          source_names[scene.animation_bone_key(str(source.get_bone_name(i)))]=i
+                      var data: Dictionary=scene.read_uploaded_clip(key)
+                      var clip: Animation=data["clip"]
+                      for name_value in source_names:
+                          if data["tracks"].has(name_value):
+                              var info: Dictionary=data["tracks"][name_value]
+                              source.set_bone_pose_rotation(int(source_names[name_value]),clip.rotation_track_interpolate(int(info["track"]),clip.length*0.4))
+                      source.force_update_all_bone_transforms()
+                      scene.uploaded_idle_index=0 if key=="idle" else (1 if key=="idle2" else 2)
+                      scene.uploaded_clip_key=""
+                      scene.uploaded_clip_time=0.0
+                      scene.avatar_play_uploaded(clip.length*0.4,1.0 if key=="run" else (0.4 if key=="walk" else 0.0),true)
+                      for pair in [["LeftArm","LeftForeArm"],["LeftForeArm","LeftHand"],["RightArm","RightForeArm"],["RightForeArm","RightHand"],["LeftUpLeg","LeftLeg"],["LeftLeg","LeftFoot"],["RightUpLeg","RightLeg"],["RightLeg","RightFoot"]]:
+                          var a: String=scene.animation_bone_key(pair[0])
+                          var b: String=scene.animation_bone_key(pair[1])
+                          if not source_names.has(a) or not source_names.has(b) or not scene.avatar_bones.has(pair[0]) or not scene.avatar_bones.has(pair[1]):
+                              continue
+                          var si: int=source_names[a]
+                          var sj: int=source_names[b]
+                          var ti: int=scene.avatar_bones[pair[0]]
+                          var tj: int=scene.avatar_bones[pair[1]]
+                          var src_rest: Vector3=(source.get_bone_global_rest(sj).origin-source.get_bone_global_rest(si).origin).normalized()
+                          var dst_rest: Vector3=(target.get_bone_global_rest(tj).origin-target.get_bone_global_rest(ti).origin).normalized()
+                          var src_pose: Vector3=(source.get_bone_global_pose(sj).origin-source.get_bone_global_pose(si).origin).normalized()
+                          var dst_pose: Vector3=(target.get_bone_global_pose(tj).origin-target.get_bone_global_pose(ti).origin).normalized()
+                          print("RIG DIAG ",key," ",pair[0]," source_rest=",src_rest," target_rest=",dst_rest," source_pose=",src_pose," target_pose=",dst_pose," source_pose_global=",source.get_bone_global_pose(si).basis.orthonormalized().get_rotation_quaternion()," target_rest_global=",target.get_bone_global_rest(ti).basis.orthonormalized().get_rotation_quaternion())
+                      source_asset.free()
+                  scene.uploaded_idle_index=0
+                  scene.uploaded_clip_key=""
+                  scene.uploaded_clip_time=0.0
+                  for bone in scene.avatar_rest:
+                      target.set_bone_pose_rotation(int(bone),scene.avatar_rest[bone])
+                  target.force_update_all_bone_transforms()
                   var arm: int=scene.avatar_bones["LeftArm"]
                   var leg: int=scene.avatar_bones["LeftUpLeg"]
                   var rest_arm: Quaternion=scene.avatar_rest[arm]
