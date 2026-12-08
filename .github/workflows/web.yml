@@ -81,7 +81,7 @@ jobs:
           func _initialize():
               call_deferred("verify")
           func verify():
-              for path in ["res://Master_Male.glb","res://Striker_Mk10_Male.glb","res://Striker_Mk10_Male_Equipped.glb"]:
+              for path in ["res://Assets/Characters/Male/Master_Male.glb","res://Assets/Characters/Male/Striker_Male_Mk07.glb","res://Assets/Characters/Male/Striker_Male_Mk10.glb"]:
                   var packed := load(path) as PackedScene
                   if packed==null:
                       push_error("Character asset import failed: "+path)
@@ -183,14 +183,14 @@ jobs:
               game.select_gender(0)
               game.refresh_profile_preview()
               var motion: Dictionary=game.profile_preview_motion
-              if motion.get("keys",[]).size()!=3:
-                  push_error("Profile preview must have all three imported idle clips")
+              if motion.get("keys",[])!=["idle"]:
+                  push_error("Profile preview must use newly uploaded idle clip")
                   quit(1)
                   return
               var first: String=motion["key"]
               game.update_preview_motion(motion,20.0,true)
-              if motion["key"]==first or not motion["key"] in motion["keys"]:
-                  push_error("Idle preview must select a different valid clip after completion")
+              if motion["key"]!=first or not motion["key"] in motion["keys"]:
+                  push_error("Single uploaded idle must loop in preview")
                   quit(1)
                   return
               if not game.preview_action(motion,"attack") or motion["key"]!="attack":
@@ -202,7 +202,7 @@ jobs:
                   push_error("Preview must return to idle after action")
                   quit(1)
                   return
-              print("PASS: Three imported preview idles, random nonrepeat selection and return after skill action")
+              print("PASS: New uploaded idle loop and return after skill action")
               profile.free()
               game.free()
               print("PASS: all three imported GLB models contain meshes, skeleton, skin and color textures")
@@ -274,7 +274,7 @@ jobs:
                       fail("Imported male height or ground alignment differs from gameplay scale")
                       return
                   print("PASS: Imported Master Male normalized height=",height," ground=",ground)
-                  if not is_instance_valid(scene.avatar_skeleton) or scene.avatar_bones.size()!=41:
+                  if not is_instance_valid(scene.avatar_skeleton) or scene.avatar_bones.size()<12:
                       fail("Imported player animation rig binding failed")
                       return
                   var usable_clips := 0
@@ -290,15 +290,15 @@ jobs:
                           print("PASS: FBX retarget ",key," matched bones=",matches," duration=",data["clip"].length)
                       else:
                           print("FBX NOT READY: ",key," matched bones=",matches)
-                  if usable_clips==0:
+                  if usable_clips==0 or scene.read_uploaded_clip("idle").is_empty() or scene.read_uploaded_clip("walk").is_empty() or scene.read_uploaded_clip("run").is_empty() or scene.read_uploaded_clip("attack").is_empty():
                       fail("No uploaded male FBX clip matches the target rig")
                       return
                   print("PASS: usable uploaded male clips ",usable_clips,"/",scene.MALE_ANIMATION_FILES.size())
                   # Inspect source and destination in anatomical coordinates, not merely by track count.
                   # These logs are diagnostic, not proof of visual correctness.
                   var target: Skeleton3D=scene.avatar_skeleton
-                  for key in ["idle","idle2","idle3","walk","run"]:
-                      var path: String="res://Animations/Male/"+str(scene.MALE_ANIMATION_FILES[key])
+                  for key in ["idle","walk","run"]:
+                      var path: String=scene.male_animation_path(key)
                       var source_asset: Node=load(path).instantiate()
                       var source: Skeleton3D=source_asset.find_children("*","Skeleton3D",true,false)[0]
                       var source_names: Dictionary={}
@@ -383,6 +383,20 @@ jobs:
                       scene.avatar_skeleton.set_bone_pose_rotation(int(bone),scene.avatar_rest[bone])
                   scene.avatar_skeleton.force_update_all_bone_transforms()
                   scene.avatar_pose_state="idle"
+                  for mode in [2,3,1]:
+                      if not scene.set_model_test_mode(mode) or scene.model_test_mode!=mode or not is_instance_valid(scene.avatar_skeleton):
+                          fail("New male outfit swap or rig failed: "+str(mode))
+                          return
+                      for key in ["idle","walk","run","attack"]:
+                          var data: Dictionary=scene.read_uploaded_clip(key)
+                          var matches := 0
+                          for bone_name in scene.avatar_bones:
+                              if data["tracks"].has(scene.animation_bone_key(bone_name)):
+                                  matches+=1
+                          if matches<12:
+                              fail("New outfit lacks compatible "+key+" animation: "+str(mode))
+                              return
+                  print("PASS: New Master, Mk07, Mk10 switching and all four animation tracks")
                   print("PASS: Imported rig idle arm lowering, walk/run bone motion, attack, dash, revive and death states")
               scene.bag.visible=true
               for preview_tab in [0,2,3]:

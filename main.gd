@@ -638,7 +638,9 @@ var uploaded_rise_left := 0.0
 var uploaded_hip_rest := Vector3.ZERO
 var uploaded_hip_index := -1
 var model_test_placeholder: Array[Node3D] = []
-const MODEL_TEST_PATHS := ["", "res://Master_Male.glb", "res://Striker_Mk10_Male_Equipped.glb"]
+const MODEL_TEST_PATHS := ["", "res://Assets/Characters/Male/Master_Male.glb", "res://Assets/Characters/Male/Striker_Male_Mk07.glb", "res://Assets/Characters/Male/Striker_Male_Mk10.glb"]
+const MODEL_TEST_NAMES := ["", "Master Male", "Striker Mk07 Male", "Striker Mk10 Male"]
+const NEW_MALE_ANIMATION_FILES := {"idle":"Idle.fbx","walk":"Walking.fbx","run":"Running.fbx","attack":"Standing Melee Combo Attack Ver. 3.fbx"}
 
 func _ready():
 	var layer := CanvasLayer.new()
@@ -897,7 +899,7 @@ func bind_preview_motion(model: Node3D) -> Dictionary:
 		rest[i]=rig.get_bone_pose_rotation(i)
 		global_rest[i]=rig.get_bone_global_rest(i).basis.orthonormalized().get_rotation_quaternion()
 	var keys: Array[String]=[]
-	for key in ["idle","idle2","idle3"]:
+	for key in ["idle"]:
 		var data := read_uploaded_clip(key)
 		if data.is_empty():
 			continue
@@ -1102,6 +1104,9 @@ func select_gender(value: int):
 	refresh_profile_preview()
 
 func male_hair_path(style: int) -> String:
+	var new_path := "res://Assets/Characters/Male/Male_Hair_%02d.glb"%style
+	if ResourceLoader.exists(new_path):
+		return new_path
 	return "res://Hairstyles/Male/Male_Hair_%02d.glb"%style
 
 func available_hair_styles(sex: int) -> Array[int]:
@@ -1785,6 +1790,10 @@ func mesh(parent: Node3D, size: Vector3, pos: Vector3, color: Color, sphere := f
 func refresh_weapon_model():
 	if not is_instance_valid(player) or arms.size()<2:
 		return
+	if is_instance_valid(avatar_skeleton):
+		for socket in avatar_skeleton.find_children("ImportedWeaponSocket*","BoneAttachment3D",false,false):
+			avatar_skeleton.remove_child(socket)
+			socket.queue_free()
 	for arm in arms:
 		var old := arm.get_node_or_null("HeldWeapon")
 		if old!=null:
@@ -1819,6 +1828,31 @@ func refresh_weapon_model():
 			mesh(holder,Vector3(0.49,0.29,0.27),Vector3(0,0,0.79),color)
 		else:
 			mesh(holder,Vector3(0.27,0.27,0.29),Vector3(0,0,0),color)
+		if is_instance_valid(avatar_skeleton):
+			attach_imported_weapon(holder,i)
+
+# Keep the legacy hidden weapon nodes for existing gameplay logic; render a copy on the actual hand.
+func attach_imported_weapon(original: Node3D, side: int):
+	var hand_key := "righthand" if side==0 else "lefthand"
+	var hand := -1
+	for i in range(avatar_skeleton.get_bone_count()):
+		if animation_bone_key(str(avatar_skeleton.get_bone_name(i)))==hand_key:
+			hand=i
+			break
+	if hand<0:
+		return
+	var socket := BoneAttachment3D.new()
+	socket.name="ImportedWeaponSocket"+str(side)
+	avatar_skeleton.add_child(socket)
+	socket.bone_name=avatar_skeleton.get_bone_name(hand)
+	avatar_skeleton.force_update_all_bone_transforms()
+	socket.transform=avatar_skeleton.get_bone_global_pose(hand)
+	var copy := original.duplicate() as Node3D
+	socket.add_child(copy)
+	copy.position=Vector3.ZERO
+	var relative_scale := (player.global_transform.affine_inverse()*socket.global_transform).basis.get_scale().abs()
+	copy.scale=Vector3(1.0/maxf(relative_scale.x,0.00001),1.0/maxf(relative_scale.y,0.00001),1.0/maxf(relative_scale.z,0.00001))
+	copy.show()
 
 func human(parent: Node3D, track_animation := true):
 	var body_color := Color("#455e70") if gender == 0 else Color("#795772")
@@ -2017,12 +2051,17 @@ func animation_bone_key(value: String) -> String:
 		key=key.substr(1)
 	return key
 
+func male_animation_path(key: String) -> String:
+	if NEW_MALE_ANIMATION_FILES.has(key):
+		return "res://Assets/Characters/Animations/Male/"+str(NEW_MALE_ANIMATION_FILES[key])
+	return "res://Animations/Male/"+str(MALE_ANIMATION_FILES.get(key,""))
+
 func read_uploaded_clip(key: String) -> Dictionary:
 	if uploaded_clips.has(key):
 		return uploaded_clips[key]
 	if not MALE_ANIMATION_FILES.has(key):
 		return {}
-	var path := "res://Animations/Male/"+str(MALE_ANIMATION_FILES[key])
+	var path := male_animation_path(key)
 	if not ResourceLoader.exists(path):
 		uploaded_clips[key]={}
 		return {}
@@ -2093,8 +2132,6 @@ func avatar_play_uploaded(delta: float, strength: float, instant: bool) -> bool:
 	var key := state
 	if key=="leap":
 		key="dash"
-	if state=="idle" and uploaded_idle_index>0:
-		key="idle"+str(uploaded_idle_index+1)
 	var data := read_uploaded_clip(key)
 	if data.is_empty() and state=="idle":
 		key="idle"
@@ -2154,7 +2191,7 @@ func avatar_play_uploaded(delta: float, strength: float, instant: bool) -> bool:
 	if state=="rise":
 		uploaded_rise_left=maxf(0.0,uploaded_rise_left-delta)
 	if state=="idle" and uploaded_clip_time>=length:
-		uploaded_idle_index=(uploaded_idle_index+1)%3
+		uploaded_idle_index=0
 		uploaded_clip_time=0.0
 	return true
 
@@ -2313,6 +2350,10 @@ func set_model_test_mode(mode: int) -> bool:
 	if not is_instance_valid(player) or mode<1 or mode>=MODEL_TEST_PATHS.size() or gender!=0:
 		return false
 	var next_model := attach_character_asset(player,MODEL_TEST_PATHS[mode])
+	if next_model!=null and next_model.find_children("*","Skeleton3D",true,false).is_empty():
+		player.remove_child(next_model)
+		next_model.queue_free()
+		next_model=null
 	if next_model==null:
 		combat_message(tr3("โหลดโมเดลไม่สำเร็จ","Model load failed","模型加载失败"))
 		return false
@@ -2326,12 +2367,14 @@ func set_model_test_mode(mode: int) -> bool:
 	for part in model_test_placeholder:
 		if is_instance_valid(part):
 			part.hide()
-	var label: String=["","Master Male","Striker Mk10 Male"][mode]
+	avatar_update_animation(0.0,0.0,true)
+	refresh_weapon_model()
+	var label: String=MODEL_TEST_NAMES[mode]
 	combat_message(tr3("โมเดล: ","Character model: ","角色模型：")+label)
 	return true
 
 func cycle_model_test():
-	set_model_test_mode(2 if model_test_mode==1 else 1)
+	set_model_test_mode(1+model_test_mode%(MODEL_TEST_PATHS.size()-1))
 
 func gameplay():
 	reset_ui()
@@ -6563,7 +6606,7 @@ func create_gm_ui():
 	fixed_button(gm_panel,tr3("ทดสอบตาย","Test death","测试死亡"),Vector2(12,419),Vector2(174,52),gm_test_death)
 	fixed_button(gm_panel,tr3("ทดสอบ Dash","Test Dash","测试闪避"),Vector2(194,419),Vector2(176,52),gm_cycle_dash_level)
 	fixed_button(gm_panel,tr3("จำลองคนขอเทรด","Test incoming trade","测试收到交易请求"),Vector2(12,478),Vector2(358,48),gm_test_incoming_trade)
-	fixed_button(gm_panel,tr3("ทดลองโมเดล Master / Mk10","Test Master / Mk10 model","测试基础模型 / Mk10"),Vector2(12,530),Vector2(358,48),cycle_model_test)
+	fixed_button(gm_panel,tr3("ทดลองโมเดล Master / Mk07 / Mk10","Test Master / Mk07 / Mk10","测试基础模型 / Mk07 / Mk10"),Vector2(12,530),Vector2(358,48),cycle_model_test)
 	gm_refresh_status()
 	gm_panel.hide()
 
