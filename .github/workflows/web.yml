@@ -328,6 +328,13 @@ jobs:
                           var dst_rest: Vector3=(target.get_bone_global_rest(tj).origin-target.get_bone_global_rest(ti).origin).normalized()
                           var src_pose: Vector3=(source.get_bone_global_pose(sj).origin-source.get_bone_global_pose(si).origin).normalized()
                           var dst_pose: Vector3=(target.get_bone_global_pose(tj).origin-target.get_bone_global_pose(ti).origin).normalized()
+                          var source_anatomical: Vector3=scene.anatomical_frame(source).inverse()*src_pose
+                          var target_anatomical: Vector3=scene.anatomical_frame(target).inverse()*dst_pose
+                          var agreement := source_anatomical.dot(target_anatomical)
+                          if agreement<0.65:
+                              fail("Anatomical pose mismatch "+key+" "+pair[0]+" dot="+str(agreement))
+                              return
+                          print("ANATOMICAL AGREEMENT ",key," ",pair[0]," dot=",agreement)
                           print("RIG DIAG ",key," ",pair[0]," source_rest=",src_rest," target_rest=",dst_rest," source_pose=",src_pose," target_pose=",dst_pose," source_pose_global=",source.get_bone_global_pose(si).basis.orthonormalized().get_rotation_quaternion()," target_rest_global=",target.get_bone_global_rest(ti).basis.orthonormalized().get_rotation_quaternion())
                       source_asset.free()
                   scene.uploaded_idle_index=0
@@ -403,7 +410,7 @@ jobs:
                   scene.bag_tab=preview_tab
                   scene.draw_bag()
                   var motion: Dictionary=scene.inventory_preview_motion
-                  if motion.get("keys",[]).size()!=3 or not is_instance_valid(motion.get("rig")):
+                  if motion.get("keys",[])!=["idle"] or not is_instance_valid(motion.get("rig")):
                       fail("Missing animated male preview for bag tab "+str(preview_tab))
                       return
                   if motion["rig"]==scene.avatar_skeleton:

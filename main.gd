@@ -623,6 +623,7 @@ var arms: Array[Node3D] = []
 var model_test_mode := 0
 var model_test_root: Node3D
 var avatar_skeleton: Skeleton3D
+var avatar_anatomical_frame := Quaternion.IDENTITY
 var avatar_bones: Dictionary = {}
 var avatar_rest: Dictionary = {}
 var avatar_clock := 0.0
@@ -909,7 +910,7 @@ func bind_preview_motion(model: Node3D) -> Dictionary:
 				matches+=1
 		if matches>=12:
 			keys.append(key)
-	var state := {"model":model,"rig":rig,"bones":bones,"rest":rest,"global_rest":global_rest,"keys":keys,"key":"","time":0.0,"action":false}
+	var state := {"model":model,"rig":rig,"bones":bones,"rest":rest,"global_rest":global_rest,"anatomical_frame":anatomical_frame(rig),"keys":keys,"key":"","time":0.0,"action":false}
 	pick_preview_idle(state)
 	update_preview_motion(state,0.0,true)
 	return state
@@ -979,7 +980,9 @@ func update_preview_motion(state: Dictionary, delta: float, instant: bool=false)
 			var source_rest: Quaternion=info["rest"]
 			var source_global: Quaternion=info["global"]
 			var target_global: Quaternion=state["global_rest"][bone]
-			var axes := target_global.inverse()*source_global
+			var frame: Quaternion=state["anatomical_frame"]
+			var source_frame: Quaternion=data["anatomical_frame"]
+			var axes := target_global.inverse()*frame*source_frame.inverse()*source_global
 			var sample := clip.rotation_track_interpolate(int(info["track"]),time)
 			goal=(goal*axes*(source_rest.inverse()*sample)*axes.inverse()).normalized()
 		var previous := rig.get_bone_pose_rotation(bone)
@@ -2051,6 +2054,29 @@ func animation_bone_key(value: String) -> String:
 		key=key.substr(1)
 	return key
 
+# Infer a common anatomical coordinate frame from the actual bind pose.
+# Blender GLB and Mixamo FBX can use different skeleton-space up axes.
+func anatomical_frame(rig: Skeleton3D) -> Quaternion:
+	var indices: Dictionary={}
+	for i in range(rig.get_bone_count()):
+		indices[animation_bone_key(str(rig.get_bone_name(i)))]=i
+	for key in ["hips","neck","leftarm","rightarm"]:
+		if not indices.has(key):
+			return Quaternion.IDENTITY
+	var up := (rig.get_bone_global_rest(int(indices["neck"])).origin-rig.get_bone_global_rest(int(indices["hips"])).origin).normalized()
+	var across := rig.get_bone_global_rest(int(indices["leftarm"])).origin-rig.get_bone_global_rest(int(indices["rightarm"])).origin
+	var right := (across-up*across.dot(up)).normalized()
+	if right.length_squared()<0.5 or up.length_squared()<0.5:
+		return Quaternion.IDENTITY
+	return Basis(right,up,right.cross(up).normalized()).orthonormalized().get_rotation_quaternion()
+
+func anatomical_hip_up(rig: Skeleton3D, bone: int) -> Vector3:
+	var up := anatomical_frame(rig)*Vector3.UP
+	var parent := rig.get_bone_parent(bone)
+	if parent>=0:
+		up=rig.get_bone_global_rest(parent).basis.inverse()*up
+	return up.normalized()
+
 func male_animation_path(key: String) -> String:
 	if NEW_MALE_ANIMATION_FILES.has(key):
 		return "res://Assets/Characters/Animations/Male/"+str(NEW_MALE_ANIMATION_FILES[key])
@@ -2094,6 +2120,7 @@ func read_uploaded_clip(key: String) -> Dictionary:
 	var tracks: Dictionary={}
 	var hip_track := -1
 	var hip_rest := Vector3.ZERO
+	var hip_up := Vector3.UP
 	for i in range(clip.get_track_count()):
 		var path_value := clip.track_get_path(i)
 		if path_value.get_subname_count()==0:
@@ -2107,9 +2134,10 @@ func read_uploaded_clip(key: String) -> Dictionary:
 		elif name_value=="hips" and clip.track_get_type(i)==Animation.TYPE_POSITION_3D and clip.track_get_key_count(i)>0:
 			hip_track=i
 			hip_rest=skeleton.get_bone_rest(bone).origin
+			hip_up=anatomical_hip_up(skeleton,bone)
 	var data := {}
 	if tracks.size()>=12:
-		data={"clip":clip,"tracks":tracks,"hip_track":hip_track,"hip_rest":hip_rest}
+		data={"clip":clip,"tracks":tracks,"hip_track":hip_track,"hip_rest":hip_rest,"hip_up":hip_up,"anatomical_frame":anatomical_frame(skeleton)}
 		print("MALE ANIMATION ",key," duration=",clip.length," rotation_tracks=",tracks.size())
 	source.free()
 	uploaded_clips[key]=data
@@ -2127,7 +2155,7 @@ func avatar_play_uploaded(delta: float, strength: float, instant: bool) -> bool:
 		state="revive"
 	elif has_control("stun"):
 		state="idle"
-	elif attack_pose>0.0:
+	elif attack_pose>0.0 or (strength<=0.05 and uploaded_clip_key=="attack" and uploaded_clip_time<read_uploaded_clip("attack").get("clip").length):
 		state="cast" if avatar_action_job==3 or avatar_action_job==4 else "attack"
 	var key := state
 	if key=="leap":
@@ -2146,7 +2174,10 @@ func avatar_play_uploaded(delta: float, strength: float, instant: bool) -> bool:
 	var looping := state in ["idle","walk","run","revive"]
 	var length := maxf(0.01,clip.length)
 	var speed := 1.0
-	if state in ["attack","cast"]:
+	if state=="attack" and avatar_action_job<=1:
+		# Play the full sword combo at authored speed, not compressed into a 0.3s hit flash.
+		speed=1.0
+	elif state in ["attack","cast"]:
 		speed=length/maxf(0.01,attack_pose_span)
 	elif state in ["dash","leap"]:
 		speed=length/maxf(0.01,motion_duration)
@@ -2166,7 +2197,8 @@ func avatar_play_uploaded(delta: float, strength: float, instant: bool) -> bool:
 			var source_rest: Quaternion=info["rest"]
 			var source_global: Quaternion=info["global"]
 			var target_global := avatar_skeleton.get_bone_global_rest(bone).basis.orthonormalized().get_rotation_quaternion()
-			var axes := target_global.inverse()*source_global
+			var source_frame: Quaternion=data["anatomical_frame"]
+			var axes := target_global.inverse()*avatar_anatomical_frame*source_frame.inverse()*source_global
 			var sample := clip.rotation_track_interpolate(int(info["track"]),time)
 			var relative := source_rest.inverse()*sample
 			goal=(goal*axes*relative*axes.inverse()).normalized()
@@ -2179,10 +2211,13 @@ func avatar_play_uploaded(delta: float, strength: float, instant: bool) -> bool:
 		var pos := uploaded_hip_rest
 		var hip_track := int(data["hip_track"])
 		var source_hip: Vector3=data["hip_rest"]
-		if hip_track>=0 and absf(source_hip.y)>0.00001:
+		var source_up: Vector3=data["hip_up"]
+		var target_up := anatomical_hip_up(avatar_skeleton,uploaded_hip_index)
+		var source_height := absf(source_hip.dot(source_up))
+		if hip_track>=0 and source_height>0.00001:
 			var sampled := clip.position_track_interpolate(hip_track,time)
-			var offset := (sampled.y-source_hip.y)/absf(source_hip.y)
-			pos.y+=clampf(offset,-0.85,0.35)*absf(uploaded_hip_rest.y)
+			var offset := (sampled-source_hip).dot(source_up)/source_height
+			pos+=target_up*clampf(offset,-0.85,0.35)*absf(uploaded_hip_rest.dot(target_up))
 		avatar_skeleton.set_bone_pose_position(uploaded_hip_index,pos)
 	avatar_skeleton.force_update_all_bone_transforms()
 	avatar_pose_state=state
@@ -2213,6 +2248,7 @@ func avatar_bind_rig():
 		break
 	if not is_instance_valid(avatar_skeleton):
 		return
+	avatar_anatomical_frame=anatomical_frame(avatar_skeleton)
 	for i in range(avatar_skeleton.get_bone_count()):
 		var bone_name := String(avatar_skeleton.get_bone_name(i)).replace("mixamorig_","").replace("mixamorig:","")
 		avatar_bones[bone_name]=i
