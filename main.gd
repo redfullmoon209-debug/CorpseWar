@@ -2025,6 +2025,76 @@ func attach_male_hair(visual: Node3D, body_bounds: AABB) -> Node3D:
 	hair_root.reparent(socket,true)
 	return hair_root
 
+# The outfit GLBs contain a rigid mask, but no skin/head mesh. Reuse the
+# original rigid Master Male head, with its authored bone-local transform.
+func find_male_head_mesh(root_node: Node3D) -> MeshInstance3D:
+	for child in root_node.find_children("*","MeshInstance3D",true,false):
+		var part := child as MeshInstance3D
+		if part.mesh!=null and str(part.name).to_lower().begins_with("male_head"):
+			return part
+	return null
+
+func find_character_head_rig(root_node: Node3D) -> Skeleton3D:
+	for child in root_node.find_children("*","Skeleton3D",true,false):
+		var rig := child as Skeleton3D
+		if find_character_head_bone(rig)>=0:
+			return rig
+	return null
+
+func find_character_head_bone(rig: Skeleton3D) -> int:
+	for i in range(rig.get_bone_count()):
+		if animation_bone_key(str(rig.get_bone_name(i)))=="head":
+			return i
+	return -1
+
+func ensure_male_head(visual: Node3D) -> bool:
+	if is_instance_valid(find_male_head_mesh(visual)):
+		return true
+	var target_rig := find_character_head_rig(visual)
+	if target_rig==null:
+		return false
+	var target_index := find_character_head_bone(target_rig)
+	var packed := ResourceLoader.load(MODEL_TEST_PATHS[1]) as PackedScene
+	if packed==null:
+		return false
+	var source := packed.instantiate() as Node3D
+	if source==null:
+		return false
+	# Both imported assets must be in the same tree to resolve rigid bone
+	# attachments and their world transforms. The source is never rendered.
+	visual.add_child(source)
+	source.hide()
+	var source_rig := find_character_head_rig(source)
+	var source_head := find_male_head_mesh(source)
+	if source_rig==null or source_head==null or source_head.skin!=null:
+		source.free()
+		return false
+	var source_index := find_character_head_bone(source_rig)
+	source_rig.force_update_all_bone_transforms()
+	target_rig.force_update_all_bone_transforms()
+	var source_bone_world := source_rig.global_transform*source_rig.get_bone_global_pose(source_index)
+	var relative := source_bone_world.affine_inverse()*source_head.global_transform
+	# Only the real head is copied; no second skeleton, body, or mask.
+	var head := MeshInstance3D.new()
+	head.name="Male_Head"
+	head.mesh=source_head.mesh
+	head.material_override=source_head.material_override
+	head.material_overlay=source_head.material_overlay
+	head.cast_shadow=source_head.cast_shadow
+	for i in range(head.mesh.get_surface_count()):
+		head.set_surface_override_material(i,source_head.get_surface_override_material(i))
+	source.free()
+	var socket := BoneAttachment3D.new()
+	socket.name="MasterHeadSocket"
+	target_rig.add_child(socket)
+	socket.bone_name=target_rig.get_bone_name(target_index)
+	target_rig.force_update_all_bone_transforms()
+	socket.transform=target_rig.get_bone_global_pose(target_index)
+	socket.add_child(head)
+	head.transform=relative
+	head.set_meta("modular_master_head",true)
+	return true
+
 func attach_character_asset(parent: Node3D, path: String) -> Node3D:
 	var packed := ResourceLoader.load(path) as PackedScene
 	if packed==null:
@@ -2036,6 +2106,12 @@ func attach_character_asset(parent: Node3D, path: String) -> Node3D:
 	visual.name="ImportedCharacter"
 	parent.add_child(visual)
 	visual.add_child(asset)
+	# Assemble the shared head before computing height or placing hair.
+	if gender==0 and not ensure_male_head(visual):
+		push_warning("Male character head could not be assembled: "+path)
+		parent.remove_child(visual)
+		visual.queue_free()
+		return null
 	var bounds := character_visual_bounds(visual)
 	if bounds.size.y<0.00001 or not bounds.size.is_finite():
 		parent.remove_child(visual)

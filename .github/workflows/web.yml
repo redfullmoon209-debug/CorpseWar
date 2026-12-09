@@ -394,6 +394,38 @@ jobs:
                       if not scene.set_model_test_mode(mode) or scene.model_test_mode!=mode or not is_instance_valid(scene.avatar_skeleton):
                           fail("New male outfit swap or rig failed: "+str(mode))
                           return
+                      var real_heads: Array=[]
+                      for part in scene.model_test_root.find_children("*","MeshInstance3D",true,false):
+                          if str(part.name).to_lower().begins_with("male_head") and part.mesh!=null and part.is_visible_in_tree():
+                              real_heads.append(part)
+                      if real_heads.size()!=1:
+                          fail("Outfit must have exactly one visible real Master Male head: "+str(mode))
+                          return
+                      if scene.model_test_root.find_children("*","Skeleton3D",true,false).size()!=1:
+                          fail("Outfit must retain exactly one skeleton: "+str(mode))
+                          return
+                      var head_bounds: AABB=scene.character_visual_bounds(scene.model_test_root,true)
+                      var full_bounds: AABB=scene.character_visual_bounds(scene.model_test_root)
+                      if head_bounds.size.y<full_bounds.size.y*0.05 or head_bounds.size.y>full_bounds.size.y*0.30 or head_bounds.get_center().y<full_bounds.position.y+full_bounds.size.y*0.70:
+                          fail("Master head is misplaced or incorrectly scaled: "+str(mode))
+                          return
+                      if mode!=1:
+                          var head_sockets: Array=scene.model_test_root.find_children("MasterHeadSocket","BoneAttachment3D",true,false)
+                          if head_sockets.size()!=1 or scene.animation_bone_key(str(head_sockets[0].bone_name))!="head" or real_heads[0].get_parent()!=head_sockets[0]:
+                              fail("Shared head not attached to the outfit head bone: "+str(mode))
+                              return
+                          var bone_index: int=scene.find_character_head_bone(scene.avatar_skeleton)
+                          var old_rotation: Quaternion=scene.avatar_skeleton.get_bone_pose_rotation(bone_index)
+                          var head_before: Transform3D=real_heads[0].global_transform
+                          scene.avatar_skeleton.set_bone_pose_rotation(bone_index,old_rotation*Quaternion(Vector3.UP,0.25))
+                          scene.avatar_skeleton.force_update_all_bone_transforms()
+                          await process_frame
+                          var head_after: Transform3D=real_heads[0].global_transform
+                          scene.avatar_skeleton.set_bone_pose_rotation(bone_index,old_rotation)
+                          scene.avatar_skeleton.force_update_all_bone_transforms()
+                          if head_before.basis.is_equal_approx(head_after.basis):
+                              fail("Shared head does not follow animation: "+str(mode))
+                              return
                       for key in ["idle","walk","run","attack"]:
                           var data: Dictionary=scene.read_uploaded_clip(key)
                           var matches := 0
@@ -403,7 +435,7 @@ jobs:
                           if matches<12:
                               fail("New outfit lacks compatible "+key+" animation: "+str(mode))
                               return
-                  print("PASS: New Master, Mk07, Mk10 switching and all four animation tracks")
+                  print("PASS: New Master, Mk07, Mk10 switching, shared head and all four animation tracks")
                   print("PASS: Imported rig idle arm lowering, walk/run bone motion, attack, dash, revive and death states")
               scene.bag.visible=true
               for preview_tab in [0,2,3]:
