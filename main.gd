@@ -95,6 +95,10 @@ var paid_skill_slots := 0
 var control_immunity: Dictionary = {}
 var story_chapter := 0
 var story_kills := 0
+var progression_guides: Dictionary = {}
+var side_level := 0
+var side_kills := 0
+var side_claimed: Dictionary = {}
 const FACTION_UNLOCK_LEVEL := 18
 const GUILD_CREATE_LEVEL := 22
 var character_faction := ""
@@ -1017,6 +1021,13 @@ func load_character(record: Dictionary):
 	skill_slot_selected = 0
 	story_chapter = clampi(int(record.get("story_chapter",0)),0,STORY_CHAPTERS.size())
 	story_kills = clampi(int(record.get("story_kills",0)),0,int(STORY_CHAPTERS[story_chapter][1]) if story_chapter<STORY_CHAPTERS.size() else 0)
+	progression_guides=record.get("progression_guides",{}).duplicate(true)
+	side_claimed=record.get("side_claimed",{}).duplicate(true)
+	side_level=clampi(int(record.get("side_level",0)),0,character_level)
+	side_kills=clampi(int(record.get("side_kills",0)),0,side_goal(side_level)) if side_level>0 else 0
+	if side_claimed.has(str(side_level)):
+		side_level=0
+		side_kills=0
 	hunt_data=record.get("hunt_data",{}).duplicate(true)
 	character_faction = str(record.get("faction",""))
 	if not character_faction in ["Eden","Hades"]:
@@ -1446,6 +1457,10 @@ func save_character_progress() -> bool:
 		record["skill_slots"] = skill_slots.duplicate()
 		record["story_chapter"] = story_chapter
 		record["story_kills"] = story_kills
+		record["progression_guides"] = progression_guides.duplicate(true)
+		record["side_level"] = side_level
+		record["side_kills"] = side_kills
+		record["side_claimed"] = side_claimed.duplicate(true)
 		record["hunt_data"]=hunt_data.duplicate(true)
 		record["faction"]=character_faction
 		record["hair"]=hair
@@ -6611,6 +6626,7 @@ func apply_mob_damage(mob: Node3D, actual: int, damage_job: int = 0, critical :=
 			return
 		advance_hunt(mob)
 		advance_story_kill(mob)
+		advance_side_kill(mob)
 		core_kill_rewards(mob)
 		grant_exp(mob_exp_reward(mob))
 		if not bool(mob.get_meta("practice",false)):
@@ -9096,7 +9112,7 @@ func story_text() -> String:
 	var title := "[Lv."+str(chapter[0])+"] "+str(chapter[2+bag_lang])+" · "+tr3("หัวหน้าค่าย","Camp leader","营地队长")
 	if character_level<int(chapter[0]):
 		return title+" · Lv."+str(chapter[0])
-	return title+"\n"+tr3("กำจัดซอมบี้ปกติ","Defeat normal zombies","击败普通丧尸")+" "+str(story_kills)+"/"+str(chapter[1])
+	return title+"\n"+tr3("กำจัดซอมบี้ปกติ","Defeat normal zombies","击败普通丧尸")+" "+str(story_kills)+"/"+str(chapter[1])+" · "+progression_reward_text(int(chapter[0]),int(chapter[1]),true)
 
 func advance_story_kill(mob: Node3D):
 	if in_training_map or character_job==0 or story_chapter>=STORY_CHAPTERS.size():
@@ -9111,11 +9127,14 @@ func story_ready() -> bool:
 	return character_job>0 and story_chapter<STORY_CHAPTERS.size() and character_level>=int(STORY_CHAPTERS[story_chapter][0]) and story_kills>=int(STORY_CHAPTERS[story_chapter][1])
 
 func claim_story_chapter():
-	if not core_access() or not story_ready():
+	if not side_access() or not core_access() or not story_ready():
 		return
+	var chapter: Array=STORY_CHAPTERS[story_chapter]
+	var lv := int(chapter[0])
+	var kills := int(chapter[1])
 	story_chapter+=1
 	story_kills=0
-	save_character_progress()
+	grant_progression_reward(lv,kills,true)
 	draw_hud_menu()
 
 func quest_main_text() -> String:
@@ -9129,7 +9148,7 @@ func quest_main_text() -> String:
 		return tr3("Lv.10 · เปลี่ยนอาชีพเพื่อปลดล็อกเลเวลต่อ (ไม่ต้องฆ่ามอน)","Lv.10 · choose class to unlock leveling (no kills required)","10级 · 转职后继续升级（无需击杀）")
 	return tr3("เปลี่ยนอาชีพ Lv.10 · พบหัวหน้าค่าย","Class change Lv.10 · Camp leader","10级转职 · 营地队长")+"\nLv."+str(character_level)+"/10"
 
-func quest_side_text() -> String:
+func quest_core_text() -> String:
 	if core_quest_claimed:
 		return tr3("Core 1 รับแล้ว ✓","Core 1 claimed ✓","核心1已领取 ✓")
 	if character_job==0 or character_level<CORE_REQUIRED_LEVEL:
@@ -9138,6 +9157,135 @@ func quest_side_text() -> String:
 		return tr3("Core 1 · พร้อมรับรางวัล","Core 1 · ready to claim","核心1 · 可领取")
 	return tr3("กำจัดมอนสเตอร์ปกติ","Defeat normal monsters","击败普通怪物")+" "+str(core_quest_kills)+"/"+str(CORE_QUEST_KILLS)
 
+# Rewards use map mob bands and the existing 15-second kill budget.
+func progression_mob_level(lv: int) -> int:
+	return clampi(ceili(float(lv)/10.0)*10,10,100)
+
+func side_goal(lv: int) -> int:
+	return clampi(5+floori(float(maxi(0,lv-1))/5.0)*2,5,40)
+
+func progression_reward_exp(lv: int, kills: int, main: bool) -> int:
+	if lv>=OPEN_LEVEL_CAP:
+		return 0
+	var base := 25+5*progression_mob_level(lv)
+	var budget := roundi(float(base*kills)*(1.0 if main else 0.5))
+	return maxi(1,mini(budget,roundi(float(required_exp(lv))*(0.12 if main else 0.08))))
+
+func progression_reward_gold(lv: int, kills: int, main: bool) -> int:
+	return maxi(1,roundi(float((10+2*progression_mob_level(lv))*kills)*(1.0 if main else 0.5)))
+
+func progression_reward_text(lv: int, kills: int, main: bool) -> String:
+	return str(progression_reward_exp(lv,kills,main))+" EXP / "+str(progression_reward_gold(lv,kills,main))+" G"
+
+func grant_progression_reward(lv: int, kills: int, main: bool):
+	var reward := progression_reward_exp(lv,kills,main)
+	gold+=progression_reward_gold(lv,kills,main)
+	if reward>0:
+		grant_exp(reward,false)
+	save_character_progress()
+	refresh_quick_quests()
+
+func side_access() -> bool:
+	return active and not player_dead and not trade_active and not in_training_map and not gm_sandbox_mode and not progression_debug_override
+
+func accept_level_side(lv: int):
+	if not side_access() or side_level!=0 or lv<1 or lv>character_level or side_claimed.has(str(lv)):
+		return
+	side_level=lv
+	side_kills=0
+	save_character_progress()
+	refresh_quick_quests()
+	draw_hud_menu()
+
+func advance_side_kill(mob: Node3D):
+	if not side_access() or side_level==0 or side_claimed.has(str(side_level)):
+		return
+	if bool(mob.get_meta("practice",false)) or bool(mob.get_meta("is_elite",false)) or bool(mob.get_meta("is_boss",false)) or mob.has_meta("quest_hunt"):
+		return
+	if int(mob.get_meta("level",0))!=progression_mob_level(side_level):
+		return
+	side_kills=mini(side_goal(side_level),side_kills+1)
+
+func claim_level_side():
+	if not side_access() or not core_access() or side_level==0 or side_claimed.has(str(side_level)) or side_kills<side_goal(side_level):
+		return
+	var lv := side_level
+	side_claimed[str(lv)]=true
+	side_level=0
+	side_kills=0
+	grant_progression_reward(lv,side_goal(lv),false)
+	draw_hud_menu()
+
+func quest_side_text() -> String:
+	if side_level==0:
+		return tr3("เลือกเควสรองตามเลเวล","Choose a level side quest","选择等级支线")+" · "+quest_core_text()
+	return "Lv."+str(side_level)+" · "+tr3("กำจัดซอมบี้ Lv.","Defeat zombies Lv.","击败丧尸 Lv.")+str(progression_mob_level(side_level))+" "+str(side_kills)+"/"+str(side_goal(side_level))
+
+func draw_level_side(list: VBoxContainer):
+	social_label(list,quest_side_text())
+	if side_level>0:
+		social_label(list,progression_reward_text(side_level,side_goal(side_level),false)+" · "+tr3("EXP ไม่คูณบัฟ","EXP not boosted","经验不受加成"))
+		social_button(list,tr3("ส่งเควสที่เซฟโซน","Claim in safe zone","安全区领奖"),claim_level_side,not side_access() or not core_access() or side_kills<side_goal(side_level))
+		social_button(list,tr3("ยกเลิกเควส (เริ่มนับใหม่)","Abandon quest (reset kills)","放弃任务（重置击杀）"),abandon_level_side,not side_access())
+	else:
+		for lv in range(character_level,0,-1):
+			if side_claimed.has(str(lv)):
+				continue
+			var label := "Lv."+str(lv)+" · "+tr3("กำจัดซอมบี้","Defeat zombies","击败丧尸")+" Lv."+str(progression_mob_level(lv))+" ×"+str(side_goal(lv))+" · "+progression_reward_text(lv,side_goal(lv),false)
+			social_button(list,label,func(): accept_level_side(lv),not side_access())
+
+func abandon_level_side():
+	if not side_access():
+		return
+	side_level=0
+	side_kills=0
+	save_character_progress()
+	refresh_quick_quests()
+	draw_hud_menu()
+
+# Optional milestone guides, independent of existing story progress.
+const PROGRESSION_GUIDES := [
+	[1,"ผู้รอดชีวิตคนใหม่","New survivor","新幸存者","ฝึกเดิน โจมตี ล็อกเป้าหมาย และเก็บของ","Practice movement, attacks, targeting and loot","练习移动、攻击、锁定和拾取"],
+	[3,"เสบียงเพื่อความอยู่รอด","Survival supplies","生存补给","เรียนรู้ร้านค้าและยา","Learn shops and potions","了解商店和药剂"],
+	[5,"เตรียมอุปกรณ์","Prepare equipment","装备准备","เรียนรู้การสวมใส่และตีบวก","Learn equipment and upgrading","了解装备和强化"],
+	[7,"สำรวจนอกค่าย","Explore beyond camp","营地外探索","เรียนรู้พื้นที่มอนสเตอร์","Learn monster areas","了解怪物区域"],
+	[15,"คู่หูผู้รอดชีวิต","Survivor companion","幸存伙伴","รับแคปซูลสัตว์เลี้ยงและเรียนรู้การเลี้ยง","Receive a mutant capsule and learn pet care","领取宠物胶囊并了解养成"],
+	[22,"รวมพลผู้รอดชีวิต","Survivor guild","幸存者公会","แนะนำการสร้างและเข้าร่วมกิลด์ ไม่บังคับสร้าง","Learn guild creation and joining; optional","了解公会创建及加入"],
+	[25,"สำรวจพื้นที่อันตราย","Dangerous territory","危险地带","แนะนำมอนสเตอร์ Elite","Learn elite monsters","了解精英怪"],
+	[30,"ศัตรูที่แข็งแกร่ง","Powerful enemies","强敌","แนะนำบอสและการร่วมทีม","Learn bosses and teamwork","了解首领和组队"],
+	[35,"ก้าวเข้าสู่สนามรบ","Enter the battlefield","进入战场","แนะนำ Combat Core และช่องสกิลที่ 4","Learn Combat Core and fourth skill slot","了解核心和第四技能栏"],
+	[40,"เตรียมพร้อมก่อนสงคราม","Prepare for war","战前准备","แนะนำช่องสกิลที่ 5 และการพัฒนาอุปกรณ์","Learn fifth skill slot and equipment growth","了解第五技能栏和装备成长"],
+	[50,"เชี่ยวชาญอาชีพ","Class mastery","职业精通","ทบทวนอาชีพและสาย AOE / Single","Review class and AOE / Single path","复习职业及群体和单体路线"]
+]
+
+func claim_progression_guide(lv: int):
+	if not side_access() or not core_access() or lv>character_level or progression_guides.has(str(lv)):
+		return
+	var found := false
+	for guide in PROGRESSION_GUIDES:
+		if int(guide[0])==lv:
+			found=true
+			break
+	if not found:
+		return
+	if lv==15:
+		if not add_item_count(bag_items,{"item":"Mutant capsule","stackable":false,"character_bound":true},1):
+			core_feedback(tr3("กระเป๋าเต็ม","Bag full","背包已满"))
+			return
+	progression_guides[str(lv)]=true
+	grant_progression_reward(lv,3,true)
+	draw_hud_menu()
+
+func draw_progression_guides(list: VBoxContainer):
+	social_label(list,tr3("คู่มือเควสหลักตามเลเวล","Main quest milestone guides","主线等级指引"))
+	for guide in PROGRESSION_GUIDES:
+		var lv := int(guide[0])
+		var done := progression_guides.has(str(lv))
+		social_label(list,"Lv."+str(lv)+" · "+str(guide[1+bag_lang])+(" ✓" if done else "")+"\n"+str(guide[4+bag_lang]))
+		if lv<=character_level and not done:
+			social_button(list,tr3("อ่านแล้ว / รับรางวัล","Read / claim reward","阅读并领取")+" · "+progression_reward_text(lv,3,true),func(): claim_progression_guide(lv),not side_access() or not core_access())
+	social_label(list,tr3("แผนอนาคต (ยังไม่เปิด): Lv.45 อัปเกรดฝ่าย · Lv.55 Clone · Lv.60/70/80/90/100 PP I–V","Planned, not open: Lv.45 faction upgrade · Lv.55 Clone · Lv.60/70/80/90/100 PP I–V","规划未开放：45级阵营升级、55级克隆、60/70/80/90/100级 PP I–V"))
+
 func refresh_quick_quests():
 	if not is_instance_valid(quest_tracker_list) or quest_tracker_headers.size()!=5:
 		return
@@ -9145,7 +9293,7 @@ func refresh_quick_quests():
 	quest_tracker_list.visible=is_quest
 	hud_tracker_text.visible=not is_quest
 	var names := quest_category_names()
-	var counts := [1 if character_job==0 or story_chapter<STORY_CHAPTERS.size() or character_faction.is_empty() else 0,1 if character_job>0 and character_level>=CORE_REQUIRED_LEVEL and not core_quest_claimed else 0,1 if hunt_data.has("special") else 0,int(hunt_data.get("done",0)),int(hunt_data.get("claimed",[]).size())]
+	var counts := [1 if character_job==0 or story_chapter<STORY_CHAPTERS.size() or character_faction.is_empty() else 0,(1 if side_level>0 else 0)+(1 if character_job>0 and character_level>=CORE_REQUIRED_LEVEL and not core_quest_claimed else 0),1 if hunt_data.has("special") else 0,int(hunt_data.get("done",0)),int(hunt_data.get("claimed",[]).size())]
 	var texts := [quest_main_text(),quest_side_text(),hunt_text("special"),hunt_text("daily"),str(floori(float(hunt_data.get("online",0.0))/60.0))+"/60 min"]
 	for i in range(5):
 		quest_tracker_headers[i].text=("▼ " if quest_sections[i] else "▶ ")+str(names[i])+" ("+str(counts[i])+")"
@@ -9168,7 +9316,7 @@ func open_tracker_details():
 func quest_run_to(category: int):
 	if in_training_map or not active or player_dead or trade_active or category<0 or category>4:
 		return
-	if category>=2 or (category==0 and character_job>0):
+	if category>=1 or (category==0 and character_job>0):
 		quest_page_tab=category
 		open_hud_menu(1)
 		return
@@ -9220,8 +9368,10 @@ func draw_full_quest_page():
 			social_label(list,tr3("สายที่เลือก: ","Chosen path: ","所选路线：")+quest_branch_name(character_branch))
 			draw_faction_quest(list)
 			draw_hunt_tutorial(list)
+		draw_progression_guides(list)
 	elif quest_page_tab==1:
-		social_label(list,quest_side_text())
+		draw_level_side(list)
+		social_label(list,quest_core_text())
 		social_label(list,tr3("รางวัล: Combat Core ขั้น 1 · กำจัดมอนสเตอร์ปกติ 10 ตัว หลัง Lv.35","Reward: Combat Core tier 1 · defeat 10 normal monsters after Lv.35","奖励：核心1阶 · 35级后击败10只普通怪物"))
 		social_button(list,tr3("วิ่งไปเป้าหมาย","Run to objective","前往目标"),func(): quest_run_to(1),character_job==0 or character_level<CORE_REQUIRED_LEVEL or core_quest_claimed)
 		social_button(list,tr3("รับรางวัล Core 1","Claim Core 1 reward","领取核心1奖励"),func(): claim_core_quest(),not core_access() or character_level<CORE_REQUIRED_LEVEL or character_job==0 or core_quest_claimed or core_quest_kills<CORE_QUEST_KILLS)
