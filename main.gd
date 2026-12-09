@@ -646,6 +646,8 @@ var uploaded_hip_index := -1
 var model_test_placeholder: Array[Node3D] = []
 const MODEL_TEST_PATHS := ["", "res://Assets/Characters/Male/Master_Male.glb", "res://Assets/Characters/Male/Striker_Male_Mk07.glb", "res://Assets/Characters/Male/Striker_Male_Mk10.glb"]
 const MODEL_TEST_NAMES := ["", "Master Male", "Striker Mk07 Male", "Striker Mk10 Male"]
+# Staging paths for the next fitted and rigged asset batch; not auto-activated.
+const READY_CHARACTER_ROOT := "res://Assets/Characters/Ready/"
 const NEW_MALE_ANIMATION_FILES := {"idle":"Idle.fbx","walk":"Walking.fbx","run":"Running.fbx","attack":"Standing Melee Combo Attack Ver. 3.fbx"}
 
 func _ready():
@@ -2111,7 +2113,21 @@ func ensure_male_head(visual: Node3D) -> bool:
 	head.set_meta("modular_master_head",true)
 	return true
 
+func ready_base_path(sex: int) -> String:
+	if sex<0 or sex>1:
+		return ""
+	var sex_name := "Male" if sex==0 else "Female"
+	return READY_CHARACTER_ROOT+sex_name+"/Master_"+sex_name+".glb"
+
+func ready_outfit_path(job: int, sex: int, tier: int) -> String:
+	if job<1 or job>4 or sex<0 or sex>1 or tier<1 or tier>10:
+		return ""
+	var sex_name := "Male" if sex==0 else "Female"
+	return READY_CHARACTER_ROOT+sex_name+"/"+str(CORE_JOB_NAMES[job])+"_"+sex_name+"_Mk%02d.glb"%tier
+
 func attach_character_asset(parent: Node3D, path: String) -> Node3D:
+	if not ResourceLoader.exists(path):
+		return null
 	var packed := ResourceLoader.load(path) as PackedScene
 	if packed==null:
 		return null
@@ -2235,6 +2251,11 @@ func read_uploaded_clip(key: String) -> Dictionary:
 	uploaded_clips[key]=data
 	return data
 
+func uploaded_attack_remaining() -> bool:
+	var data := read_uploaded_clip("attack")
+	var clip := data.get("clip") as Animation
+	return clip!=null and uploaded_clip_time<clip.length
+
 func avatar_play_uploaded(delta: float, strength: float, instant: bool) -> bool:
 	var state := "run" if strength>0.65 else ("walk" if strength>0.05 else "idle")
 	if player_dead:
@@ -2247,7 +2268,7 @@ func avatar_play_uploaded(delta: float, strength: float, instant: bool) -> bool:
 		state="revive"
 	elif has_control("stun"):
 		state="idle"
-	elif attack_pose>0.0 or (strength<=0.05 and uploaded_clip_key=="attack" and uploaded_clip_time<read_uploaded_clip("attack").get("clip").length):
+	elif attack_pose>0.0 or (strength<=0.05 and uploaded_clip_key=="attack" and uploaded_attack_remaining()):
 		state="cast" if avatar_action_job==3 or avatar_action_job==4 else "attack"
 	var key := state
 	if key=="leap":
@@ -9113,7 +9134,7 @@ func story_text() -> String:
 	var title := "[Lv."+str(chapter[0])+"] "+str(chapter[2+bag_lang])+" · "+tr3("หัวหน้าค่าย","Camp leader","营地队长")
 	if character_level<int(chapter[0]):
 		return title+" · Lv."+str(chapter[0])
-	return title+"\n"+tr3("กำจัดซอมบี้ปกติ","Defeat normal zombies","击败普通丧尸")+" "+str(story_kills)+"/"+str(chapter[1])+" · "+progression_reward_text(int(chapter[0]),int(chapter[1]),true)
+	return title+"\n"+tr3("กำจัดซอมบี้ปกติ Lv.","Defeat normal zombies Lv.","击败普通丧尸 Lv.")+str(progression_mob_level(int(chapter[0])))+" · "+str(story_kills)+"/"+str(chapter[1])+" · "+progression_reward_text(int(chapter[0]),int(chapter[1]),true)
 
 func advance_story_kill(mob: Node3D):
 	if in_training_map or character_job==0 or story_chapter>=STORY_CHAPTERS.size():
@@ -9121,7 +9142,7 @@ func advance_story_kill(mob: Node3D):
 	if bool(mob.get_meta("practice",false)) or bool(mob.get_meta("is_elite",false)) or bool(mob.get_meta("is_boss",false)):
 		return
 	var chapter: Array = STORY_CHAPTERS[story_chapter]
-	if character_level>=int(chapter[0]):
+	if character_level>=int(chapter[0]) and int(mob.get_meta("level",0))==progression_mob_level(int(chapter[0])):
 		story_kills=mini(story_kills+1,int(chapter[1]))
 
 func story_ready() -> bool:
