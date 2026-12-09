@@ -9221,10 +9221,43 @@ func quest_side_text() -> String:
 		return tr3("เลือกเควสรองตามเลเวล","Choose a level side quest","选择等级支线")+" · "+quest_core_text()
 	return "Lv."+str(side_level)+" · "+tr3("กำจัดซอมบี้ Lv.","Defeat zombies Lv.","击败丧尸 Lv.")+str(progression_mob_level(side_level))+" "+str(side_kills)+"/"+str(side_goal(side_level))
 
+func navigate_level_side():
+	if not side_access() or side_level==0 or not is_instance_valid(player):
+		return
+	close_hud_menu()
+	set_tracker_focus(false)
+	cancel_pointer_move()
+	follow_player=null
+	if side_kills>=side_goal(side_level):
+		if in_safe_zone(player.position):
+			quest_page_tab=1
+			open_hud_menu(1)
+			return
+		pointer_destination=Vector3.ZERO
+		pointer_move_active=true
+		return
+	var best: Node3D=null
+	var distance := INF
+	for mob in combat_mobs:
+		if not is_live_mob(mob) or bool(mob.get_meta("practice",false)) or bool(mob.get_meta("is_elite",false)) or bool(mob.get_meta("is_boss",false)) or mob.has_meta("quest_hunt"):
+			continue
+		if int(mob.get_meta("level",0))!=progression_mob_level(side_level):
+			continue
+		var current := player.position.distance_squared_to(mob.position)
+		if current<distance:
+			distance=current
+			best=mob
+	if not is_instance_valid(best):
+		return
+	select_world_target(best)
+	pointer_destination=best.position
+	pointer_move_active=true
+
 func draw_level_side(list: VBoxContainer):
 	social_label(list,quest_side_text())
 	if side_level>0:
 		social_label(list,progression_reward_text(side_level,side_goal(side_level),false)+" · "+tr3("EXP ไม่คูณบัฟ","EXP not boosted","经验不受加成"))
+		social_button(list,tr3("นำทางไปเป้าหมาย / เซฟโซน","Navigate to objective / safe zone","前往目标或安全区"),navigate_level_side,not side_access())
 		social_button(list,tr3("ส่งเควสที่เซฟโซน","Claim in safe zone","安全区领奖"),claim_level_side,not side_access() or not core_access() or side_kills<side_goal(side_level))
 		social_button(list,tr3("ยกเลิกเควส (เริ่มนับใหม่)","Abandon quest (reset kills)","放弃任务（重置击杀）"),abandon_level_side,not side_access())
 	else:
@@ -9301,7 +9334,7 @@ func refresh_quick_quests():
 		quest_tracker_labels[i].text=texts[i]
 		quest_tracker_labels[i].add_theme_color_override("font_color",Color("#98e9aa") if (i==0 and character_level>=10) or (i==1 and core_quest_kills>=CORE_QUEST_KILLS) else Color.WHITE)
 		quest_tracker_go[i].visible=true
-		quest_tracker_go[i].disabled=i==0 and character_level<10
+		quest_tracker_go[i].disabled=false
 	if is_instance_valid(tracker_detail_button):
 		tracker_detail_button.text=tr3("รายละเอียดเควส","Quest details","任务详情") if is_quest else tr3("เปิดหน้ารายชื่อ","Open social menu","打开社交")
 
@@ -9313,10 +9346,10 @@ func open_tracker_details():
 		hud_social_tab=[0,1,2,0][hud_tracker_tab]
 		open_hud_menu(2)
 
-func quest_run_to(category: int):
+func quest_run_to(category: int, core_only: bool = false):
 	if in_training_map or not active or player_dead or trade_active or category<0 or category>4:
 		return
-	if category>=1 or (category==0 and character_job>0):
+	if category>=2 or (category==1 and not core_only) or (category==0 and (character_job>0 or character_level<10)):
 		quest_page_tab=category
 		open_hud_menu(1)
 		return
@@ -9373,7 +9406,7 @@ func draw_full_quest_page():
 		draw_level_side(list)
 		social_label(list,quest_core_text())
 		social_label(list,tr3("รางวัล: Combat Core ขั้น 1 · กำจัดมอนสเตอร์ปกติ 10 ตัว หลัง Lv.35","Reward: Combat Core tier 1 · defeat 10 normal monsters after Lv.35","奖励：核心1阶 · 35级后击败10只普通怪物"))
-		social_button(list,tr3("วิ่งไปเป้าหมาย","Run to objective","前往目标"),func(): quest_run_to(1),character_job==0 or character_level<CORE_REQUIRED_LEVEL or core_quest_claimed)
+		social_button(list,tr3("วิ่งไปเป้าหมาย","Run to objective","前往目标"),func(): quest_run_to(1,true),character_job==0 or character_level<CORE_REQUIRED_LEVEL or core_quest_claimed)
 		social_button(list,tr3("รับรางวัล Core 1","Claim Core 1 reward","领取核心1奖励"),func(): claim_core_quest(),not core_access() or character_level<CORE_REQUIRED_LEVEL or character_job==0 or core_quest_claimed or core_quest_kills<CORE_QUEST_KILLS)
 	elif quest_page_tab==2:
 		draw_hunt_page(list,"special")
