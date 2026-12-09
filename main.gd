@@ -106,7 +106,8 @@ var hunt_data: Dictionary = {}
 var hunt_bosses: Dictionary = {}
 var hunt_clock := 0.0
 const HUNT_SCROLL := "Special hunt permit"
-const HUNT_KILLS := 20
+const HUNT_KILLS := 20 # Daily hunts and legacy offers retain their original goal.
+const SPECIAL_HUNT_KILLS_BY_BAND := [5,10,15,30,40,50,60,75,90,100]
 const HUNT_COLORS := ["#eeeeee","#50bc68","#4d9be8","#b47ae4","#ed9c43","#e65353","#e9bd46","#52d4ca","#e479c1","#83849c","#e6c878"]
 const DAILY_WEIGHTS := [28,21,16,12,8,6,4,2,1.5,1,0.5]
 const SPECIAL_WEIGHTS := [35,25,18,12,7,3]
@@ -10633,7 +10634,7 @@ func hunt_tick(delta: float):
 	if not in_training_map and not player_dead and is_instance_valid(field_map):
 		for mode in ["special","daily"]:
 			var q: Dictionary=hunt_data.get(mode,{})
-			if bool(q.get("accepted",false)) and int(q.get("kills",0))>=HUNT_KILLS and not is_instance_valid(hunt_bosses.get(mode)):
+			if bool(q.get("accepted",false)) and int(q.get("kills",0))>=hunt_goal(q) and not is_instance_valid(hunt_bosses.get(mode)):
 				spawn_hunt_boss(mode,q)
 
 func hunt_tier(mode: String) -> int:
@@ -10646,9 +10647,19 @@ func hunt_tier(mode: String) -> int:
 			return i+5
 	return weights.size()+4
 
+func special_hunt_goal(lv: int, tutorial: bool = false) -> int:
+	if tutorial:
+		return 5
+	return int(SPECIAL_HUNT_KILLS_BY_BAND[clampi(ceili(float(lv)/10.0)-1,0,9)])
+
+func hunt_goal(q: Dictionary) -> int:
+	# Keep old saved offers and accepted hunts at 20; never change a live target.
+	return clampi(int(q.get("goal",HUNT_KILLS)),5,100)
+
 func new_hunt(mode: String) -> Dictionary:
-	var level := clampi(floori(float(character_level+2)/10.0)*10,10,100)
-	return {"level":level,"kind":floori(float(level)/10.0)-1,"tier":hunt_tier(mode),"kills":0,"accepted":false}
+	var level := progression_mob_level(character_level) if mode=="special" else clampi(floori(float(character_level+2)/10.0)*10,10,100)
+	var goal := special_hunt_goal(character_level,int(hunt_data.get("tutorial",0))==2) if mode=="special" else HUNT_KILLS
+	return {"level":level,"kind":floori(float(level)/10.0)-1,"tier":hunt_tier(mode),"kills":0,"goal":goal,"accepted":false}
 
 func hunt_text(mode: String) -> String:
 	var q: Dictionary=hunt_data.get(mode,{})
@@ -10662,7 +10673,9 @@ func hunt_text(mode: String) -> String:
 		return tr3("ยังไม่เปิดภารกิจ","No mission yet","尚未开启任务")
 	var desc := str(q.get("tier",5))+" ★ · Zombie "+str(int(q.get("kind",0))+1)+" Lv."+str(q.get("level",10))
 	if bool(q.get("accepted",false)):
-		desc+="\n"+(tr3("กำจัดบอสเควส","Defeat quest boss","击败任务首领") if int(q.get("kills",0))>=HUNT_KILLS else str(q.get("kills",0))+"/"+str(HUNT_KILLS))
+		desc+="\n"+(tr3("กำจัดบอสเควส","Defeat quest boss","击败任务首领") if int(q.get("kills",0))>=hunt_goal(q) else str(q.get("kills",0))+"/"+str(hunt_goal(q)))
+	else:
+		desc+=" · "+str(hunt_goal(q))+" "+tr3("ตัว","kills","只")
 	return desc
 
 func hunt_can_roll(mode: String) -> bool:
@@ -10722,7 +10735,7 @@ func advance_hunt(mob: Node3D):
 		return
 	for mode in ["special","daily"]:
 		var q: Dictionary=hunt_data.get(mode,{})
-		if bool(q.get("accepted",false)) and int(q.get("kind",-1))==int(mob.get_meta("hunt_kind",-2)) and int(q.get("kills",0))<HUNT_KILLS:
+		if bool(q.get("accepted",false)) and int(q.get("kind",-1))==int(mob.get_meta("hunt_kind",-2)) and int(q.get("kills",0))<hunt_goal(q):
 			q["kills"]=int(q.get("kills",0))+1
 			q["pos"]=[mob.position.x,mob.position.z]
 			hunt_data[mode]=q
@@ -10789,7 +10802,7 @@ func draw_hunt_page(list: VBoxContainer,mode: String):
 		social_label(list,tr3("สิทธิ์ในใบที่เปิดแล้ว ","Loaded permit charges ","当前狩猎券次数 ")+str(hunt_data.get("charges",0))+"/10 · "+str(item_total(bag_items,HUNT_SCROLL))+" permit")
 	if not q.is_empty():
 		var tier := int(q.get("tier",5))
-		var label := social_label(list,"EXP ×"+str(tier)+" · "+str(tier)+" ★ · "+str(HUNT_KILLS)+" kills")
+		var label := social_label(list,"EXP ×"+str(tier)+" · "+str(tier)+" ★ · "+str(hunt_goal(q))+" kills")
 		label.add_theme_color_override("font_color",Color(HUNT_COLORS[tier-5]))
 	social_label(list,tr3("อัตราสุ่ม (%)","Roll odds (%)","抽取概率 (%)")+": "+str(DAILY_WEIGHTS if mode=="daily" else SPECIAL_WEIGHTS))
 	social_button(list,tr3("เปิด/สุ่มสี (-1)","Open / reroll (-1)","开启 / 重抽 (-1)"),func(): hunt_request_roll(mode),not hunt_can_roll(mode))
@@ -10805,7 +10818,7 @@ func hunt_navigate(mode: String):
 	for mob in combat_mobs:
 		if not is_live_mob(mob):
 			continue
-		if int(q.get("kills",0))>=HUNT_KILLS:
+		if int(q.get("kills",0))>=hunt_goal(q):
 			if mob!=hunt_bosses.get(mode):
 				continue
 		elif mob.has_meta("quest_hunt") or bool(mob.get_meta("is_elite",false)) or bool(mob.get_meta("is_boss",false)) or int(mob.get_meta("hunt_kind",-1))!=int(q.get("kind",-2)):
