@@ -170,7 +170,7 @@ const POTION_STOCK := [["Attack buff",5000,"DMG",20],["Defense buff",5000,"DEF",
 const SHOP_PASS := "Shop access scroll"
 const SHOP_IDS := [0,1,6,2,3,7,8]
 const CASH_CATEGORIES := [3,2,6,1,7,8]
-const ARMOR_PARTS := ["Helmet","Shirt","Gloves","Pants","Boots"]
+const ARMOR_PARTS := ["Mask","Shirt","Gloves","Pants","Boots"]
 var city_choice := -1
 var city_prompt_from_bag := false
 var city_route_portal := false
@@ -644,10 +644,14 @@ var uploaded_rise_left := 0.0
 var uploaded_hip_rest := Vector3.ZERO
 var uploaded_hip_index := -1
 var model_test_placeholder: Array[Node3D] = []
-const MODEL_TEST_PATHS := ["", "res://Assets/Characters/Male/Master_Male.glb", "res://Assets/Characters/Male/Striker_Male_Mk07.glb", "res://Assets/Characters/Male/Striker_Male_Mk10.glb"]
-const MODEL_TEST_NAMES := ["", "Master Male", "Striker Mk07 Male", "Striker Mk10 Male"]
+const MODEL_TEST_PATHS := ["", "modular"]
+const MODEL_TEST_NAMES := ["", "Modular character"]
 # Staging paths for the next fitted and rigged asset batch; not auto-activated.
 const READY_CHARACTER_ROOT := "res://Assets/Characters/Ready/"
+const MODULAR_COLORS := ["Starter","Red","Blue","Green","Yellow"]
+const MODULAR_TIER_LEVEL := 10
+var modular_icon_cache: Dictionary = {}
+var modular_size_cache: Dictionary = {}
 const NEW_MALE_ANIMATION_FILES := {"idle":"Idle.fbx","walk":"Walking.fbx","run":"Running.fbx","attack":"Standing Melee Combo Attack Ver. 3.fbx"}
 
 func _ready():
@@ -881,12 +885,11 @@ func refresh_profile_preview():
 	for child in creation_model.get_children():
 		creation_model.remove_child(child)
 		child.queue_free()
-	if gender==0:
-		creation_model.scale=Vector3.ONE*stature
-		if attach_character_asset(creation_model,MODEL_TEST_PATHS[1])!=null:
-			fit_profile_camera()
-			profile_preview_motion=bind_preview_motion(creation_model)
-			return
+	creation_model.scale=Vector3.ONE*stature
+	if attach_character_asset(creation_model,MODEL_TEST_PATHS[1])!=null:
+		fit_profile_camera()
+		profile_preview_motion=bind_preview_motion(creation_model)
+		return
 	human(creation_model,false)
 	fit_profile_camera()
 	profile_preview_motion=bind_preview_motion(creation_model)
@@ -1121,20 +1124,14 @@ func select_gender(value: int):
 	refresh_profile_preview()
 
 func male_hair_path(style: int) -> String:
-	var new_path := "res://Assets/Characters/Male/Male_Hair_%02d.glb"%style
-	if ResourceLoader.exists(new_path):
-		return new_path
-	return "res://Hairstyles/Male/Male_Hair_%02d.glb"%style
+	return modular_path(0,"Hair","Hair_%02d"%style)
 
 func available_hair_styles(sex: int) -> Array[int]:
-	if sex!=0:
-		# Female models are still the existing procedural placeholder.
-		return [1,2]
-	if male_hair_catalog.is_empty():
-		for style in range(1,MAX_HAIR_STYLE+1):
-			if ResourceLoader.exists(male_hair_path(style)):
-				male_hair_catalog.append(style)
-	return male_hair_catalog.duplicate()
+	var styles: Array[int]=[]
+	for style in range(1,MAX_HAIR_STYLE+1):
+		if ResourceLoader.exists(modular_path(sex,"Hair","Hair_%02d"%style)):
+			styles.append(style)
+	return styles
 
 func validated_hair_style(style: int, sex: int) -> int:
 	var styles := available_hair_styles(sex)
@@ -1157,7 +1154,7 @@ func refresh_hair_options():
 
 func set_creation_hair_color(value: Color):
 	hair_color=Color(value.r,value.g,value.b,1.0)
-	if is_instance_valid(creation_model) and gender==0:
+	if is_instance_valid(creation_model):
 		tint_character_hair(creation_model,hair_color)
 	else:
 		refresh_profile_preview()
@@ -2125,10 +2122,100 @@ func ready_outfit_path(job: int, sex: int, tier: int) -> String:
 	var sex_name := "Male" if sex==0 else "Female"
 	return READY_CHARACTER_ROOT+sex_name+"/"+str(CORE_JOB_NAMES[job])+"_"+sex_name+"_Mk%02d.glb"%tier
 
-func attach_character_asset(parent: Node3D, path: String) -> Node3D:
-	if not ResourceLoader.exists(path):
-		return null
-	var packed := ResourceLoader.load(path) as PackedScene
+func modular_path(sex: int, folder: String, suffix: String) -> String:
+	var prefix := "Male" if sex==0 else "Female"
+	return "res://"+folder+"/"+prefix+"_"+suffix+".glb"
+
+func modular_armor_path(job: int, sex: int, part: String) -> String:
+	if job<1 or job>4:
+		return ""
+	var color_name: String=MODULAR_COLORS[job]
+	return modular_path(sex,color_name,color_name+"_"+part)
+
+func modular_part_path(sex: int, slot: String, gear: Dictionary) -> String:
+	var item := item_name(gear.get(slot,""))
+	var data := normal_armor_data(item)
+	if not data.is_empty() and int(data.get("level",0))==MODULAR_TIER_LEVEL:
+		var path := modular_armor_path(int(data["job"]),sex,slot)
+		if ResourceLoader.exists(path):
+			return path
+	if slot=="Mask":
+		return ""
+	return modular_path(sex,"Starter","Starter_"+slot)
+
+func modular_find_skeleton(node: Node3D) -> Skeleton3D:
+	for child in node.find_children("*","Skeleton3D",true,false):
+		return child as Skeleton3D
+	return null
+
+# Preserve the original mesh transform, UVs, materials, weights and bind data.
+# Map each skin bind by bone name rather than index (some exports have an extra neutral joint).
+func modular_attach_part(visual: Node3D, target: Skeleton3D, path: String, slot: String) -> bool:
+	if path.is_empty() or not ResourceLoader.exists(path):
+		return false
+	var packed := load(path) as PackedScene
+	if packed==null:
+		return false
+	var source := packed.instantiate() as Node3D
+	if source==null:
+		return false
+	visual.add_child(source)
+	var source_rig := modular_find_skeleton(source)
+	if source_rig==null:
+		source.free()
+		return false
+	var mapping: Dictionary={}
+	for i in range(target.get_bone_count()):
+		mapping[animation_bone_key(str(target.get_bone_name(i)))]=i
+	var pieces: Array[MeshInstance3D]=[]
+	for node in source.find_children("*","MeshInstance3D",true,false):
+		var part := node as MeshInstance3D
+		if part.mesh==null or part.skin==null:
+			continue
+		var new_skin := part.skin.duplicate() as Skin
+		var valid := true
+		for b in range(new_skin.get_bind_count()):
+			var old_id := new_skin.get_bind_bone(b)
+			var old_name := new_skin.get_bind_name(b)
+			if not old_name.is_empty():
+				old_id=source_rig.find_bone(old_name)
+			if old_id<0 or old_id>=source_rig.get_bone_count():
+				valid=false
+				break
+			var old_key := animation_bone_key(str(source_rig.get_bone_name(old_id)))
+			var new_id := target.find_bone(source_rig.get_bone_name(old_id))
+			if new_id<0:
+				new_id=int(mapping.get(old_key,-1))
+			if new_id<0 and old_key.begins_with("neutral"):
+				new_id=int(mapping.get("neutralbone",0))
+			if new_id<0:
+				valid=false
+				break
+			var old_rest := source_rig.get_bone_global_rest(old_id)
+			var new_rest := target.get_bone_global_rest(new_id)
+			new_skin.set_bind_pose(b,new_rest.affine_inverse()*old_rest*new_skin.get_bind_pose(b))
+			new_skin.set_bind_bone(b,new_id)
+			new_skin.set_bind_name(b,target.get_bone_name(new_id))
+		if not valid:
+			for piece in pieces:
+				piece.free()
+			source.free()
+			push_warning("Modular bind mismatch: "+path)
+			return false
+		part.skin=new_skin
+		part.reparent(target,true)
+		part.skeleton=part.get_path_to(target)
+		part.name="Modular_"+slot+"_"+str(pieces.size())
+		part.set_meta("modular_slot",slot)
+		if slot=="Hair":
+			part.set_meta("modular_hair",true)
+		pieces.append(part)
+	source.free()
+	return not pieces.is_empty()
+
+func attach_character_asset(parent: Node3D, _path: String) -> Node3D:
+	var path := modular_path(gender,"Master","Master_Head")
+	var packed := load(path) as PackedScene
 	if packed==null:
 		return null
 	var asset := packed.instantiate() as Node3D
@@ -2138,21 +2225,45 @@ func attach_character_asset(parent: Node3D, path: String) -> Node3D:
 	visual.name="ImportedCharacter"
 	parent.add_child(visual)
 	visual.add_child(asset)
-	# Assemble the shared head before computing height or placing hair.
-	if gender==0 and not ensure_male_head(visual):
-		push_warning("Male character head could not be assembled: "+path)
-		parent.remove_child(visual)
-		visual.queue_free()
+	var target := modular_find_skeleton(asset)
+	if target==null:
+		visual.free()
 		return null
-	var bounds := character_visual_bounds(visual)
+	for node in asset.find_children("*","MeshInstance3D",true,false):
+		node.name=("Male_Head" if gender==0 else "Female_Head")
+		node.set_meta("modular_slot","Head")
+	# Build starter first to obtain stable character proportions; swap individual
+	# slots only after normalizing the entire character, never each garment.
+	for slot in ["Shirt","Gloves","Pants","Boots"]:
+		if not modular_attach_part(visual,target,modular_path(gender,"Starter","Starter_"+slot),slot):
+			visual.free()
+			return null
+	var cache_key := str(gender)
+	var bounds: AABB
+	if modular_size_cache.has(cache_key):
+		bounds=modular_size_cache[cache_key]
+	else:
+		bounds=character_visual_bounds(visual)
+		modular_size_cache[cache_key]=bounds
 	if bounds.size.y<0.00001 or not bounds.size.is_finite():
-		parent.remove_child(visual)
-		visual.queue_free()
+		visual.free()
 		return null
+	for slot in ["Mask","Shirt","Gloves","Pants","Boots"]:
+		var wanted := modular_part_path(gender,slot,equipped)
+		if wanted.is_empty() or (slot!="Mask" and wanted==modular_path(gender,"Starter","Starter_"+slot)):
+			continue
+		var old: Array[Node]=[]
+		for child in target.get_children():
+			if child.has_meta("modular_slot") and child.get_meta("modular_slot")==slot:
+				old.append(child)
+		if modular_attach_part(visual,target,wanted,slot):
+			for child in old:
+				child.free()
 	var unit_scale := 1.9/bounds.size.y
 	visual.scale=Vector3.ONE*unit_scale
 	visual.position=-Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)*unit_scale
-	attach_male_hair(visual,bounds)
+	modular_attach_part(visual,target,modular_path(gender,"Hair","Hair_%02d"%validated_hair_style(hair,gender)),"Hair")
+	tint_character_hair(visual,hair_color)
 	return visual
 
 # Procedural animation for the imported skeleton, in gameplay-space directions.
@@ -2496,31 +2607,28 @@ func avatar_update_animation(delta: float, move_strength: float, instant: bool =
 	avatar_skeleton.force_update_all_bone_transforms()
 
 func set_model_test_mode(mode: int) -> bool:
-	if not is_instance_valid(player) or mode<1 or mode>=MODEL_TEST_PATHS.size() or gender!=0:
+	if not is_instance_valid(player) or mode!=1:
 		return false
-	var next_model := attach_character_asset(player,MODEL_TEST_PATHS[mode])
-	if next_model!=null and next_model.find_children("*","Skeleton3D",true,false).is_empty():
-		player.remove_child(next_model)
-		next_model.queue_free()
-		next_model=null
+	var next_model := attach_character_asset(player,"modular")
 	if next_model==null:
 		combat_message(tr3("โหลดโมเดลไม่สำเร็จ","Model load failed","模型加载失败"))
 		return false
 	if is_instance_valid(model_test_root):
-		model_test_root.hide()
 		player.remove_child(model_test_root)
 		model_test_root.queue_free()
 	model_test_root=next_model
-	model_test_mode=mode
+	model_test_mode=1
 	avatar_bind_rig()
 	for part in model_test_placeholder:
 		if is_instance_valid(part):
 			part.hide()
 	avatar_update_animation(0.0,0.0,true)
 	refresh_weapon_model()
-	var label: String=MODEL_TEST_NAMES[mode]
-	combat_message(tr3("โมเดล: ","Character model: ","角色模型：")+label)
 	return true
+
+func refresh_modular_equipment(slot: String):
+	if slot in ARMOR_PARTS and is_instance_valid(player):
+		set_model_test_mode(1)
 
 func cycle_model_test():
 	set_model_test_mode(1+model_test_mode%(MODEL_TEST_PATHS.size()-1))
@@ -2646,8 +2754,7 @@ func gameplay():
 		if child is Node3D:
 			model_test_placeholder.append(child)
 	refresh_weapon_model()
-	if gender==0:
-		set_model_test_mode(1)
+	set_model_test_mode(1)
 	spawn_support_ally("Test ally",Vector3(4,0,3),45.0)
 	spawn_support_ally("Fallen test ally",Vector3(-4,0,3),0.0)
 	spawn_city_shops()
@@ -3619,12 +3726,79 @@ func stack_badge(parent: Control, count: int, extent: Vector2):
 	number.add_theme_color_override("font_color",Color("#292923"))
 	at(parent,number,Vector2(2,extent.y-20),Vector2(extent.x-5,18))
 
+func modular_class_color(job: int) -> Color:
+	return [Color("#b9bec6"),Color("#e4474d"),Color("#41b8f1"),Color("#36c78a"),Color("#e9c34e")][clampi(job,0,4)]
+
+func armor_icon(slot: String, job: int) -> Texture2D:
+	var key := slot+":"+str(job)+":"+str(gender)
+	if modular_icon_cache.has(key):
+		return modular_icon_cache[key] as Texture2D
+	var outline := ""
+	var details := ""
+	match slot:
+		"Mask":
+			outline="M9 22 L20 16 L32 21 L44 16 L55 22 L51 40 L32 52 L13 40 Z"
+			details="M13 26 L32 34 L51 26 M32 34 V48 M19 37 L25 43 M45 37 L39 43"
+		"Shirt":
+			outline="M21 9 L10 13 L3 29 L15 36 L19 28 L19 55 L45 55 L45 28 L49 36 L61 29 L54 13 L43 9 Q32 22 21 9 Z"
+			details="M19 18 L32 28 L45 18 M22 33 L32 40 L42 33 M22 45 H42 M32 28 V40"
+		"Gloves":
+			outline="M7 25 L10 9 L15 9 L16 22 L19 6 L24 6 L25 23 L29 12 L33 13 L32 35 L27 42 L27 55 L12 55 L12 43 L4 34 Z M40 22 L44 11 L49 12 L49 23 L53 13 L57 15 L59 37 L54 45 L54 55 L39 55 L39 43 L34 33 Z"
+			details="M12 43 H27 M39 43 H54 M11 29 L26 31 M41 30 H55"
+		"Pants":
+			if gender==1:
+				outline="M17 9 H47 L57 48 L32 56 L7 48 Z"
+				details="M15 18 H49 M22 20 L16 46 M32 20 V50 M42 20 L48 46"
+			else:
+				outline="M15 8 H49 L53 56 H36 L32 30 L28 56 H11 Z"
+				details="M16 17 H48 M32 18 V30 M20 24 L18 47 M44 24 L46 47"
+		"Boots":
+			outline="M10 8 H27 L27 39 L31 47 L31 55 H3 V47 L10 40 Z M37 8 H54 L54 40 L61 47 V55 H33 V47 L37 39 Z"
+			details="M10 18 H27 M10 29 H27 M37 18 H54 M37 29 H54 M4 49 H30 M34 49 H60"
+		_:
+			outline="M13 12 H51 V51 H13 Z"
+			details="M20 32 H44 M32 20 V44"
+	var color := "#"+modular_class_color(job).to_html(false)
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="'+color+'"/><stop offset="1" stop-color="#182330"/></linearGradient></defs><path d="'+outline+'" fill="url(#g)" stroke="#f1e1b4" stroke-width="2" stroke-linejoin="round"/><path d="'+details+'" fill="none" stroke="#f1e1b4" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg>'
+	var image := Image.new()
+	if image.load_svg_from_string(svg)!=OK:
+		return null
+	var texture := ImageTexture.create_from_image(image)
+	modular_icon_cache[key]=texture
+	return texture
+
+func style_armor_button(button: Button, item: String, chosen: bool, empty_slot: String=""):
+	var data := normal_armor_data(item)
+	var slot := str(data.get("slot",empty_slot))
+	if not slot in ARMOR_PARTS:
+		return
+	var job := int(data.get("job",0))
+	button.text=""
+	button.icon=armor_icon(slot,job)
+	button.expand_icon=true
+	button.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	var color := modular_class_color(job)
+	for state in ["normal","hover","pressed","focus"]:
+		var frame := StyleBoxFlat.new()
+		frame.bg_color=Color("#253544") if chosen or state=="hover" else Color("#121c29")
+		frame.set_border_width_all(2 if chosen or state=="focus" else 1)
+		frame.border_color=color.lightened(0.3) if chosen or state=="hover" else color.darkened(0.3)
+		frame.set_corner_radius_all(7)
+		frame.content_margin_left=6
+		frame.content_margin_right=6
+		frame.content_margin_top=6
+		frame.content_margin_bottom=6
+		button.add_theme_stylebox_override(state,frame)
+	if item.is_empty():
+		button.modulate.a=0.55
+
 func inventory_slot(parent: Control, item: String, pos: Vector2, chosen: bool, action: Callable, count := 0) -> Button:
 	var symbol := item_symbol(item)
 	var b := fixed_button(parent,symbol,pos,Vector2(INVENTORY_SLOT,INVENTORY_SLOT),action)
 	stack_badge(b,count,Vector2(INVENTORY_SLOT,INVENTORY_SLOT))
 	b.tooltip_text = item
 	b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if chosen else Color.WHITE))
+	style_armor_button(b,item,chosen)
 	return b
 
 func equip_slot(key: String, pos: Vector2, items: Dictionary):
@@ -3641,6 +3815,8 @@ func equip_slot(key: String, pos: Vector2, items: Dictionary):
 		draw_bag()
 	)
 	b.tooltip_text = caption if item.is_empty() else caption+" : "+item
+	if item.is_empty():
+		style_armor_button(b,item,selected_equip==key,key)
 	equip_buttons[key] = b
 
 func inventory_preview(pos := Vector2(112,126), extent := Vector2(250,326), demo := false):
@@ -3672,10 +3848,7 @@ func inventory_preview(pos := Vector2(112,126), extent := Vector2(250,326), demo
 		var model := Node3D.new()
 		stage.add_child(model)
 		model.scale=Vector3.ONE*stature
-		if gender==0 and model_test_mode>0:
-			if attach_character_asset(model,MODEL_TEST_PATHS[model_test_mode])==null:
-				human(model,false)
-		else:
+		if attach_character_asset(model,"modular")==null:
 			human(model,false)
 		inventory_model = model
 		model.rotation = Vector3(0,inventory_yaw,0)
@@ -5155,12 +5328,13 @@ func equip_selected():
 		core_feedback(tr3("ไอเทมไม่ตรงอาชีพหรือยังสวมใส่ไม่ได้","Item not eligible for this class or level","物品职业或等级不符"))
 		return
 	if equipped.has(key):
-		if not is_weapon:
+		if not is_weapon and not key in ARMOR_PARTS:
 			return
 		bag_items[selected] = equipped[key]
 	else:
 		bag_items.erase(selected)
 	equipped[key] = item
+	refresh_modular_equipment(key)
 	if is_weapon:
 		core_combo = 0
 		refresh_weapon_model()
@@ -5179,6 +5353,7 @@ func unequip(key: String):
 		if not bag_items.has(i):
 			bag_items[i] = equipped[key]
 			equipped.erase(key)
+			refresh_modular_equipment(key)
 			if key=="Right weapon":
 				core_combo = 0
 				refresh_weapon_model()
@@ -6756,7 +6931,7 @@ func create_gm_ui():
 	fixed_button(gm_panel,tr3("ทดสอบตาย","Test death","测试死亡"),Vector2(12,419),Vector2(174,52),gm_test_death)
 	fixed_button(gm_panel,tr3("ทดสอบ Dash","Test Dash","测试闪避"),Vector2(194,419),Vector2(176,52),gm_cycle_dash_level)
 	fixed_button(gm_panel,tr3("จำลองคนขอเทรด","Test incoming trade","测试收到交易请求"),Vector2(12,478),Vector2(358,48),gm_test_incoming_trade)
-	fixed_button(gm_panel,tr3("ทดลองโมเดล Master / Mk07 / Mk10","Test Master / Mk07 / Mk10","测试基础模型 / Mk07 / Mk10"),Vector2(12,530),Vector2(358,48),cycle_model_test)
+	fixed_button(gm_panel,tr3("โหลดโมเดลชุดใหม่","Reload modular character","重新加载角色"),Vector2(12,530),Vector2(358,48),cycle_model_test)
 	gm_refresh_status()
 	gm_panel.hide()
 
@@ -8255,11 +8430,10 @@ func city_stock(id: int) -> Array:
 			for lv in range(10,OPEN_LEVEL_CAP+1,10):
 				out.append([normal_weapon_name(item,lv),lv*100])
 	elif id==1:
-		out.append(["Survivor shirt",100])
 		for job in range(1,5):
-			for level in range(10,OPEN_LEVEL_CAP+1,10):
-				for part in ARMOR_PARTS:
-					out.append([normal_armor_name(job,level,str(part)),normal_armor_price(level)])
+			for part in ARMOR_PARTS:
+				if ResourceLoader.exists(modular_armor_path(job,gender,str(part))):
+					out.append([normal_armor_name(job,MODULAR_TIER_LEVEL,str(part)),normal_armor_price(MODULAR_TIER_LEVEL)])
 	elif id==2:
 		out.append(["HP potion",20])
 		out.append(["MP potion",20])
@@ -9932,7 +10106,7 @@ func normal_armor_data(item: String) -> Dictionary:
 	var job := CORE_JOB_NAMES.find(bits[1])
 	var level := int(bits[2].substr(3))
 	var part := str(bits[3])
-	if job<1 or level<10 or level>MAX_CHARACTER_LEVEL or level%10!=0 or not ARMOR_PARTS.has(part) or item!=normal_armor_name(job,level,part):
+	if job<1 or level<10 or level>MAX_CHARACTER_LEVEL or level%10!=0 or not (ARMOR_PARTS.has(part) or part=="Helmet") or item!=normal_armor_name(job,level,part):
 		return {}
 	var stats := gear_budget_stats(level,job,1,0,0)
 	stats.merge({"slot":part,"job":job,"level":level,"normal":true},true)
@@ -10011,13 +10185,12 @@ func shop_catalog() -> Array:
 		for job in range(1,5):
 			if shop_job>0 and shop_job!=job:
 				continue
-			for level in range(10,OPEN_LEVEL_CAP+1,10):
-				if shop_part==0:
-					out.append(shop_offer(str(CORE_JOB_NAMES[job])+" Lv."+str(level)+" Set",normal_armor_price(level)*5,"set",{"job":job,"level":level}))
-				else:
-					out.append(shop_offer(normal_armor_name(job,level,str(ARMOR_PARTS[shop_part-1])),normal_armor_price(level)))
-		if shop_part==2 and shop_job==0:
-			out.push_front(shop_offer("Survivor shirt",100))
+			for i in range(ARMOR_PARTS.size()):
+				var part: String=ARMOR_PARTS[i]
+				if shop_part>0 and shop_part!=i+1:
+					continue
+				if ResourceLoader.exists(modular_armor_path(job,gender,part)):
+					out.append(shop_offer(normal_armor_name(job,MODULAR_TIER_LEVEL,part),normal_armor_price(MODULAR_TIER_LEVEL)))
 	else:
 		for row in city_stock(shop_mode):
 			var name := str(row[0])
@@ -10170,7 +10343,7 @@ func draw_shop_catalog(p: Control):
 		jobs.item_selected.connect(func(i): shop_job=jobs.get_item_id(i); shop_filter_changed())
 		at(p,jobs,Vector2(12,y),Vector2(276,34))
 		var parts := OptionButton.new()
-		var names := [tr3("ทั้งหมด","All weapons","全部武器"),"AOE","Single"] if shop_mode==0 else [tr3("ทั้งเซ็ต","Full set","套装"),tr3("หมวก","Helmet","头盔"),tr3("เสื้อ","Shirt","上衣"),tr3("ถุงมือ","Gloves","手套"),tr3("กางเกง / กระโปรง","Pants / skirt","裤子 / 裙子"),tr3("รองเท้า","Boots","鞋子")]
+		var names := [tr3("ทั้งหมด","All weapons","全部武器"),"AOE","Single"] if shop_mode==0 else [tr3("ทุกชิ้น","All pieces","全部部件"),tr3("หน้ากาก","Mask","面具"),tr3("เสื้อ","Shirt","上衣"),tr3("ถุงมือ","Gloves","手套"),tr3("กางเกง / กระโปรง","Pants / skirt","裤子 / 裙子"),tr3("รองเท้า","Boots","鞋子")]
 		for n in names:
 			parts.add_item(str(n))
 		parts.select(clampi(shop_part,0,names.size()-1))
@@ -10198,6 +10371,7 @@ func draw_shop_catalog(p: Control):
 		btn.add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if index==shop_selected else Color.WHITE))
 		btn.disabled=offer.is_empty()
 		if not offer.is_empty():
+			style_armor_button(btn,str(offer["name"]),index==shop_selected)
 			btn.tooltip_text=str(offer["name"])+" | "+str(offer["price"])+(" Cash" if shop_cash else " G")
 	if offers.is_empty():
 		label_at(p,tr3("ยังไม่มีสินค้าในหมวดนี้","No stock in this category yet","此分类暂无商品"),Vector2(18,y+10),Vector2(550,38)).mouse_filter=Control.MOUSE_FILTER_IGNORE

@@ -81,7 +81,13 @@ jobs:
           func _initialize():
               call_deferred("verify")
           func verify():
-              for path in ["res://Assets/Characters/Male/Master_Male.glb","res://Assets/Characters/Male/Striker_Male_Mk07.glb","res://Assets/Characters/Male/Striker_Male_Mk10.glb"]:
+              var paths: Array[String]=[]
+              for sex in ["Male","Female"]:
+                  paths.append("res://Master/"+sex+"_Master_Head.glb")
+                  for folder in ["Starter","Red","Blue","Green","Yellow"]:
+                      for slot in (["Shirt","Gloves","Pants","Boots"] if folder=="Starter" else ["Mask","Shirt","Gloves","Pants","Boots"]):
+                          paths.append("res://"+folder+"/"+sex+"_"+folder+"_"+slot+".glb")
+              for path in paths:
                   var packed := load(path) as PackedScene
                   if packed==null:
                       push_error("Character asset import failed: "+path)
@@ -139,19 +145,14 @@ jobs:
               game.hair=1
               game.hair_color=Color("#b05a30")
               game.refresh_profile_preview()
-              var hair_sockets: Array=game.creation_model.find_children("HairHeadSocket","BoneAttachment3D",true,false)
-              if hair_sockets.size()!=1:
-                  push_error("Male hair must attach to the imported head bone")
-                  quit(1)
-                  return
-              var socket: BoneAttachment3D=hair_sockets[0]
-              if game.animation_bone_key(str(socket.bone_name))!="head":
-                  push_error("Hair attached to wrong bone")
+              var shared: Array=game.creation_model.find_children("*","Skeleton3D",true,false)
+              if shared.size()!=1:
+                  push_error("Modular preview must have exactly one skeleton")
                   quit(1)
                   return
               game.set_creation_hair_color(Color("#4466bb"))
               var colored := 0
-              for node in socket.find_children("*","MeshInstance3D",true,false):
+              for node in game.creation_model.find_children("*","MeshInstance3D",true,false):
                   if node.has_meta("modular_hair") and node.material_override is StandardMaterial3D and node.material_override.albedo_color.is_equal_approx(Color("#4466bb")):
                       colored+=1
               if colored==0:
@@ -390,52 +391,42 @@ jobs:
                       scene.avatar_skeleton.set_bone_pose_rotation(int(bone),scene.avatar_rest[bone])
                   scene.avatar_skeleton.force_update_all_bone_transforms()
                   scene.avatar_pose_state="idle"
-                  for mode in [2,3,1]:
-                      if not scene.set_model_test_mode(mode) or scene.model_test_mode!=mode or not is_instance_valid(scene.avatar_skeleton):
-                          fail("New male outfit swap or rig failed: "+str(mode))
-                          return
-                      var real_heads: Array=[]
-                      for part in scene.model_test_root.find_children("*","MeshInstance3D",true,false):
-                          if str(part.name).to_lower().begins_with("male_head") and part.mesh!=null and part.is_visible_in_tree():
-                              real_heads.append(part)
-                      if real_heads.size()!=1:
-                          fail("Outfit must have exactly one visible real Master Male head: "+str(mode))
-                          return
-                      if scene.model_test_root.find_children("*","Skeleton3D",true,false).size()!=1:
-                          fail("Outfit must retain exactly one skeleton: "+str(mode))
-                          return
-                      var head_bounds: AABB=scene.character_visual_bounds(scene.model_test_root,true)
-                      var full_bounds: AABB=scene.character_visual_bounds(scene.model_test_root)
-                      if head_bounds.size.y<full_bounds.size.y*0.05 or head_bounds.size.y>full_bounds.size.y*0.30 or head_bounds.get_center().y<full_bounds.position.y+full_bounds.size.y*0.70:
-                          fail("Master head is misplaced or incorrectly scaled: "+str(mode))
-                          return
-                      if mode!=1:
-                          var head_sockets: Array=scene.model_test_root.find_children("MasterHeadSocket","BoneAttachment3D",true,false)
-                          if head_sockets.size()!=1 or scene.animation_bone_key(str(head_sockets[0].bone_name))!="head" or real_heads[0].get_parent()!=head_sockets[0]:
-                              fail("Shared head not attached to the outfit head bone: "+str(mode))
+                  for sex in [0,1]:
+                      scene.gender=sex
+                      for job in range(1,5):
+                          scene.equipped.clear()
+                          for slot in scene.ARMOR_PARTS:
+                              scene.equipped[slot]=scene.normal_armor_name(job,10,slot)
+                          if not scene.set_model_test_mode(1):
+                              fail("Modular outfit failed: "+str(sex)+"/"+str(job))
                               return
-                          var bone_index: int=scene.find_character_head_bone(scene.avatar_skeleton)
-                          var old_rotation: Quaternion=scene.avatar_skeleton.get_bone_pose_rotation(bone_index)
-                          var head_before: Transform3D=real_heads[0].global_transform
-                          scene.avatar_skeleton.set_bone_pose_rotation(bone_index,old_rotation*Quaternion(Vector3.UP,0.25))
-                          scene.avatar_skeleton.force_update_all_bone_transforms()
-                          await process_frame
-                          var head_after: Transform3D=real_heads[0].global_transform
-                          scene.avatar_skeleton.set_bone_pose_rotation(bone_index,old_rotation)
-                          scene.avatar_skeleton.force_update_all_bone_transforms()
-                          if head_before.basis.is_equal_approx(head_after.basis):
-                              fail("Shared head does not follow animation: "+str(mode))
+                          if scene.model_test_root.find_children("*","Skeleton3D",true,false).size()!=1:
+                              fail("Modular outfit must use exactly one skeleton")
                               return
-                      for key in ["idle","walk","run","attack"]:
-                          var data: Dictionary=scene.read_uploaded_clip(key)
-                          var matches := 0
-                          for bone_name in scene.avatar_bones:
-                              if data["tracks"].has(scene.animation_bone_key(bone_name)):
-                                  matches+=1
-                          if matches<12:
-                              fail("New outfit lacks compatible "+key+" animation: "+str(mode))
+                          var visible_slots: Dictionary={}
+                          for part in scene.model_test_root.find_children("*","MeshInstance3D",true,false):
+                              if part.has_meta("modular_slot"):
+                                  visible_slots[part.get_meta("modular_slot")]=true
+                                  if part.skin==null or part.get_node_or_null(part.skeleton)!=scene.avatar_skeleton:
+                                      fail("Part is not bound to master skeleton")
+                                      return
+                          for slot in scene.ARMOR_PARTS:
+                              if not visible_slots.has(slot):
+                                  fail("Missing equipped slot: "+slot)
+                                  return
+                          scene.equipped.erase("Mask")
+                          scene.equipped.erase("Shirt")
+                          if not scene.set_model_test_mode(1):
+                              fail("Unequip restore failed")
                               return
-                  print("PASS: New Master, Mk07, Mk10 switching, shared head and all four animation tracks")
+                          for part in scene.model_test_root.find_children("*","MeshInstance3D",true,false):
+                              if part.get_meta("modular_slot","")=="Mask":
+                                  fail("Unequipped mask is still visible")
+                                  return
+                  scene.gender=0
+                  scene.equipped.clear()
+                  scene.set_model_test_mode(1)
+                  print("PASS: Male and female four-class modular outfits, single rig and unequip")
                   print("PASS: Imported rig idle arm lowering, walk/run bone motion, attack, dash, revive and death states")
               scene.bag.visible=true
               for preview_tab in [0,2,3]:
@@ -2305,11 +2296,15 @@ jobs:
               scene.gold=1000000
               scene.bag_items={}
               var offers=scene.shop_catalog()
-              if offers.size()!=10 or offers[0]["data"]["job"]!=2:
-                  fail("Armor class/full set filter invalid")
+              if offers.size()!=5:
+                  fail("Armor filter must show only five real parts")
                   return
-              if not scene.shop_buy_offer(offers[0],1) or scene.bag_items.size()!=5 or scene.gold!=995000:
-                  fail("Atomic armor set purchase invalid")
+              for offer in offers:
+                  if not scene.shop_buy_offer(offer,1):
+                      fail("Individual armor purchase failed")
+                      return
+              if scene.bag_items.size()!=5 or scene.gold!=995000:
+                  fail("Individual armor purchase balance invalid")
                   return
               for entry in scene.bag_items.values():
                   if scene.item_stackable(entry) or scene.normal_armor_data(scene.item_name(entry)).is_empty():
