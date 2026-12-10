@@ -651,6 +651,10 @@ const READY_CHARACTER_ROOT := "res://Assets/Characters/Ready/"
 const MODULAR_COLORS := ["Starter","Red","Blue","Green","Yellow"]
 const MODULAR_TIER_LEVEL := 10
 var modular_icon_cache: Dictionary = {}
+var armor_photo_cache: Dictionary = {}
+var armor_photo_queue: Array[String] = []
+var armor_photo_waiters: Dictionary = {}
+var armor_photo_busy := false
 var modular_size_cache: Dictionary = {}
 const NEW_MALE_ANIMATION_FILES := {"idle":"Idle.fbx","walk":"Walking.fbx","run":"Running.fbx","attack":"Standing Melee Combo Attack Ver. 3.fbx"}
 
@@ -3767,6 +3771,103 @@ func armor_icon(slot: String, job: int) -> Texture2D:
 	modular_icon_cache[key]=texture
 	return texture
 
+# Render the actual imported garment once, on demand. No 3D viewport per slot.
+# Keep the photographic thumbnail in memory and reuse it in bag, equipment and shop.
+func request_armor_photo(button: Button, slot: String, job: int, sex: int):
+	if job<1 or job>4 or DisplayServer.get_name()=="headless":
+		return
+	var path := modular_armor_path(job,sex,slot)
+	if path.is_empty() or not ResourceLoader.exists(path):
+		return
+	if armor_photo_cache.has(path):
+		button.icon=armor_photo_cache[path] as Texture2D
+		return
+	if not armor_photo_waiters.has(path):
+		armor_photo_waiters[path]=[]
+		armor_photo_queue.append(path)
+	var waiters: Array=armor_photo_waiters[path]
+	waiters.append(weakref(button))
+	if not armor_photo_busy:
+		armor_photo_busy=true
+		call_deferred("render_armor_photo_queue")
+
+func render_armor_photo_queue():
+	while not armor_photo_queue.is_empty() and is_inside_tree():
+		var path: String=armor_photo_queue.pop_front()
+		var photo: Texture2D=await render_armor_photo(path)
+		if photo!=null:
+			armor_photo_cache[path]=photo
+		var waiters: Array=armor_photo_waiters.get(path,[])
+		armor_photo_waiters.erase(path)
+		for entry in waiters:
+			var button := entry.get_ref() as Button
+			if is_instance_valid(button) and photo!=null:
+				button.icon=photo
+	armor_photo_busy=false
+
+func render_armor_photo(path: String) -> Texture2D:
+	var packed := load(path) as PackedScene
+	if packed==null:
+		return null
+	var model := packed.instantiate() as Node3D
+	if model==null:
+		return null
+	var viewport := SubViewport.new()
+	viewport.size=Vector2i(144,144)
+	viewport.own_world_3d=true
+	viewport.transparent_bg=true
+	viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
+	viewport.msaa_3d=Viewport.MSAA_2X
+	add_child(viewport)
+	var stage := Node3D.new()
+	viewport.add_child(stage)
+	stage.add_child(model)
+	var environment_node := WorldEnvironment.new()
+	var environment := Environment.new()
+	environment.background_mode=Environment.BG_COLOR
+	environment.background_color=Color(0,0,0,0)
+	environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color=Color("#e9efff")
+	environment.ambient_light_energy=0.75
+	environment_node.environment=environment
+	stage.add_child(environment_node)
+	var key_light := DirectionalLight3D.new()
+	stage.add_child(key_light)
+	key_light.rotation_degrees=Vector3(-32,-30,0)
+	key_light.light_energy=1.35
+	var rim_light := DirectionalLight3D.new()
+	stage.add_child(rim_light)
+	rim_light.rotation_degrees=Vector3(20,145,0)
+	rim_light.light_energy=0.55
+	var bounds := character_visual_bounds(model)
+	if not bounds.size.is_finite() or bounds.size.length()<0.00001:
+		viewport.queue_free()
+		return null
+	# Center and normalize only the preview parent, never the playable mesh.
+	var extent := maxf(bounds.size.x,maxf(bounds.size.y,bounds.size.z))
+	var scale_value := 1.0/maxf(extent,0.00001)
+	model.scale*=scale_value
+	model.position-=bounds.get_center()*scale_value
+	var camera := Camera3D.new()
+	stage.add_child(camera)
+	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+	camera.size=1.16
+	camera.near=0.01
+	camera.far=20.0
+	camera.position=Vector3(0.23,0.11,3.0)
+	camera.look_at(Vector3.ZERO)
+	camera.current=true
+	viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
+	await RenderingServer.frame_post_draw
+	var image := viewport.get_texture().get_image()
+	viewport.queue_free()
+	if image==null or image.is_empty():
+		return null
+	# A fully transparent readback can occur while the Web renderer is warming up.
+	if image.get_used_rect().size==Vector2i.ZERO:
+		return null
+	return ImageTexture.create_from_image(image)
+
 func style_armor_button(button: Button, item: String, chosen: bool, empty_slot: String=""):
 	var data := normal_armor_data(item)
 	var slot := str(data.get("slot",empty_slot))
@@ -3775,6 +3876,8 @@ func style_armor_button(button: Button, item: String, chosen: bool, empty_slot: 
 	var job := int(data.get("job",0))
 	button.text=""
 	button.icon=armor_icon(slot,job)
+	if not data.is_empty():
+		request_armor_photo(button,slot,job,gender)
 	button.expand_icon=true
 	button.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	var color := modular_class_color(job)
