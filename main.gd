@@ -3220,7 +3220,7 @@ func apply_gameplay_layout(extent: Vector2):
 		draw_hud_menu()
 	if is_instance_valid(gm_panel):
 		if layout_portrait:
-			fit_centered(gm_panel,Vector2(382,540),extent)
+			fit_centered(gm_panel,Vector2(382,590),extent)
 		else:
 			place_scaled(gm_panel,Vector2(w-550*k,94*k),k)
 	if is_instance_valid(death_overlay):
@@ -7034,7 +7034,14 @@ func create_gm_ui():
 	fixed_button(gm_panel,tr3("ทดสอบตาย","Test death","测试死亡"),Vector2(12,419),Vector2(174,52),gm_test_death)
 	fixed_button(gm_panel,tr3("ทดสอบ Dash","Test Dash","测试闪避"),Vector2(194,419),Vector2(176,52),gm_cycle_dash_level)
 	fixed_button(gm_panel,tr3("จำลองคนขอเทรด","Test incoming trade","测试收到交易请求"),Vector2(12,478),Vector2(358,48),gm_test_incoming_trade)
-	fixed_button(gm_panel,tr3("โหลดโมเดลชุดใหม่","Reload modular character","重新加载角色"),Vector2(12,530),Vector2(358,48),cycle_model_test)
+	var test_male := fixed_button(gm_panel,tr3("ทดสอบชาย","Test male","测试男性"),Vector2(12,530),Vector2(174,48),func(): gm_test_gender(0))
+	test_male.name="GMTestMale"
+	test_male.add_theme_stylebox_override("normal",flat(Color("#a83a40")))
+	test_male.add_theme_font_size_override("font_size",16)
+	var test_female := fixed_button(gm_panel,tr3("ทดสอบหญิง","Test female","测试女性"),Vector2(194,530),Vector2(176,48),func(): gm_test_gender(1))
+	test_female.name="GMTestFemale"
+	test_female.add_theme_stylebox_override("normal",flat(Color("#a35b86")))
+	test_female.add_theme_font_size_override("font_size",16)
 	gm_refresh_status()
 	gm_panel.hide()
 
@@ -7043,9 +7050,30 @@ func gm_allowed() -> bool:
 
 func gm_refresh_status():
 	if is_instance_valid(gm_status):
-		gm_status.text = str(CORE_JOB_NAMES[character_job])+" | Lv."+str(character_level)+" | Gold "+str(gold)
+		gm_status.text = (tr3("ชาย","Male","男") if gender==0 else tr3("หญิง","Female","女"))+" | "+str(CORE_JOB_NAMES[character_job])+" | Lv."+str(character_level)+" | G "+str(gold)
 	if is_instance_valid(gm_level_input):
 		gm_level_input.value = character_level
+
+# GM-only temporary gender switch. Keep gear, stats and character position.
+func gm_test_gender(sex: int) -> bool:
+	if not gm_allowed() or sex<0 or sex>1:
+		return false
+	var old_gender := gender
+	var old_hair := hair
+	gender=sex
+	hair=validated_hair_style(hair,gender)
+	if not set_model_test_mode(1):
+		gender=old_gender
+		hair=old_hair
+		return false
+	progression_debug_override=true
+	gm_refresh_status()
+	combat_message(tr3("ทดสอบโมเดลชาย","Testing male model","测试男性模型") if sex==0 else tr3("ทดสอบโมเดลหญิง","Testing female model","测试女性模型"))
+	if is_instance_valid(gm_panel):
+		gm_panel.hide()
+	if is_instance_valid(bag) and bag.visible:
+		draw_bag()
+	return true
 
 func gm_apply_profile(job: int, level: int, grant_weapons: bool) -> bool:
 	if not gm_allowed() or job<0 or job>4:
@@ -7093,6 +7121,8 @@ func gm_apply_profile(job: int, level: int, grant_weapons: bool) -> bool:
 		support_test_level = character_level
 	combat_health = max_health()
 	combat_energy = max_mana()
+	if old_job!=character_job and is_instance_valid(model_test_root):
+		set_model_test_mode(1)
 	refresh_weapon_model()
 	refresh_core_hud()
 	refresh_exp_ui()
