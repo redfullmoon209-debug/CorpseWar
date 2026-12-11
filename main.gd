@@ -7004,7 +7004,7 @@ func create_gm_ui():
 	gm_button.add_theme_stylebox_override("normal",flat(Color("#875e36")))
 	gm_panel = Panel.new()
 	gm_panel.add_theme_stylebox_override("panel",flat(Color(0.12,0.16,0.18,0.96)))
-	at(ui,gm_panel,Vector2(730,94),Vector2(382,590))
+	at(ui,gm_panel,Vector2(730,94),Vector2(382,644))
 	label_at(gm_panel,tr3("GM · โหมดทดสอบ ไม่บันทึก","GM · Unsaved sandbox","GM · 不保存的沙盒"),Vector2(12,6),Vector2(320,32))
 	fixed_button(gm_panel,"X",Vector2(332,8),Vector2(38,34),toggle_gm_panel)
 	gm_status = label_at(gm_panel,"",Vector2(12,42),Vector2(358,32))
@@ -7042,6 +7042,13 @@ func create_gm_ui():
 	test_female.name="GMTestFemale"
 	test_female.add_theme_stylebox_override("normal",flat(Color("#a35b86")))
 	test_female.add_theme_font_size_override("font_size",16)
+	var prev_hair := fixed_button(gm_panel,"<",Vector2(12,584),Vector2(76,48),func(): gm_cycle_hair(-1))
+	prev_hair.name="GMHairPrevious"
+	var hair_label := label_at(gm_panel,"",Vector2(94,584),Vector2(194,48))
+	hair_label.name="GMHairLabel"
+	hair_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	var next_hair := fixed_button(gm_panel,">",Vector2(294,584),Vector2(76,48),func(): gm_cycle_hair(1))
+	next_hair.name="GMHairNext"
 	gm_refresh_status()
 	gm_panel.hide()
 
@@ -7053,6 +7060,31 @@ func gm_refresh_status():
 		gm_status.text = (tr3("ชาย","Male","男") if gender==0 else tr3("หญิง","Female","女"))+" | "+str(CORE_JOB_NAMES[character_job])+" | Lv."+str(character_level)+" | G "+str(gold)
 	if is_instance_valid(gm_level_input):
 		gm_level_input.value = character_level
+	if is_instance_valid(gm_panel):
+		var hair_label := gm_panel.get_node_or_null("GMHairLabel") as Label
+		if hair_label!=null:
+			hair_label.text=tr3("ทรงผม ","Hair ","发型 ")+str(hair)
+		var styles := available_hair_styles(gender)
+		for button_name in ["GMHairPrevious","GMHairNext"]:
+			var hair_button := gm_panel.get_node_or_null(button_name) as Button
+			if hair_button!=null:
+				hair_button.disabled=styles.size()<2
+
+func gm_cycle_hair(direction: int) -> bool:
+	if not gm_allowed():
+		return false
+	var styles := available_hair_styles(gender)
+	if styles.size()<2:
+		return false
+	var old_hair := hair
+	var index := styles.find(validated_hair_style(hair,gender))
+	hair=styles[posmod(index+direction,styles.size())]
+	if not set_model_test_mode(1):
+		hair=old_hair
+		return false
+	progression_debug_override=true
+	gm_refresh_status()
+	return true
 
 # GM-only temporary gender switch. Keep gear, stats and character position.
 func gm_test_gender(sex: int) -> bool:
