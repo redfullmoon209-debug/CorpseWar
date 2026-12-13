@@ -1,0 +1,43 @@
+{
+  "Male": {
+    "parts": [
+      "Boot_L",
+      "Boot_R",
+      "Bracer_L",
+      "Bracer_R",
+      "Chest",
+      "Glove_L",
+      "Glove_R",
+      "Mask",
+      "Pants",
+      "Shoulder_Cloth_L",
+      "Shoulder_Cloth_R",
+      "Shoulder_L",
+      "Shoulder_R",
+      "Waist_Cloth_L",
+      "Waist_Cloth_R"
+    ],
+    "joints": 65,
+    "bytes": 1873388
+  },
+  "Female": {
+    "parts": [
+      "Boot_L",
+      "Boot_R",
+      "Bracer_L",
+      "Bracer_R",
+      "Chest",
+      "Glove_L",
+      "Glove_R",
+      "Shoulder_Cloth_L",
+      "Shoulder_Cloth_R",
+      "Shoulder_L",
+      "Shoulder_R",
+      "Skirt",
+      "Waist_Cloth_L",
+      "Waist_Cloth_R"
+    ],
+    "joints": 57,
+    "bytes": 1534008
+  }
+}
