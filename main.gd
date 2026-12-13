@@ -2150,7 +2150,7 @@ func modular_armor_path(job: int, sex: int, part: String) -> String:
 func freeset_piece_slot(part: MeshInstance3D) -> String:
 	# GLB manifest names; importer can append a numeric suffix.
 	for raw in [str(part.name),str(part.mesh.resource_name) if part.mesh!=null else ""]:
-		var key := raw.to_lower().replace("_","").replace(" ","").replace("-","")
+		var key: String = str(raw).to_lower().replace("_","").replace(" ","").replace("-","")
 		if key.begins_with("mask"):
 			return "Mask"
 		if key.begins_with("boot"):
