@@ -1,10 +1,10 @@
 name: Godot Web
 on:
   push:
-    branches: [main]
+    branches: [main, asset-migration/latest-freeset]
   workflow_dispatch:
 concurrency:
-  group: corpsewar-pages
+  group: corpsewar-pages-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -83,10 +83,20 @@ jobs:
           func verify():
               var paths: Array[String]=[]
               for sex in ["Male","Female"]:
-                  paths.append("res://Master/"+sex+"_Master_Head.glb")
-                  for folder in ["Starter","Red","Blue","Green","Yellow"]:
-                      for slot in (["Shirt","Gloves","Pants","Boots"] if folder=="Starter" else ["Mask","Shirt","Gloves","Pants","Boots"]):
-                          paths.append("res://"+folder+"/"+sex+"_"+folder+"_"+slot+".glb")
+                  for part in ["Head","shirt","hand","pant","boot"]:
+                      paths.append("res://"+sex+"_slip/"+sex+"_"+part+".glb")
+                  paths.append("res://CorpseWar_FreeSet_Armor_Only/FreeSet_"+sex+".glb")
+              for job in ["Striker","Ranger","Catalyst","Specialist"]:
+                  paths.append("res://CorpseWar_FreeSet_Armor_Only/"+job+"_Mask.glb")
+                  for suffix in ["_BaseColor.jpg","_MetalRough.png"]:
+                      if not ResourceLoader.exists("res://CorpseWar_FreeSet_Armor_Only/Textures/"+job+suffix):
+                          push_error("Missing FreeSet class texture: "+job+suffix)
+                          quit(1)
+                          return
+              if not ResourceLoader.exists("res://CorpseWar_FreeSet_Armor_Only/Textures/Shared_Normal.png"):
+                  push_error("Missing FreeSet normal texture")
+                  quit(1)
+                  return
               for path in paths:
                   var packed := load(path) as PackedScene
                   if packed==null:
@@ -409,6 +419,15 @@ jobs:
                                   visible_slots[part.get_meta("modular_slot")]=true
                                   if part.skin==null or part.get_node_or_null(part.skeleton)!=scene.avatar_skeleton:
                                       fail("Part is not bound to master skeleton")
+                                      return
+                          for part in scene.model_test_root.find_children("*","MeshInstance3D",true,false):
+                              if part.get_meta("modular_slot","") in ["Shirt","Gloves","Pants","Boots"]:
+                                  var mat = part.material_override
+                                  if not mat is StandardMaterial3D or mat.albedo_texture==null or mat.normal_texture==null or mat.metallic_texture==null or mat.roughness_texture==null:
+                                      fail("FreeSet class texture not bound: "+str(sex)+"/"+str(job))
+                                      return
+                                  if not str(mat.albedo_texture.resource_path).ends_with(str(scene.CORE_JOB_NAMES[job])+"_BaseColor.jpg"):
+                                      fail("Incorrect FreeSet class texture: "+str(job))
                                       return
                           for slot in scene.ARMOR_PARTS:
                               if not visible_slots.has(slot):
@@ -2433,6 +2452,7 @@ jobs:
         with:
           path: build
   deploy:
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     environment:
