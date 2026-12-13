@@ -39,5 +39,19 @@
     ],
     "joints": 57,
     "bytes": 1534008
+  },
+  "MaskVariants": [
+    "Striker_Mask.glb",
+    "Ranger_Mask.glb",
+    "Catalyst_Mask.glb",
+    "Specialist_Mask.glb"
+  ],
+  "MaskIntegration": {
+    "source": "Red/Male_Red_Mask.glb",
+    "source_sha": "066f8559e216d030453569b18770528ce84f56e2",
+    "hide_existing_male_mask": true,
+    "female_fit_verified": false,
+    "animation_verified": false,
+    "notes": "Use separately as equipment Mask slot; verify fit and skeleton for each gender. Ranger warm orange/brown matches existing FreeSet texture."
   }
 }
