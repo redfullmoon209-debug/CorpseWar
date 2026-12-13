@@ -2126,15 +2126,59 @@ func ready_outfit_path(job: int, sex: int, tier: int) -> String:
 	var sex_name := "Male" if sex==0 else "Female"
 	return READY_CHARACTER_ROOT+sex_name+"/"+str(CORE_JOB_NAMES[job])+"_"+sex_name+"_Mk%02d.glb"%tier
 
+const FREESET_ROOT := "res://CorpseWar_FreeSet_Armor_Only/"
+const FREESET_JOBS := ["", "Striker", "Ranger", "Catalyst", "Specialist"]
+
 func modular_path(sex: int, folder: String, suffix: String) -> String:
 	var prefix := "Male" if sex==0 else "Female"
+	if folder=="Master":
+		return "res://"+prefix+"_slip/"+prefix+"_Head.glb"
+	if folder=="Starter":
+		var base_files := {"Starter_Shirt":"shirt","Starter_Gloves":"hand","Starter_Pants":"pant","Starter_Boots":"boot"}
+		return "res://"+prefix+"_slip/"+prefix+"_"+str(base_files.get(suffix,""))+".glb"
 	return "res://"+folder+"/"+prefix+"_"+suffix+".glb"
 
 func modular_armor_path(job: int, sex: int, part: String) -> String:
-	if job<1 or job>4:
+	if job<1 or job>4 or sex<0 or sex>1:
 		return ""
-	var color_name: String=MODULAR_COLORS[job]
-	return modular_path(sex,color_name,color_name+"_"+part)
+	if part=="Mask":
+		return FREESET_ROOT+str(FREESET_JOBS[job])+"_Mask.glb"
+	if not part in ["Shirt","Gloves","Pants","Boots"]:
+		return ""
+	return FREESET_ROOT+("FreeSet_Male.glb" if sex==0 else "FreeSet_Female.glb")
+
+func freeset_piece_slot(part: MeshInstance3D) -> String:
+	# GLB manifest names; importer can append a numeric suffix.
+	for raw in [str(part.name),str(part.mesh.resource_name) if part.mesh!=null else ""]:
+		var key: String = str(raw).to_lower().replace("_","").replace(" ","").replace("-","")
+		if key.begins_with("mask"):
+			return "Mask"
+		if key.begins_with("boot"):
+			return "Boots"
+		if key.begins_with("glove") or key.begins_with("bracer"):
+			return "Gloves"
+		if key.begins_with("pants") or key.begins_with("skirt") or key.begins_with("waistcloth"):
+			return "Pants"
+		if key.begins_with("chest") or key.begins_with("shoulder"):
+			return "Shirt"
+	return ""
+
+func freeset_material(job: int) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	var root := FREESET_ROOT+"Textures/"
+	var name_prefix: String=str(FREESET_JOBS[job])
+	mat.albedo_texture=load(root+name_prefix+"_BaseColor.jpg") as Texture2D
+	mat.normal_enabled=true
+	mat.normal_texture=load(root+"Shared_Normal.png") as Texture2D
+	mat.normal_scale=0.57
+	var packed := load(root+name_prefix+"_MetalRough.png") as Texture2D
+	mat.metallic=1.0
+	mat.metallic_texture=packed
+	mat.metallic_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_BLUE
+	mat.roughness=1.0
+	mat.roughness_texture=packed
+	mat.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	return mat
 
 func modular_part_path(sex: int, slot: String, gear: Dictionary) -> String:
 	var item := item_name(gear.get(slot,""))
@@ -2154,7 +2198,7 @@ func modular_find_skeleton(node: Node3D) -> Skeleton3D:
 
 # Preserve the original mesh transform, UVs, materials, weights and bind data.
 # Map each skin bind by bone name rather than index (some exports have an extra neutral joint).
-func modular_attach_part(visual: Node3D, target: Skeleton3D, path: String, slot: String) -> bool:
+func modular_attach_part(visual: Node3D, target: Skeleton3D, path: String, slot: String, job: int=0) -> bool:
 	if path.is_empty() or not ResourceLoader.exists(path):
 		return false
 	var packed := load(path) as PackedScene
@@ -2172,10 +2216,18 @@ func modular_attach_part(visual: Node3D, target: Skeleton3D, path: String, slot:
 	for i in range(target.get_bone_count()):
 		mapping[animation_bone_key(str(target.get_bone_name(i)))]=i
 	var pieces: Array[MeshInstance3D]=[]
+	var shared_armor := path.begins_with(FREESET_ROOT+"FreeSet_")
+	var armor_material: StandardMaterial3D
+	if shared_armor and job>=1 and job<=4:
+		armor_material=freeset_material(job)
 	for node in source.find_children("*","MeshInstance3D",true,false):
 		var part := node as MeshInstance3D
 		if part.mesh==null or part.skin==null:
 			continue
+		if shared_armor and freeset_piece_slot(part)!=slot:
+			continue
+		if armor_material!=null:
+			part.material_override=armor_material
 		var new_skin := part.skin.duplicate() as Skin
 		var valid := true
 		for b in range(new_skin.get_bind_count()):
@@ -2190,7 +2242,12 @@ func modular_attach_part(visual: Node3D, target: Skeleton3D, path: String, slot:
 			var new_id := target.find_bone(source_rig.get_bone_name(old_id))
 			if new_id<0:
 				new_id=int(mapping.get(old_key,-1))
-			if new_id<0 and old_key.begins_with("neutral"):
+			# Masks are rigid head accessories. The source mask has a male
+			# rig including finger joints absent from the female rig.
+			# Preserve each bind's rest transform but follow the target head.
+			if slot=="Mask" and path.begins_with(FREESET_ROOT) and gender==1:
+				new_id=int(mapping.get("head",-1))
+			elif new_id<0 and old_key.begins_with("neutral"):
 				new_id=int(mapping.get("neutralbone",0))
 			if new_id<0:
 				valid=false
@@ -2260,9 +2317,13 @@ func attach_character_asset(parent: Node3D, _path: String) -> Node3D:
 		for child in target.get_children():
 			if child.has_meta("modular_slot") and child.get_meta("modular_slot")==slot:
 				old.append(child)
-		if modular_attach_part(visual,target,wanted,slot):
+		var armor_data := normal_armor_data(item_name(equipped.get(slot,"")))
+		if modular_attach_part(visual,target,wanted,slot,int(armor_data.get("job",0))):
 			for child in old:
 				child.free()
+		else:
+			visual.free()
+			return null
 	var unit_scale := 1.9/bounds.size.y
 	visual.scale=Vector3.ONE*unit_scale
 	visual.position=-Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)*unit_scale
@@ -3779,6 +3840,7 @@ func request_armor_photo(button: Button, slot: String, job: int, sex: int):
 	var path := modular_armor_path(job,sex,slot)
 	if path.is_empty() or not ResourceLoader.exists(path):
 		return
+	path+="|"+slot+"|"+str(job)
 	if armor_photo_cache.has(path):
 		button.icon=armor_photo_cache[path] as Texture2D
 		return
@@ -3806,12 +3868,22 @@ func render_armor_photo_queue():
 	armor_photo_busy=false
 
 func render_armor_photo(path: String) -> Texture2D:
-	var packed := load(path) as PackedScene
+	var request := path.split("|")
+	var asset_path: String=request[0]
+	var packed := load(asset_path) as PackedScene
 	if packed==null:
 		return null
 	var model := packed.instantiate() as Node3D
 	if model==null:
 		return null
+	if asset_path.begins_with(FREESET_ROOT+"FreeSet_") and request.size()==3:
+		var mat := freeset_material(int(request[2]))
+		for node in model.find_children("*","MeshInstance3D",true,false):
+			var part := node as MeshInstance3D
+			if freeset_piece_slot(part)!=request[1]:
+				part.free()
+			else:
+				part.material_override=mat
 	var viewport := SubViewport.new()
 	viewport.size=Vector2i(144,144)
 	viewport.own_world_3d=true
