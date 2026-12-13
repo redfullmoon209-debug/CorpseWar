@@ -2242,7 +2242,12 @@ func modular_attach_part(visual: Node3D, target: Skeleton3D, path: String, slot:
 			var new_id := target.find_bone(source_rig.get_bone_name(old_id))
 			if new_id<0:
 				new_id=int(mapping.get(old_key,-1))
-			if new_id<0 and old_key.begins_with("neutral"):
+			# Masks are rigid head accessories. The source mask has a male
+			# rig including finger joints absent from the female rig.
+			# Preserve each bind's rest transform but follow the target head.
+			if slot=="Mask" and path.begins_with(FREESET_ROOT) and gender==1:
+				new_id=int(mapping.get("head",-1))
+			elif new_id<0 and old_key.begins_with("neutral"):
 				new_id=int(mapping.get("neutralbone",0))
 			if new_id<0:
 				valid=false
