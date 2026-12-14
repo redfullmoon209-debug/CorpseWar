@@ -797,6 +797,7 @@ func prepare_gm_sandbox():
 	load_character({"name":"GM Test","level":1,"exp":0,"job":0,"gender":0,"gold":0})
 	gm_sandbox_mode = true
 	progression_debug_override = true
+	hair = 0 # GM male starts bald; keep all hairstyle assets.
 
 func enter_gm_sandbox():
 	if active:
@@ -1985,7 +1986,7 @@ func tint_character_hair(root_node: Node3D, value: Color):
 		part.material_override=mat
 
 func attach_male_hair(visual: Node3D, body_bounds: AABB) -> Node3D:
-	if gender!=0:
+	if gender!=0 or hair==0:
 		return null
 	var path := male_hair_path(validated_hair_style(hair,0))
 	if not ResourceLoader.exists(path):
@@ -2327,7 +2328,8 @@ func attach_character_asset(parent: Node3D, _path: String) -> Node3D:
 	var unit_scale := 1.9/bounds.size.y
 	visual.scale=Vector3.ONE*unit_scale
 	visual.position=-Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)*unit_scale
-	modular_attach_part(visual,target,modular_path(gender,"Hair","Hair_%02d"%validated_hair_style(hair,gender)),"Hair")
+	if not (gender==0 and hair==0):
+		modular_attach_part(visual,target,modular_path(gender,"Hair","Hair_%02d"%validated_hair_style(hair,gender)),"Hair")
 	tint_character_hair(visual,hair_color)
 	return visual
 
@@ -7135,21 +7137,29 @@ func gm_refresh_status():
 	if is_instance_valid(gm_panel):
 		var hair_label := gm_panel.get_node_or_null("GMHairLabel") as Label
 		if hair_label!=null:
-			hair_label.text=tr3("ทรงผม ","Hair ","发型 ")+str(hair)
-		var styles := available_hair_styles(gender)
+			hair_label.text=tr3("หัวโล้น","Bald","光头") if gender==0 and hair==0 else tr3("ทรงผม ","Hair ","发型 ")+str(hair)
+		var styles := gm_hair_styles(gender)
 		for button_name in ["GMHairPrevious","GMHairNext"]:
 			var hair_button := gm_panel.get_node_or_null(button_name) as Button
 			if hair_button!=null:
 				hair_button.disabled=styles.size()<2
 
+func gm_hair_styles(sex: int) -> Array[int]:
+	var styles := available_hair_styles(sex)
+	if sex==0:
+		styles.push_front(0)
+	return styles
+
 func gm_cycle_hair(direction: int) -> bool:
 	if not gm_allowed():
 		return false
-	var styles := available_hair_styles(gender)
+	var styles := gm_hair_styles(gender)
 	if styles.size()<2:
 		return false
 	var old_hair := hair
-	var index := styles.find(validated_hair_style(hair,gender))
+	var index := styles.find(hair)
+	if index<0:
+		index=0
 	hair=styles[posmod(index+direction,styles.size())]
 	if not set_model_test_mode(1):
 		hair=old_hair
@@ -7165,7 +7175,7 @@ func gm_test_gender(sex: int) -> bool:
 	var old_gender := gender
 	var old_hair := hair
 	gender=sex
-	hair=validated_hair_style(hair,gender)
+	hair=0 if gender==0 else validated_hair_style(hair,gender)
 	if not set_model_test_mode(1):
 		gender=old_gender
 		hair=old_hair
