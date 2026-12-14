@@ -3010,6 +3010,10 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 			leveling_preview = preload("res://ruined_frontier.gd").new()
 			leveling_preview.name = "RuinedFrontier"
 			training_map.add_child(leveling_preview)
+			for kind in range(10):
+				for slot in range(11):
+					spawn_mob(leveling_preview.call("spawn_point",kind,slot),kind,1.8 if slot==10 else 1.0)
+			spawn_mob(leveling_preview.call("surface",0,-190,0.075),10,4.5)
 			for child in old_world.get_children():
 				if child is WorldEnvironment:
 					field_environment = child.environment
@@ -3083,7 +3087,7 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 
 func map_walk_limit() -> float:
 	if in_leveling_preview:
-		return 224.0
+		return 225.0
 	if in_obsidian_arena:
 		return 19.0
 	return 29.0 if in_training_map else 224.0
@@ -3122,10 +3126,13 @@ func spawn_mob(pos: Vector3, kind: int, size_factor: float, practice := false):
 	world.add_child(mob)
 	mob.position = pos
 	var c := Color("#b89a61") if practice else Color.from_hsv(float(kind)/11.0,0.6,0.72)
-	mesh(mob,Vector3(0.9+kind*0.04,1.2,0.6),Vector3(0,0.7,0),c,kind%2==0)
-	mesh(mob,Vector3(0.65,0.65,0.65),Vector3(0,1.65,0),c.lightened(0.15),true)
-	for side in [-1,1]:
-		mesh(mob,Vector3(0.25,0.85,0.25),Vector3(side*0.5,0.9,0),c)
+	if in_leveling_preview and is_instance_valid(leveling_preview):
+		leveling_preview.call("infected",mob,kind)
+	else:
+		mesh(mob,Vector3(0.9+kind*0.04,1.2,0.6),Vector3(0,0.7,0),c,kind%2==0)
+		mesh(mob,Vector3(0.65,0.65,0.65),Vector3(0,1.65,0),c.lightened(0.15),true)
+		for side in [-1,1]:
+			mesh(mob,Vector3(0.25,0.85,0.25),Vector3(side*0.5,0.9,0),c)
 	mob.scale = Vector3.ONE*size_factor
 	var level := 1 if practice else (100 if kind==10 else (kind+1)*10)
 	var profile := reference_mob_profile(level,"world_boss" if kind==10 else ("elite" if size_factor>1.0 else "normal"))
@@ -3149,10 +3156,14 @@ func spawn_mob(pos: Vector3, kind: int, size_factor: float, practice := false):
 	mob.set_meta("attack_damage",12 if practice else int(profile["damage"]))
 	var label := Label3D.new()
 	label.name = "CombatHP"
+	if in_leveling_preview:
+		label.visibility_range_end = 19 if kind!=10 else 55
+		label.pixel_size = 0.006
 	label.text = title+"  "+str(max_hp)+"/"+str(max_hp)
 	label.position.y = 2.4
 	label.font_size = 28
-	label.pixel_size = 0.008
+	if not in_leveling_preview:
+		label.pixel_size = 0.008
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	mob.add_child(label)
 	var warning := MeshInstance3D.new()
@@ -7435,6 +7446,12 @@ func create_gm_ui():
 	hair_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	var next_hair := fixed_button(gm_panel,">",Vector2(294,584),Vector2(76,48),func(): gm_cycle_hair(1))
 	next_hair.name="GMHairNext"
+	var metro_button := fixed_button(gm_panel,tr3("มหานครร้าง","Metro","废城"),Vector2(194,165),Vector2(176,40),func():
+		if in_leveling_preview or not in_training_map:
+			if switch_training_map(not in_leveling_preview,false,not in_leveling_preview):
+				gm_panel.hide()
+	)
+	metro_button.name = "GMMetropolis"
 	gm_refresh_status()
 	gm_panel.hide()
 
@@ -7806,7 +7823,7 @@ func receive_player_damage(raw_damage: float, attacker: String, source_type: Str
 			player_statuses[key] = (2.0 if key=="root" else 1.5) if pvp else float(statuses[key])
 			motion_duration=0.0
 			motion_attack.clear()
-			player.position.y=0.0
+			player.position.y=leveling_preview.call("floor_y",player.position.x,player.position.z) if in_leveling_preview else 0.0
 			cancel_pointer_move()
 			if key=="stun":
 				cancel_revive()
@@ -7874,7 +7891,7 @@ func enter_player_death(attacker: String, source_type: String, damage: int):
 	support_queue.clear()
 	motion_duration = 0.0
 	motion_attack.clear()
-	player.position.y = 0.0
+	player.position.y = leveling_preview.call("floor_y",player.position.x,player.position.z) if in_leveling_preview else 0.0
 	player.rotation.z = PI/2.0
 	move_axis = Vector2.ZERO
 	move_id = -1
@@ -7923,6 +7940,8 @@ func recover_player(destination: Vector3, fraction: float = 1.0, from_support: b
 	if is_instance_valid(gm_button):
 		gm_button.show()
 	player.position = Vector3(destination.x,0.0,destination.z)
+	if in_leveling_preview:
+		player.position = leveling_preview.call("walk_position",player.position,player.position)
 	player.rotation.z = 0.0
 	for part in legs+arms:
 		part.rotation = Vector3.ZERO
@@ -7990,6 +8009,7 @@ func mob_combat_tick(delta: float):
 			continue
 		var rooted := float(mob.get_meta("cc_root",0.0))>0.0
 		var spawn: Vector3 = mob.get_meta("spawn_pos")
+		var before := mob.position
 		var offset := player.position-mob.position
 		offset.y = 0.0
 		var distance_to_player := offset.length()
@@ -8027,6 +8047,8 @@ func mob_combat_tick(delta: float):
 			if not rooted:
 				mob.position = mob.position.move_toward(spawn,3.0*delta)
 			mob.set_meta("attack_wait",1.2)
+		if in_leveling_preview and before!=mob.position:
+			mob.position = leveling_preview.call("walk_position",mob.position,before)
 
 func combat_tick(delta: float):
 	tick_trade_request(delta)
@@ -8287,8 +8309,9 @@ func update_camera():
 	if in_leveling_preview and is_instance_valid(leveling_preview):
 		var desired := camera.global_position
 		var safe_position: Vector3 = leveling_preview.call("camera_end",rig.global_position,desired)
-		if safe_position.distance_to(rig.global_position)>0.25:
-			camera.global_position = safe_position
+		if safe_position.distance_to(rig.global_position)<0.05:
+			safe_position = rig.global_position.lerp(desired,0.1/maxf(distance,0.1))
+		camera.global_position = safe_position
 	camera.look_at(rig.global_position)
 
 # Reflow independent logical panels into two vertical regions, preserving control signals.
@@ -9490,6 +9513,8 @@ func apply_device_graphics():
 			if is_instance_valid(unit):
 				unit.visible=bool(device_settings["players"])
 	if is_instance_valid(camera):
+		if in_leveling_preview and is_instance_valid(leveling_preview):
+			leveling_preview.call("set_quality",quality)
 		camera.far=float([1250.0,1500.0,1750.0][quality]) if in_leveling_preview else float([180.0,320.0,500.0][quality])
 	if is_instance_valid(target_minimap):
 		refresh_target_map()
