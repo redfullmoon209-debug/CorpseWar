@@ -375,6 +375,9 @@ func ridge(radius: float,width: float,height: float,base_color: Color,phase: flo
 				c = c.lerp(Color("#939bb1"),0.24 if layers[2][i].y>height*0.66 else 0.04)
 			quad(layers[j][i],layers[j][k],layers[j+1][k],layers[j+1][i],c)
 
+func ground_quad(x: float,z: float,w: float,d: float,y: float,col: Color):
+	quad(Vector3(x-w/2,y,z-d/2),Vector3(x-w/2,y,z+d/2),Vector3(x+w/2,y,z+d/2),Vector3(x+w/2,y,z-d/2),col,1)
+
 func far_world():
 	# Continuous exterior land, never inside the playable square.
 	ground_quad(0,-722.5,1440,995,-3.0,Color("#42494b"))
