@@ -2162,9 +2162,9 @@ jobs:
                           for part in scene.ARMOR_PARTS:
                               var base_name: String=scene.normal_armor_name(gear_job,gear_lv,part)
                               scene.equipped[part]=scene.special_name(base_name,gear_lv,rarity_check,0)
-                          var expected: Array=scene.ARMOR_BASE[tier_check]
+                          var phase_expected: Array=scene.ARMOR_BASE[tier_check]
                           var factor: float=float(scene.ARMOR_RARITY[rarity_check-1])
-                          if scene.equipment_stat("DEF")!=roundi(float(expected[0])*factor) or scene.equipment_stat("HP")!=roundi(float(expected[1])*factor) or scene.equipment_stat("MP")!=roundi(float(expected[2])*factor) or scene.equipment_stat("ATK")!=0.0 or scene.equipment_stat("CHEM_ATK")!=0.0:
+                          if scene.equipment_stat("DEF")!=roundi(float(phase_expected[0])*factor) or scene.equipment_stat("HP")!=roundi(float(phase_expected[1])*factor) or scene.equipment_stat("MP")!=roundi(float(phase_expected[2])*factor) or scene.equipment_stat("ATK")!=0.0 or scene.equipment_stat("CHEM_ATK")!=0.0:
                               fail("Phase 1 armor budget mismatch")
                               return
                   if scene.can_equip_item(scene.normal_armor_name(gear_job,110,"Shirt")):
