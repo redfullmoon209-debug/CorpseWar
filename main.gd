@@ -3126,10 +3126,13 @@ func spawn_mob(pos: Vector3, kind: int, size_factor: float, practice := false):
 	world.add_child(mob)
 	mob.position = pos
 	var c := Color("#b89a61") if practice else Color.from_hsv(float(kind)/11.0,0.6,0.72)
-	mesh(mob,Vector3(0.9+kind*0.04,1.2,0.6),Vector3(0,0.7,0),c,kind%2==0)
-	mesh(mob,Vector3(0.65,0.65,0.65),Vector3(0,1.65,0),c.lightened(0.15),true)
-	for side in [-1,1]:
-		mesh(mob,Vector3(0.25,0.85,0.25),Vector3(side*0.5,0.9,0),c)
+	if in_leveling_preview and is_instance_valid(leveling_preview):
+		leveling_preview.call("infected",mob,kind)
+	else:
+		mesh(mob,Vector3(0.9+kind*0.04,1.2,0.6),Vector3(0,0.7,0),c,kind%2==0)
+		mesh(mob,Vector3(0.65,0.65,0.65),Vector3(0,1.65,0),c.lightened(0.15),true)
+		for side in [-1,1]:
+			mesh(mob,Vector3(0.25,0.85,0.25),Vector3(side*0.5,0.9,0),c)
 	mob.scale = Vector3.ONE*size_factor
 	var level := 1 if practice else (100 if kind==10 else (kind+1)*10)
 	var profile := reference_mob_profile(level,"world_boss" if kind==10 else ("elite" if size_factor>1.0 else "normal"))
@@ -3153,10 +3156,14 @@ func spawn_mob(pos: Vector3, kind: int, size_factor: float, practice := false):
 	mob.set_meta("attack_damage",12 if practice else int(profile["damage"]))
 	var label := Label3D.new()
 	label.name = "CombatHP"
+	if in_leveling_preview:
+		label.visibility_range_end = 19 if kind!=10 else 55
+		label.pixel_size = 0.006
 	label.text = title+"  "+str(max_hp)+"/"+str(max_hp)
 	label.position.y = 2.4
 	label.font_size = 28
-	label.pixel_size = 0.008
+	if not in_leveling_preview:
+		label.pixel_size = 0.008
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	mob.add_child(label)
 	var warning := MeshInstance3D.new()

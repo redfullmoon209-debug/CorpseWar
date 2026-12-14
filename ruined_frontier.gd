@@ -137,6 +137,8 @@ func flush_stone(title: String):
 	var mi = MeshInstance3D.new()
 	mi.name = title
 	mi.mesh = m
+	if title.begins_with("DeadCity") or title=="MountainHorizons" or title.begins_with("Forbidden"):
+		mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.material_override = stone_shader
 	add_child(mi)
 	vertices = PackedVector3Array()
@@ -360,7 +362,7 @@ func boss_zone():
 	for x in [-13,13]:
 		lamp(x,-208,0,true)
 		lamp(x,-176,PI,true)
-	plaque("CONTAINMENT  /  RESTRICTED",0,4.4,-218,Color("#ed5444"),0.9)
+	plaque("CONTAINMENT  /  RESTRICTED",0,5.1,-217.16,Color("#ed5444"),0.69)
 	var start = vertices.size()
 	box(0,5.2,-218,20,1.3,1.5,FRAME)
 	for x in [-11,11]:
@@ -371,23 +373,23 @@ func boss_zone():
 	flush_stone("ContainmentBossDistrict")
 
 func ridge(radius: float,width: float,height: float,base_color: Color,phase: float):
-	var count = 104
+	var count = 280
 	var layers = []
-	for j in range(5):
+	for j in range(9):
 		var row = []
 		for i in range(count):
 			var a = i*TAU/count
-			var wave = 0.48+0.29*sin(a*9+phase)+0.15*sin(a*17-phase)+0.08*sin(a*41)
-			var y = -16.0+height*(maxf(0.14,wave))*(1.0-absf(j-2.0)/2.15)
-			var r = radius+(j-2)*width/4.0+sin(a*13+phase)*width*0.12
+			var wave = 0.48+0.29*sin(a*9+phase)+0.15*sin(a*17-phase)+0.08*sin(a*41)+0.034*sin(a*87+phase+j*.3)+rand_unit()*.036
+			var y = -16.0+height*(maxf(0.14,wave))*(1.0-absf(j-4.0)/4.15)
+			var r = radius+(j-4)*width/8.0+sin(a*13+phase)*width*0.12
 			row.append(polar(r,a,y))
 		layers.append(row)
-	for j in range(4):
+	for j in range(8):
 		for i in range(count):
 			var k = (i+1)%count
 			var c = tint(base_color,0.42)
 			if j==1 or j==2:
-				c = c.lerp(Color("#939bb1"),0.24 if layers[2][i].y>height*0.66 else 0.04)
+				c = c.lerp(Color("#939bb1"),0.09 if layers[4][i].y>height*0.66 else 0.04)
 			quad(layers[j][i],layers[j][k],layers[j+1][k],layers[j+1][i],c)
 
 func ground_quad(x: float,z: float,w: float,d: float,y: float,col: Color):
@@ -444,6 +446,7 @@ func smoke(x: float,z: float):
 	p.position = surface(x,z,0.6)
 	p.amount = 28
 	p.lifetime = 5.5
+	p.preprocess = 5
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 	p.emission_sphere_radius = 0.45
 	p.direction = Vector3(0.28,1,0.12)
@@ -508,7 +511,7 @@ func _ready():
 				continue
 			var floors = 3+int(rand_unit()*6)+int(Vector2(x,z).length()/115.0)
 			var district = posmod(row*7+col*11,10)
-			var tx = x-8.0 if col!=-4 else x-4.0
+			var tx = x-8.0 if col!=-4 else x-5.0
 			building(tx,z,13,17,floors,district,true)
 			if district in [1,4,7]:
 				tower(x+9,z-6,12,14,36+floors*3,district)
@@ -533,7 +536,7 @@ func _ready():
 		var p = courts[i]
 		wreck(p.x+8.0,p.y-7.0,PI/2,i)
 		barrier(p.x-8.0,p.y+8.0,0)
-		plaque("SECTOR %02d"%(i+1),p.x,2.0,p.y+10.0,PALE,0.45)
+
 	for pos in [Vector2(-55,-42),Vector2(58,79),Vector2(116,-93),Vector2(-123,104),Vector2(4,-174)]:
 		hazard_light(pos.x,pos.y)
 	for pos in [Vector2(-57,-37),Vector2(64,83),Vector2(-119,110),Vector2(117,-88)]:
@@ -765,7 +768,7 @@ func sector(i:int,p:Vector2):
 	mark(post.x,post.y,.2,.2)
 	box(post.x,py+2.8,post.y,6.4,.94,.24,INK)
 	box(post.x,py+3.32,post.y,6.5,.1,.28,accent,0,3)
-	plaque(NAMES[i],post.x,2.8,post.y+.14,PALE,.42)
+	plaque("%02d · "%(i+1)+NAMES[i],post.x,2.8,post.y+.14,PALE,.36)
 
 func build_city_details():
 	# Split stair and accessible incline converge at the same overlook.
@@ -869,6 +872,15 @@ func build_city_details():
 			part.add_child(grass)
 			remove_child(part)
 			chunks[center]=part
+	for j in range(7):
+		smoke(-190+j*58,-342-j*9)
+		var cloud=get_child(-1)
+		cloud.position.y+=36+rand_unit()*35
+		cloud.lifetime=13
+		cloud.initial_velocity_min=4
+		cloud.initial_velocity_max=7
+		cloud.preprocess=12
+		cloud.mesh.size=Vector2(39,46)
 	weather_fx()
 
 var grass_mesh:Mesh
@@ -883,7 +895,7 @@ func set_quality(q:int):
 func _process(delta):
 	elapsed+=delta
 	for light in get_tree().get_nodes_in_group("metro_flash"):
-		light.light_energy=3.2 if fmod(elapsed+light.position.x,1.6)<.32 else .18
+		light.light_energy=3.2 if fposmod(elapsed+light.position.x,1.6)<.32 else .18
 	var cam=get_viewport().get_camera_3d()
 	if not cam:
 		return
@@ -901,6 +913,8 @@ func _process(delta):
 			remove_child(part)
 
 func _exit_tree():
+	if has_node("MetroWind"):
+		$MetroWind.stop()
 	for part in chunks.values():
 		if not part.get_parent():
 			part.free()
@@ -943,3 +957,66 @@ func weather_fx():
 	wind.volume_db=-19
 	add_child(wind)
 	wind.play()
+	wind.name="MetroWind"
+
+# Shared indexed-by-type art for the GM infected. Combat nodes and stats stay in main.
+var infected_meshes={}
+func infected(mob:Node3D,kind:int):
+	if not infected_meshes.has(kind):
+		var suit=[RUST,Color("#617476"),Color("#706454"),Color("#526346"),Color("#344559"),Color("#b2b19e"),Color("#795237"),Color("#b29252"),Color("#4e6057"),Color("#644749"),Color("#402c30")][kind]
+		var skin=Color("#8f9482")
+		var width=.23+kind*.004
+		var boss=kind==10
+		for side in [-1,1]:
+			var hip=Vector3(side*.115,.89,0)
+			var knee=Vector3(side*.134,.51,side*.105+.045)
+			var foot=Vector3(side*.153,.106,side*.17)
+			limb(hip,knee,.124,.091,INK)
+			limb(knee,foot,.092,.062,FRAME)
+			box(foot.x,.079,foot.z+.045,.16,.145,.28,INK)
+			var sh=Vector3(side*width,1.41,.125)
+			var elbow=Vector3(side*(width+.11),1.12,.26+side*.084)
+			var wrist=Vector3(side*(width+.06),1.08+side*.1,.55)
+			limb(sh,elbow,.116,.071,suit)
+			limb(elbow,wrist,.078,.042,skin)
+			limb(wrist,wrist+Vector3(.016,-.128,.056),.055,.037,skin)
+			if kind in [4,7,10]:
+				limb(sh,sh+Vector3(.04*side,-.105,.048),.16,.147,FRAME)
+			if boss:
+				for j in range(5):
+					limb(sh+Vector3(0,-j*.07,0),sh+Vector3(side*(.34-j*.04),.39-j*.12,-.3),.087,.004,RUST)
+		limb(Vector3(0,.83,0),Vector3(0,1.09,0),.18,.158,suit)
+		limb(Vector3(0,1.02,0),Vector3(0,1.44,.123),.166,width,suit)
+		limb(Vector3(0,1.44,.123),Vector3(.02,1.52,.18),width,.086,suit)
+		limb(Vector3(.02,1.43,.16),Vector3(.055,1.66,.27),.096,.064,skin)
+		limb(Vector3(.055,1.54,.28),Vector3(.055,1.73,.255),.079,.128,skin)
+		limb(Vector3(.055,1.73,.255),Vector3(.048,1.81,.25),.128,.058,FRAME if kind%2 else skin)
+		box(.055,1.68,.368,.20,.065,.048,INK)
+		for s in [-1,1]:
+			box(.055+s*.048,1.68,.395,.035,.017,.018,RED,0,3)
+		box(.055,1.607,.38,.12,.059,.041,RUST)
+		box(0,1.022,.012,.35,.067,.29,INK)
+		for j in range(4):
+			box(.12-j*.026,1.4-j*.06,.327-j*.027,.078,.066,.037,RUST)
+		flush_stone("InfectedSource")
+		var src=get_child(-1)
+		infected_meshes[kind]=src.mesh
+		remove_child(src)
+		src.free()
+	var inst=MeshInstance3D.new()
+	inst.mesh=infected_meshes[kind]
+	inst.material_override=stone_shader
+	inst.visibility_range_end=155 if kind==10 else 68
+	mob.add_child(inst)
+
+func limb(a:Vector3,b:Vector3,r:float,s:float,c:Color):
+	var axis=(b-a).normalized()
+	var u=axis.cross(Vector3.RIGHT).normalized()
+	var v=axis.cross(u)
+	for i in range(8):
+		var t=TAU*i/8
+		var l=u*cos(t)+v*sin(t)
+		var h=u*cos(t+PI/4)+v*sin(t+PI/4)
+		quad(a+l*r,a+h*r,b+h*s,b+l*s,c)
+		tri(b,b+l*s,b+h*s,c)
+		tri(a,a+h*r,a+l*r,c)
