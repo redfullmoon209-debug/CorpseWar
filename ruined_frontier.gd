@@ -1,47 +1,108 @@
 extends "res://obsidian_arena.gd"
-## Ruined Frontier: isolated 450 m exploration map, with a non-playable distant skyline.
-## All geometry is batched; no external assets or server dependencies.
-var blockers: Array[Vector3] = []
-var crystal_vertices = PackedVector3Array()
-var crystal_colors = PackedColorArray()
+## Quarantine Zero. Fictional modern Asian metropolis, 450 m playable area.
 var stone_shader: ShaderMaterial
-const ROAD = Color(0.32,0.32,0.31)
-const PALE = Color(0.52,0.51,0.44)
-const OBSIDIAN = Color(0.16,0.19,0.24)
-const SKYLINE = Color(0.23,0.26,0.32)
+var blockers: Array[Rect2] = []
+const ROAD = Color("#2c3034")
+const CONCRETE = Color("#686b68")
+const FRAME = Color("#3b4245")
+const WINDOW = Color("#14222b")
+const PALE = Color("#b0afa0")
+const YELLOW = Color("#b0a04e")
+const RED = Color("#dd372d")
+const GRID = 5.0
 
-func block_at(x: float,z: float,r: float):
-	blockers.append(Vector3(x,z,r))
+func raw_height(x: float,z: float) -> float:
+	var hill = 15.0*exp(-((x+150.0)*(x+150.0)+(z+125.0)*(z+125.0))/10000.0)
+	var ridge_h = 8.5*exp(-((x-155.0)*(x-155.0)+(z-110.0)*(z-110.0))/14000.0)
+	var valley = -4.2*exp(-((x-115.0)*(x-115.0)+(z+95.0)*(z+95.0))/6500.0)
+	return smoothstep(24.0,65.0,Vector2(x,z).length())*(hill+ridge_h+valley+1.2*sin(x*0.024)*cos(z*0.022))
 
-func walk_position(p: Vector3,previous: Vector3) -> Vector3:
+func height_at(x: float,z: float) -> float:
+	var x0 = floor(x/GRID)*GRID
+	var z0 = floor(z/GRID)*GRID
+	var u = (x-x0)/GRID
+	var v = (z-z0)/GRID
+	var a = raw_height(x0,z0)
+	var b = raw_height(x0+GRID,z0)
+	var c = raw_height(x0,z0+GRID)
+	var d = raw_height(x0+GRID,z0+GRID)
+	return a+(b-a)*u+(c-a)*v if u+v<=1.0 else d+(c-d)*(1.0-u)+(b-d)*(1.0-v)
+
+func mark(x: float,z: float,w: float,d: float):
+	blockers.append(Rect2(x-w/2-0.38,z-d/2-0.38,w+0.76,d+0.76))
+
+func walk_position(p: Vector3,previous: Vector3,jump: float=0.0) -> Vector3:
 	var q = Vector2(clampf(p.x,-224.0,224.0),clampf(p.z,-224.0,224.0))
+	var old = Vector2(previous.x,previous.z)
 	for b in blockers:
-		var center = Vector2(b.x,b.y)
-		var d = q-center
-		if d.length_squared() < b.z*b.z:
-			var old = Vector2(previous.x,previous.z)-center
-			q = center+(d.normalized() if d.length()>0.01 else (old.normalized() if old.length()>0.01 else Vector2.RIGHT))*b.z
-	return Vector3(clampf(q.x,-224.0,224.0),p.y,clampf(q.y,-224.0,224.0))
+		if not b.has_point(q):
+			continue
+		if not b.has_point(Vector2(old.x,q.y)):
+			q.x = old.x
+		elif not b.has_point(Vector2(q.x,old.y)):
+			q.y = old.y
+		else:
+			var ds = [absf(q.x-b.position.x),absf(b.end.x-q.x),absf(q.y-b.position.y),absf(b.end.y-q.y)]
+			match ds.find(ds.min()):
+				0: q.x = b.position.x-0.03
+				1: q.x = b.end.x+0.03
+				2: q.y = b.position.y-0.03
+				3: q.y = b.end.y+0.03
+	q.x = clampf(q.x,-224.0,224.0)
+	q.y = clampf(q.y,-224.0,224.0)
+	return Vector3(q.x,height_at(q.x,q.y)+maxf(0.0,jump),q.y)
+
+func ground_ray(origin: Vector3,direction: Vector3) -> Variant:
+	var prior = origin
+	for i in range(1,181):
+		var p = origin+direction*(i*2.5)
+		if absf(p.x)>225.0 or absf(p.z)>225.0:
+			return null
+		if p.y<=height_at(p.x,p.z):
+			var lo = prior
+			var hi = p
+			for j in range(9):
+				var mid = lo.lerp(hi,0.5)
+				if mid.y>height_at(mid.x,mid.z):
+					lo = mid
+				else:
+					hi = mid
+			hi.y = height_at(hi.x,hi.z)
+			return hi
+		prior = p
+	return null
+
+func camera_end(origin: Vector3,target: Vector3) -> Vector3:
+	var previous = origin
+	for i in range(1,25):
+		var p = origin.lerp(target,i/24.0)
+		if p.y<height_at(p.x,p.z)+0.35:
+			return previous
+		for b in blockers:
+			if b.has_point(Vector2(p.x,p.z)):
+				return previous
+		previous = p
+	return target
 
 func make_environment() -> Environment:
-	var env = Environment.new()
+	var e = Environment.new()
 	var sky_mat = ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color("#202c4d")
-	sky_mat.sky_horizon_color = Color("#a79a9c")
-	sky_mat.ground_bottom_color = Color("#272c38")
-	sky_mat.ground_horizon_color = Color("#8e8991")
-	sky_mat.sun_angle_max = 18.0
+	sky_mat.sky_top_color = Color("#17212e")
+	sky_mat.sky_horizon_color = Color("#938780")
+	sky_mat.ground_bottom_color = Color("#21282b")
+	sky_mat.ground_horizon_color = Color("#636b70")
+	sky_mat.sun_angle_max = 7.0
 	var sky = Sky.new()
 	sky.sky_material = sky_mat
-	env.sky = sky
-	env.background_mode = Environment.BG_SKY
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#b9c9ef")
-	env.ambient_light_energy = 0.65
-	env.fog_enabled = true
-	env.fog_light_color = Color("#9698ae")
-	env.fog_density = 0.00115
-	return env
+	e.sky = sky
+	e.background_mode = Environment.BG_SKY
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color("#a3b6c7")
+	e.ambient_light_energy = 0.62
+	e.fog_enabled = true
+	e.fog_light_color = Color("#7c858b")
+	e.fog_density = 0.00145
+	return e
 
 func flush_stone(title: String):
 	if vertices.is_empty():
@@ -67,6 +128,7 @@ void fragment(){
 	ALBEDO = COLOR.rgb*pat;
 	ROUGHNESS = (m>1.5 && m<2.5)?0.46:0.91;
 	METALLIC = (m>1.5 && m<2.5)?0.44:0.0;
+	EMISSION = m>2.5 ? COLOR.rgb*1.6 : vec3(0.0);
 }"""
 		stone_shader = ShaderMaterial.new()
 		stone_shader.shader = sh
@@ -86,234 +148,210 @@ void fragment(){
 	normals = PackedVector3Array()
 	colors = PackedColorArray()
 
-func ground_quad(x: float,z: float,w: float,d: float,y: float,col: Color):
-	quad(Vector3(x-w/2,y,z-d/2),Vector3(x-w/2,y,z+d/2),Vector3(x+w/2,y,z+d/2),Vector3(x+w/2,y,z-d/2),col,1)
+func surface(x: float,z: float,offset: float=0.0) -> Vector3:
+	return Vector3(x,height_at(x,z)+offset,z)
 
-func road_segment(a: Vector2,b: Vector2,width: float):
-	var direction = b-a
-	var length = direction.length()
-	var n = Vector2(-direction.y,direction.x).normalized()
-	var steps = maxi(1,ceili(length/2.5))
-	for i in range(steps):
-		var c = a.lerp(b,float(i)/steps)
-		var d = a.lerp(b,float(i+1)/steps)
-		var across = 4
-		for j in range(across):
-			var lo = -width/2+width*j/across+0.025
-			var hi = -width/2+width*(j+1)/across-0.025
-			var p0 = c+n*lo
-			var p1 = c+n*hi
-			var p2 = d+n*hi
-			var p3 = d+n*lo
-			var col = tint(ROAD,0.32)
-			quad(Vector3(p0.x,0.018,p0.y),Vector3(p1.x,0.018,p1.y),Vector3(p2.x,0.018,p2.y),Vector3(p3.x,0.018,p3.y),col,1)
+func shift(start: int,dy: float):
+	for i in range(start,vertices.size()):
+		vertices[i] = vertices[i]+Vector3.UP*dy
 
-func column(x: float,z: float,h: float,r: float,broken: bool = false):
-	box(x,0.17,z,r*3.1,0.34,r*3.1,TRIM)
-	box(x,0.47,z,r*2.55,0.28,r*2.55,DARK)
-	cylinder(x,z,0.6,h,r,r*0.8,16,STONE,0,-r*0.10)
-	if not broken:
-		cylinder(x,z,h,h+0.24,r*0.85,r*1.28,16,TRIM)
-		box(x,h+0.38,z,r*2.75,0.27,r*2.75,TRIM)
-	else:
-		for k in range(6):
-			var a = k*TAU/6
-			tri(Vector3(x,h+0.3*rand_unit(),z),Vector3(x+cos(a)*r,h,z+sin(a)*r),Vector3(x+cos(a+TAU/6)*r,h,z+sin(a+TAU/6)*r),DARK)
-	block_at(x,z,r*1.55+0.45)
+func patch(x: float,z: float,w: float,d: float,offset: float,col: Color):
+	var nx = maxi(1,ceili(w/2.5))
+	var nz = maxi(1,ceili(d/2.5))
+	for j in range(nz):
+		for i in range(nx):
+			var x0 = x-w/2+w*i/nx
+			var x1 = x-w/2+w*(i+1)/nx
+			var z0 = z-d/2+d*j/nz
+			var z1 = z-d/2+d*(j+1)/nz
+			quad(surface(x0,z0,offset),surface(x0,z1,offset),surface(x1,z1,offset),surface(x1,z0,offset),col,1)
 
-func gate(x: float,z: float,rot: float,scale_factor: float,ruined: bool = false):
-	var h = 5.8*scale_factor
-	for side in [-1,1]:
-		var p = loc(x,z,rot,side*4.1*scale_factor,0,0)
-		var hh = h*(0.56 if ruined and side==1 else 1.0)
-		column(p.x,p.z,hh,0.82*scale_factor,ruined and side==1)
-		var q = loc(x,z,rot,side*5.3*scale_factor,0,0)
-		box(q.x,hh*0.36,q.z,1.1*scale_factor,hh*0.72,2.5*scale_factor,DARK,rot)
-		block_at(q.x,q.z,1.3*scale_factor+0.4)
-	if not ruined:
-		arch(x,z,rot,h,3.25*scale_factor,4.9*scale_factor,1.6*scale_factor,TRIM)
-		arch(x,z,rot,h,3.05*scale_factor,3.25*scale_factor,1.8*scale_factor,GOLD)
-		lbox(x,z,rot,0,0,h+5.15*scale_factor,10.4*scale_factor,0.6*scale_factor,2.1*scale_factor,DARK)
-		for j in range(7):
-			lbox(x,z,rot,(j-3)*1.45*scale_factor,0,h+5.75*scale_factor,0.75*scale_factor,0.8*scale_factor,1.5*scale_factor,STONE)
-
-func broken_wall(x: float,z: float,rot: float,count: int,height: int):
+func strip(a: Vector2,b: Vector2,w: float,y: float,col: Color):
+	var n = Vector2(-(b-a).y,(b-a).x).normalized()*w*0.5
+	var count = maxi(1,ceili(a.distance_to(b)/2.5))
 	for i in range(count):
-		var u = (i-(count-1)/2.0)*1.95
-		var hh = maxi(1,height-int(rand_unit()*3.2))
-		for j in range(hh):
-			var p = loc(x,z,rot,u+(j%2)*0.12,0,0)
-			box(p.x,0.45+j*0.91,p.z,1.90,0.87,1.45,tint(OBSIDIAN,0.4),rot,0,0.055)
-		var q = loc(x,z,rot,u,0,0)
-		block_at(q.x,q.z,1.24)
+		var c = a.lerp(b,float(i)/count)
+		var d = a.lerp(b,float(i+1)/count)
+		var p = c-n
+		var q = c+n
+		var t = d+n
+		var u = d-n
+		quad(surface(p.x,p.y,y),surface(q.x,q.y,y),surface(t.x,t.y,y),surface(u.x,u.y,y),col,1)
+
+func street(a: Vector2,b: Vector2,w: float):
+	strip(a,b,w+3.2,0.018,CONCRETE)
+	strip(a,b,w,0.038,ROAD)
+	var n = Vector2(-(b-a).y,(b-a).x).normalized()
+	for side in [-1,1]:
+		strip(a+n*side*(w/2-0.35),b+n*side*(w/2-0.35),0.10,0.062,PALE*0.7)
+	var count = maxi(1,int(a.distance_to(b)/8.0))
+	for i in range(count):
+		strip(a.lerp(b,(i+0.12)/count),a.lerp(b,(i+0.55)/count),0.11,0.063,YELLOW)
 		if i%3==0:
-			var r = loc(x,z,rot,u,2.0,0)
-			box(r.x,0.28,r.z,0.7+rand_unit()*0.7,0.5,0.85,tint(STONE),rot+rand_unit())
+			var c = a.lerp(b,(i+0.73)/count)
+			strip(c-n*w*0.4,c+n*w*0.31,0.07,0.066,Color("#14191d"))
 
-func tower(x: float,z: float,w: float,h: float,col: Color,spire: bool = true,detail: bool = false):
-	box(x,h*0.48,z,w,h*0.96,w*0.83,col)
-	box(x,h*0.12,z,w*1.13,h*0.09,w*0.98,col*1.09)
-	box(x,h*0.94,z,w*1.11,h*0.045,w*0.96,col*1.12)
-	for k in [-1,1]:
-		for j in [-1,1]:
-			var xx = x+k*w*0.43
-			var zz = z+j*w*0.36
-			box(xx,h*0.48,zz,w*0.17,h*0.96,w*0.17,col*0.83)
-			if spire:
-				cylinder(xx,zz,h*0.96,h*1.18,w*0.10,0.015,6,col*0.85)
-	if spire:
-		cylinder(x,z,h*0.94,h*1.47,w*0.52,0.035,8,col*0.84)
-	else:
-		for k in range(5):
-			box(x+(k-2)*w*0.2,h*0.99,z+w*0.43,w*0.12,w*0.14,w*0.10,col*1.13)
-	if detail:
-		for i in range(3):
-			var y = h*(0.22+i*0.22)
-			box(x,y,z+w*0.419,w*0.17,h*0.13,0.06,Color("#11131d"))
-			box(x,y,z-w*0.419,w*0.17,h*0.13,0.06,Color("#11131d"))
-			arch(x,z+w*0.43,0,y+h*0.065,w*0.085,w*0.115,0.18,col*1.2)
+func plaque(msg: String,x: float,y: float,z: float,col: Color,size_m: float=0.65):
+	var l = Label3D.new()
+	l.text = msg
+	l.font_size = 48
+	l.pixel_size = size_m/48.0
+	l.modulate = col
+	l.outline_size = 3
+	l.outline_modulate = Color("#101518")
+	l.position = Vector3(x,height_at(x,z)+y,z)
+	add_child(l)
 
-func crystal_tri(a: Vector3,b: Vector3,c: Vector3,col: Color):
-	for p in [a,c,b]:
-		crystal_vertices.append(p)
-		crystal_colors.append(col)
+func lamp(x: float,z: float,rot: float,live: bool):
+	var start = vertices.size()
+	cylinder(x,z,0,6.0,0.11,0.07,8,FRAME,2)
+	var p = loc(x,z,rot,1.1,0,5.8)
+	box((x+p.x)*0.5,5.8,(z+p.z)*0.5,2.2,0.11,0.11,FRAME,rot,2)
+	box(p.x,5.7,p.z,0.53,0.12,0.31,Color("#cdd9b8") if live else WINDOW,rot,3 if live else 2)
+	shift(start,height_at(x,z))
+	mark(x,z,0.3,0.3)
+	if live:
+		var light = OmniLight3D.new()
+		light.position = p+Vector3.UP*(height_at(x,z)-0.3)
+		light.light_color = Color("#c5d7b6")
+		light.light_energy = 1.1
+		light.omni_range = 11.0
+		add_child(light)
 
-func crystal(x: float,z: float,y: float,r: float,h: float,col: Color):
-	var center = Vector3(x,y,z)
-	for i in range(6):
-		var a = center+polar(r,i*TAU/6,h*0.30)
-		var b = center+polar(r,(i+1)*TAU/6,h*0.30)
-		var cc = center+polar(r*0.68,(i+1)*TAU/6,h*0.74)
-		var d = center+polar(r*0.68,i*TAU/6,h*0.74)
-		var c0 = col*(0.64+i*0.085)
-		crystal_tri(center,a,b,c0)
-		crystal_tri(a,b,cc,c0)
-		crystal_tri(a,cc,d,c0)
-		crystal_tri(d,cc,center+Vector3.UP*h,c0*1.2)
+func barrier(x: float,z: float,rot: float):
+	var start = vertices.size()
+	lbox(x,z,rot,0,0,0.16,2.8,0.32,0.9,CONCRETE)
+	lbox(x,z,rot,0,0,0.58,2.8,0.53,0.52,CONCRETE)
+	for j in range(5):
+		lbox(x,z,rot,(j-2)*0.52,0.27,0.59,0.24,0.31,0.015,YELLOW if j%2==0 else FRAME,1)
+	shift(start,height_at(x,z))
+	mark(x,z,2.8 if absf(cos(rot))>0.7 else 0.9,0.9 if absf(cos(rot))>0.7 else 2.8)
 
-func flush_crystals():
-	var arr = []
-	arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = crystal_vertices
-	arr[Mesh.ARRAY_COLOR] = crystal_colors
-	var m = ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr)
-	var n = MeshInstance3D.new()
-	n.name = "SanctuaryAndCorruptionCrystals"
-	n.mesh = m
-	var mat = StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.vertex_color_use_as_albedo = true
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	n.material_override = mat
-	add_child(n)
+func building(x: float,z: float,w: float,d: float,floors: int,style: int,near: bool):
+	var start = vertices.size()
+	var h = floors*3.25
+	var col = [Color("#6c6b62"),Color("#53616a"),Color("#77756b"),Color("#4c555b")][style%4]
+	box(x,h*0.5-1.5,z,w,h+3.0,d,col,0,0,0.12)
+	box(x,h+0.15,z,w+0.35,0.45,d+0.35,FRAME)
+	for s in [-1,1]:
+		box(x+s*(w/2-0.12),h+0.62,z,0.24,0.58,d,CONCRETE)
+		box(x,h+0.62,z+s*(d/2-0.12),w,0.58,0.24,CONCRETE)
+	box(x-w*0.22,h+1.3,z+d*0.16,w*0.26,2.0,d*0.27,FRAME)
+	if style%3==0:
+		cylinder(x+w*0.24,z-d*0.22,h,h+5.0,0.10,0.05,8,FRAME,2)
+		box(x+w*0.24,h+4.3,z-d*0.22,2.7,0.08,0.08,FRAME,0,2)
+	for row in range(0,floors,1 if near else 3):
+		var y = 1.85+row*3.25
+		for face in range(4):
+			var a = face*PI/2.0
+			var fw = w if face%2==0 else d
+			var dep = d if face%2==0 else w
+			var count = maxi(2,int(fw/3.3))
+			for k in range(count):
+				var u = ((k+0.5)/count-0.5)*fw
+				var panel = fw/count*0.7
+				var lit = near and rand_unit()<0.025
+				lbox(x,z,a,u,dep*0.5+0.024,y,panel,1.80,0.045,Color("#90554a") if lit else WINDOW.lerp(Color("#070b10"),rand_unit()*0.65),3 if lit else 2)
+				if near:
+					lbox(x,z,a,u,dep*0.5+0.09,y-0.97,panel+0.15,0.12,0.28,FRAME)
+					lbox(x,z,a,u,dep*0.5+0.075,y,0.055,1.8,0.07,FRAME,2)
+					if row>0 and style%2==0 and k%2==0:
+						lbox(x,z,a,u+panel*0.45,dep*0.5+0.25,y-0.52,0.72,0.48,0.43,PALE)
+			if near:
+				lbox(x,z,a,0,dep*0.5+0.07,y-1.45,fw,0.14,0.23,CONCRETE)
+				if row>0 and style%3==0:
+					lbox(x,z,a,0,dep*0.5+0.58,y-1.1,fw-0.45,0.18,1.16,CONCRETE)
+					lbox(x,z,a,0,dep*0.5+1.07,y-0.56,fw-0.5,0.07,0.07,FRAME,2)
+	if near:
+		var front = z+d/2+0.24
+		for k in range(maxi(2,int(w/4.0))):
+			var n = maxi(2,int(w/4.0))
+			var xx = x+((k+0.5)/n-0.5)*w
+			box(xx,1.22,front,w/n*0.78,2.44,0.10,FRAME)
+			for j in range(8):
+				box(xx,0.25+j*0.27,front+0.06,w/n*0.76,0.045,0.055,CONCRETE)
+		box(x,3.12,front+0.47,w+0.1,0.18,1.55,Color("#63504b"))
+		box(x,3.65,front+0.06,w*0.78,0.82,0.13,Color("#323c43"))
+	shift(start,height_at(x,z))
+	if near:
+		mark(x,z,w+0.4,d+0.4)
+		var words = ["NOVA MART","KAI PHARMACY","HARBOR CLINIC","LOTUS TRANSIT","MIRA MARKET","EAST DISTRICT"]
+		plaque(words[style%words.size()],x,3.66,z+d/2+0.42,PALE,0.5)
 
-func brazier(x: float,z: float,fire: bool = false):
-	box(x,0.19,z,1.35,0.38,1.35,DARK)
-	cylinder(x,z,0.38,1.85,0.36,0.24,10,TRIM)
-	cylinder(x,z,1.75,2.12,0.34,0.75,12,DARK)
-	cylinder(x,z,2.12,2.24,0.75,0.8,12,GOLD,2)
-	crystal(x,z,2.18,0.32,0.58,Color("#ff842c"))
-	block_at(x,z,0.85)
-	if fire:
-		add_flame(Vector3(x,2.2,z))
+func wreck(x: float,z: float,rot: float,kind: int):
+	var start = vertices.size()
+	var col = [Color("#57636d"),Color("#79534d"),Color("#999488"),Color("#45584f")][kind%4]
+	var w = 1.9 if kind%3 else 2.45
+	var length = 4.5 if kind%3 else 6.6
+	lbox(x,z,rot,0,0,0.58,w,0.61,length,col,2)
+	lbox(x,z,rot,0,-length*0.31,0.91,w*0.94,0.17,length*0.3,col,2)
+	lbox(x,z,rot,0,length*0.35,0.88,w*0.95,0.17,length*0.24,col,2)
+	lbox(x,z,rot,0,0,1.23,w*0.84,0.65,length*0.43,WINDOW,2)
+	lbox(x,z,rot,0,0,1.59,w*0.81,0.13,length*0.38,col,2)
+	for side in [-1,1]:
+		for t in [-1,1]:
+			var p = loc(x,z,rot,side*w*0.46,t*length*0.32,0.42)
+			for k in range(12):
+				var a = k*TAU/12
+				var b = (k+1)*TAU/12
+				var aa = loc(p.x,p.z,rot,-0.17,cos(a)*0.42,0.42+sin(a)*0.42)
+				var bb = loc(p.x,p.z,rot,-0.17,cos(b)*0.42,0.42+sin(b)*0.42)
+				var cc = loc(p.x,p.z,rot,0.17,cos(b)*0.42,0.42+sin(b)*0.42)
+				var dd = loc(p.x,p.z,rot,0.17,cos(a)*0.42,0.42+sin(a)*0.42)
+				quad(aa,bb,cc,dd,Color("#141719"))
+				tri(loc(p.x,p.z,rot,-0.17,0,0.42),bb,aa,FRAME,2)
+				tri(loc(p.x,p.z,rot,0.17,0,0.42),dd,cc,FRAME,2)
+		lbox(x,z,rot,side*w*0.32,-length*0.5,0.66,0.42,0.19,0.055,PALE,2)
+		lbox(x,z,rot,side*w*0.32,length*0.5,0.66,0.36,0.16,0.055,Color("#642723"),2)
+	shift(start,height_at(x,z))
+	mark(x,z,absf(cos(rot))*w+absf(sin(rot))*length,absf(sin(rot))*w+absf(cos(rot))*length)
 
-func sanctuary():
-	# Clear square 30 x 30; all four main exits stay open.
-	for z in range(-6,6):
-		for x in range(-6,6):
-			ground_quad((x+0.5)*2.5,(z+0.5)*2.5,2.47,2.47,0.035,tint(PALE,0.22))
-	for i in range(4):
-		var r = 2.1+i*2.2
-		ring(r,r+0.20,0.035,0.055,72,GOLD,2,0.001)
-	for i in range(8):
-		var a = i*TAU/8.0
-		tri(polar(1.4,a,0.06),polar(3.0,a+0.23,0.06),polar(8.2,a,0.06),GOLD,2,Vector3.UP)
-		tri(polar(1.4,a,0.06),polar(8.2,a,0.06),polar(3.0,a-0.23,0.06),TRIM,2,Vector3.UP)
-	# Obelisk stands to the north of spawn rather than on player start.
-	var cx = 0.0
-	var cz = -5.0
-	cylinder(cx,cz,0.04,0.30,2.2,2.1,12,TRIM)
-	cylinder(cx,cz,0.3,0.6,1.8,1.5,12,DARK)
-	cylinder(cx,cz,0.6,1.5,1.15,0.78,8,GOLD,2)
-	crystal(cx,cz,1.35,0.94,6.2,Color("#76caff"))
-	block_at(cx,cz,2.3)
+func cable(a: Vector3,b: Vector3):
+	for j in range(8):
+		var t0 = j/8.0
+		var t1 = (j+1)/8.0
+		var p = a.lerp(b,t0)-Vector3.UP*sin(t0*PI)*1.1
+		var q = a.lerp(b,t1)-Vector3.UP*sin(t1*PI)*1.1
+		var n = (q-p).cross(Vector3.UP).normalized()*0.025
+		quad(p-n,p+n,q+n,q-n,FRAME,2)
+		quad(p-Vector3.UP*0.025,p+Vector3.UP*0.025,q+Vector3.UP*0.025,q-Vector3.UP*0.025,FRAME,2)
+
+func camp():
+	patch(0,0,30,30,0.075,Color("#73766e"))
+	for side in [-1,1]:
+		for j in [-4,-3,-2,2,3,4]:
+			barrier(j*3.0,side*14.2,0)
+			barrier(side*14.2,j*3.0,PI/2)
 	for sx in [-1,1]:
 		for sz in [-1,1]:
-			var x = sx*12.0
-			var z = sz*12.0
-			column(x,z,5.5,0.58)
-			crystal(x,z,5.9,0.38,1.7,Color("#8be0ff"))
-			brazier(sx*9.4,sz*9.4,true)
-			for j in range(3):
-				broken_wall(sx*(10.0+j*1.65),sz*14.5,0,1,3)
-				broken_wall(sx*14.5,sz*(10.0+j*1.65),PI/2,1,3)
-	for i in range(4):
-		var a = i*PI/2.0
-		var p = polar(15.0,a,0)
-		gate(p.x,p.z,a+PI/2,0.62)
-	flush_stone("Sanctuary")
+			lamp(sx*10.8,sz*10.8,0,true)
+			var start = vertices.size()
+			box(sx*9,1.32,sz*9,4.1,2.64,2.8,Color("#536051"))
+			for j in range(8):
+				box(sx*9-1.8+j*0.51,1.32,sz*9+1.43,0.065,2.5,0.09,FRAME)
+			shift(start,height_at(sx*9,sz*9))
+			mark(sx*9,sz*9,4.1,2.8)
+	plaque("SURVIVOR CHECKPOINT  /  00",0,3.1,-12.8,Color("#c1dbcb"),0.72)
+	flush_stone("SurvivorCheckpoint")
 
-func landmark(x: float,z: float,rot: float,kind: int):
-	# Open central fight yard; ruins and props flank the road and leave approaches clear.
-	for i in range(4):
-		var r = 5.2+i*3.2
-		ring_local(x,z,r,r+0.23,0.024,GOLD if kind>=6 else TRIM)
-	for i in range(10):
-		var a = i*TAU/10.0+rot
-		var p = Vector2(x,z)+Vector2(cos(a),sin(a))*17.5
-		if i==0 or i==5:
-			continue
-		if kind%3==0:
-			column(p.x,p.y,2.7+rand_unit()*4.6,0.62,i%2==0)
-		elif kind%3==1:
-			broken_wall(p.x,p.y,a+PI/2,3,3+kind/3)
-		else:
-			column(p.x,p.y,4.3+rand_unit()*6,0.75,true)
-			var q = p+Vector2(cos(a),sin(a))*3
-			broken_wall(q.x,q.y,a+PI/2,2,5)
-		if kind>=5 and i%2==0:
-			var v = p+Vector2(cos(a),sin(a))*1.8
-			crystal(v.x,v.y,0,0.48,1.8+rand_unit()*2.3,Color("#a348ed") if kind<8 else Color("#f45168"))
-			block_at(v.x,v.y,0.65)
-	var p0 = Vector2(x,z)+Vector2(cos(rot+PI/2),sin(rot+PI/2))*22.0
-	gate(p0.x,p0.y,rot,0.9+float(kind)*0.035,kind%4==0)
-	if kind%2==0:
-		brazier(x-11,z+10)
-		brazier(x+11,z-10)
-	if kind>=3:
-		var p = Vector2(x,z)+Vector2(cos(rot-PI/2),sin(rot-PI/2))*28
-		tower(p.x,p.y,5+kind*0.2,8+kind*0.8,OBSIDIAN,kind%2==0,true)
-		block_at(p.x,p.y,4.7)
-	flush_stone("LevelRegion_%02d"%kind)
-
-func ring_local(x: float,z: float,r0: float,r1: float,y: float,col: Color):
-	for i in range(72):
-		var a = i*TAU/72+0.004
-		var b = (i+1)*TAU/72-0.004
-		var p = Vector3(x,0,z)
-		quad(p+polar(r0,a,y),p+polar(r0,b,y),p+polar(r1,b,y),p+polar(r1,a,y),tint(col),2)
-
-func boss_court():
-	var x = 0.0
-	var z = -190.0
-	for i in range(5):
-		var r = 4.0+i*4.0
-		ring_local(x,z,r,r+0.36,0.045,Color("#825452"))
-	for i in range(16):
-		var a = i*TAU/16
-		var c = Vector2(x,z)+Vector2(cos(a),sin(a))*25.0
-		if i in [3,4,5,11,12,13]:
-			continue
-		column(c.x,c.y,10.5+rand_unit()*3.0,1.1,i%3==0)
-		if i%2==0:
-			crystal(c.x,c.y,0,0.8,4.8,Color("#f04d68"))
-	gate(0,-216,0,1.4)
-	tower(-32,-210,9,23,OBSIDIAN,true,true)
-	tower(32,-210,9,23,OBSIDIAN,true,true)
-	block_at(-32,-210,6.8)
-	block_at(32,-210,6.8)
-	flush_stone("WorldBossCourt")
+func boss_zone():
+	patch(0,-190,45,46,0.075,CONCRETE)
+	for side in [-1,1]:
+		building(side*35,-192,15,32,5,2,true)
+		for k in range(5):
+			barrier(side*19,-207+k*3.1,PI/2)
+	for x in [-13,13]:
+		lamp(x,-208,0,true)
+		lamp(x,-176,PI,true)
+	plaque("CONTAINMENT  /  RESTRICTED",0,4.4,-218,Color("#ed5444"),0.9)
+	var start = vertices.size()
+	box(0,5.2,-218,20,1.3,1.5,FRAME)
+	for x in [-11,11]:
+		box(x,2.5,-218,1.4,5,1.4,CONCRETE)
+		box(x,5.4,-218,0.5,0.4,0.5,RED,0,3)
+		mark(x,-218,1.4,1.4)
+	shift(start,height_at(0,-218))
+	flush_stone("ContainmentBossDistrict")
 
 func ridge(radius: float,width: float,height: float,base_color: Color,phase: float):
 	var count = 104
@@ -336,92 +374,90 @@ func ridge(radius: float,width: float,height: float,base_color: Color,phase: flo
 			quad(layers[j][i],layers[j][k],layers[j+1][k],layers[j+1][i],c)
 
 func far_world():
-	# Extended non-playable land and a layered ruined skyline visible from inside the boundary.
-	for i in range(4):
-		var r = 230.0+i*130.0
-		for j in range(100):
-			var a = j*TAU/100
-			var b = (j+1)*TAU/100
-			var y0 = -0.5-i*3.0
-			var y1 = -3.5-i*3.0
-			quad(polar(r,a,y0),polar(r,b,y0),polar(r+130,b,y1),polar(r+130,a,y1),tint(SKYLINE,0.24))
-	# Dead city, two concentric layers with alleys and ruined towers.
-	for band in range(2):
-		for i in range(65):
-			var a = i*TAU/65+band*0.046
-			var r = 285+band*110+rand_unit()*60
-			var x = r*cos(a)
-			var z = r*sin(a)
-			var w = 7+rand_unit()*16
-			var h = 10+rand_unit()*37+band*8
-			tower(x,z,w,h,SKYLINE.lerp(OBSIDIAN,0.55-band*0.2),i%3!=0,false)
-			if i%5==0:
-				tower(x+cos(a+PI/2)*14,z+sin(a+PI/2)*14,w*0.68,h*0.65,SKYLINE,false)
-		flush_stone("DeadCity_%d"%band)
-	# Monumental forbidden citadel beyond the north boundary.
-	var center_z = -515.0
-	for i in range(-4,5):
-		var xx = i*32.0
-		var h = 62.0+maxf(0.0,4.0-absf(i))*15.0
-		tower(xx,center_z+absf(i)*14.0,29.0,h,OBSIDIAN,true,true)
-		if i<4:
-			box(xx+16,21,center_z+absf(i)*9,33,42,22,OBSIDIAN)
-	for i in range(-2,3):
-		tower(i*36,-552,31,100-absf(i)*12,Color("#202536"),true,true)
-	tower(0,-576,48,160,Color("#181d2d"),true,true)
-	# Violet beacon and red corruption channels on the distant central façade.
-	crystal(0,-548,102,6,75,Color("#b94bef"))
-	for i in [-1,1]:
-		crystal(i*65,-486,24,4,38,Color("#da455f"))
-	flush_stone("ForbiddenCitadel")
-	ridge(660,230,210,Color("#46516a"),0.8)
-	ridge(880,300,290,Color("#69748d"),2.2)
-	ridge(1140,360,360,Color("#78859e"),3.8)
+	for band in range(3):
+		for i in range(52):
+			var a = i*TAU/52+band*0.04
+			var rad = 290.0+band*125+rand_unit()*48
+			var x = cos(a)*rad
+			var z = sin(a)*rad
+			building(x,z,12+rand_unit()*17,11+rand_unit()*16,5+int(rand_unit()*14)+band*2,i,false)
+		flush_stone("DeadCityLayer%d"%band)
+	# Enormous sealed research complex; all geometry is beyond the playable boundary.
+	for i in range(-3,4):
+		building(i*37,-510+absf(i)*14,30,34,22-abs(i)*3,1,false)
+	building(0,-560,48,42,36,1,false)
+	for side in [-1,1]:
+		building(side*83,-557,30,31,25,3,false)
+		box(side*59,52,-523,18,6,20,FRAME)
+	for i in range(-3,4):
+		box(i*31,24,-487,0.7,24,0.7,RED,0,3)
+	flush_stone("ForbiddenQuarantineMegastructure")
+	ridge(690,250,240,Color("#424e5c"),0.9)
+	ridge(930,320,300,Color("#627184"),2.4)
+	ridge(1170,380,360,Color("#758392"),3.9)
 	flush_stone("MountainHorizons")
 
 func _ready():
-	seed_value = 220126
-	# Ground remains flat for the original Corpse War controller.
-	for j in range(36):
-		for i in range(36):
-			var x = -225.0+(i+0.5)*12.5
-			var z = -225.0+(j+0.5)*12.5
-			var r = Vector2(x,z).length()
-			var col = Color("#474b42").lerp(Color("#343842"),clampf(r/255.0,0,1))
-			ground_quad(x,z,12.5,12.5,-0.018,tint(col,0.32))
-	# Roads branch from the sanctuary, with a loop linking the ten leveling courts.
-	var centers: Array[Vector2] = []
+	seed_value = 291205
+	# Every terrain triangle uses the same height function as the avatar.
+	for j in range(90):
+		for i in range(90):
+			var x = -225.0+i*GRID
+			var z = -225.0+j*GRID
+			var a = surface(x,z)
+			var b = surface(x+GRID,z)
+			var c = surface(x,z+GRID)
+			var d = surface(x+GRID,z+GRID)
+			var col = tint(Color("#494d45").lerp(Color("#3b4244"),clampf(Vector2(x,z).length()/280.0,0,1)),0.2)
+			tri(a,c,b,col,1)
+			tri(d,b,c,col,1)
+	# Streets are aligned to the city blocks and follow hills.
+	for line in [-180,-120,-60,0,60,120,180]:
+		street(Vector2(line,-225),Vector2(line,225),10.5 if line==0 else 7.5)
+		street(Vector2(-225,line),Vector2(225,line),10.5 if line==0 else 7.5)
+	flush_stone("GradedUrbanTerrain")
+	camp()
+	var courts: Array[Vector2] = []
 	for i in range(10):
 		var a = i*TAU/10+PI/10
-		var r = 72.0 if i in [0,1,8,9] else (118.0 if i in [2,3,6,7] else 154.0)
-		var c = Vector2(cos(a),sin(a))*r
-		centers.append(c)
-		var entry = Vector2(cos(a),sin(a))*18.0
-		var bend = c*0.58+Vector2(-sin(a),cos(a))*9.0
-		road_segment(entry,bend,5.5)
-		road_segment(bend,c,5.5)
-		var outer = c.normalized()*minf(210.0, c.length()+50.0)
-		road_segment(c,outer,4.2)
+		var rad = 72.0 if i in [0,1,8,9] else (118.0 if i in [2,3,6,7] else 154.0)
+		var p = Vector2(cos(a),sin(a))*rad
+		courts.append(p)
+		patch(p.x,p.y,22,22,0.065,CONCRETE)
+	for row in range(-4,4):
+		for col in range(-4,4):
+			var x = col*60.0+30.0
+			var z = row*60.0+30.0
+			if absf(x)>211 or absf(z)>211 or (absf(x)<31 and absf(z)<31) or (absf(x)<61 and z< -165):
+				continue
+			var skip = false
+			for p in courts:
+				if p.distance_to(Vector2(x,z))<27.0:
+					skip = true
+			if skip:
+				continue
+			var floors = 3+int(rand_unit()*6)+int(Vector2(x,z).length()/115.0)
+			building(x-7,z,12,17,floors,row*row+col*col,true)
+			building(x+9,z-6,12,13,maxi(2,floors-2),row*row+col*col+1,true)
+		flush_stone("UrbanBlockRow%d"%(row+4))
+	# Asian-style street corridors: overhead utility lines, shopfronts, buses and abandoned cars.
+	for axis in [-120,-60,60,120]:
+		var previous = Vector3.ZERO
+		for i in range(7):
+			var z = -180.0+i*60.0+8.0
+			var x = axis+6.0
+			lamp(x,z,PI,i==3 and axis==-60)
+			var p = Vector3(x,height_at(x,z)+5.5,z)
+			if i>0:
+				cable(previous,p)
+			previous = p
+			if i%2==1:
+				wreck(axis-2.1,z+9.0,0,i+abs(axis))
 	for i in range(10):
-		road_segment(centers[i],centers[(i+1)%10],4.2)
-	road_segment(Vector2(0,-15),Vector2(0,-190),7.0)
-	flush_stone("TerrainAndRoadNetwork")
-	sanctuary()
-	for i in range(10):
-		var p = centers[i]
-		var tier = i if i<5 else 9-i
-		landmark(p.x,p.y,atan2(p.y,p.x),tier*2+i%2)
-	boss_court()
-	# Low perimeter relics and boundary cairns; the distant skyline is not playable.
-	for i in range(36):
-		var a = i*TAU/36
-		var p = Vector2(cos(a),sin(a))*211.0
-		if absf(p.x)<12 or absf(p.y)<12:
-			continue
-		if i%3==0:
-			gate(p.x,p.y,a+PI/2,0.72,true)
-		else:
-			broken_wall(p.x,p.y,a+PI/2,3,4)
-	flush_stone("OuterRuins")
+		var p = courts[i]
+		wreck(p.x+8.0,p.y-7.0,PI/2,i)
+		barrier(p.x-8.0,p.y+8.0,0)
+		plaque("SECTOR %02d"%(i+1),p.x,2.0,p.y+10.0,PALE,0.45)
+	flush_stone("StreetFurniture")
+	boss_zone()
 	far_world()
-	flush_crystals()
