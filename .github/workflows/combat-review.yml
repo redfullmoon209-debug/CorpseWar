@@ -1,0 +1,33 @@
+name: Combat rig and weapon audit
+on:
+  push:
+    branches: [qa/combat-armory-b9def2c]
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare Godot
+        run: |
+          curl -fsSL https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip -o /tmp/editor.zip
+          unzip -q /tmp/editor.zip -d /tmp
+          mv /tmp/Godot_v4.4.1-stable_linux.x86_64 /tmp/godot
+          /tmp/godot --headless --script tools/prepare_armory.gd
+          /tmp/godot --headless --editor --import > /tmp/import.log 2>&1
+          grep -E 'ERROR|SCRIPT' /tmp/import.log | head -40 || true
+      - name: Render the GM session
+        run: |
+          mkdir -p /tmp/review
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 150 xvfb-run -a /tmp/godot --audio-driver Dummy --resolution 800x700 --script combat_review.gd 2>&1 | tee /tmp/review/render.log
+          test "$(ls /tmp/review/*.png | wc -l)" -eq 16
+          ! grep -E 'SCRIPT ERROR|Shader compilation failed' /tmp/review/render.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: combat-review
+          path: /tmp/review
