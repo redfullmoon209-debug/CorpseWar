@@ -18,6 +18,8 @@ jobs:
       image: barichello/godot-ci:4.4.1
     steps:
       - uses: actions/checkout@v4
+      - name: Prepare mobile armor atlases
+        run: godot --headless --path . --script tools/prepare_armory.gd
       - name: Install export templates
         run: |
           mkdir -p ~/.local/share/godot/export_templates
@@ -85,18 +87,16 @@ jobs:
               for sex in ["Male","Female"]:
                   for part in ["Head","shirt","hand","pant","boot"]:
                       paths.append("res://"+sex+"_slip/"+sex+"_"+part+".glb")
-                  paths.append("res://CorpseWar_FreeSet_Armor_Only/FreeSet_"+sex+".glb")
+                  paths.append("res://"+sex+"_Base.glb")
+                  paths.append("res://"+sex+"_Parts.glb")
               for job in ["Striker","Ranger","Catalyst","Specialist"]:
-                  paths.append("res://CorpseWar_FreeSet_Armor_Only/"+job+"_Mask.glb")
-                  for suffix in ["_BaseColor.jpg","_MetalRough.png"]:
-                      if not ResourceLoader.exists("res://CorpseWar_FreeSet_Armor_Only/Textures/"+job+suffix):
-                          push_error("Missing FreeSet class texture: "+job+suffix)
-                          quit(1)
-                          return
-              if not ResourceLoader.exists("res://CorpseWar_FreeSet_Armor_Only/Textures/Shared_Normal.png"):
-                  push_error("Missing FreeSet normal texture")
-                  quit(1)
-                  return
+                  for tier in range(1,11):
+                      for suffix in ["_Color.webp","_Normal.webp","_ORM.webp","_Mask_Color.webp","_Mask_Normal.webp","_Mask_ORM.webp"]:
+                          var atlas: String="res://Atlas/%s_T%02d%s" % [job,tier,suffix]
+                          if not ResourceLoader.exists(atlas):
+                              push_error("Missing mobile atlas: "+atlas)
+                              quit(1)
+                              return
               for path in paths:
                   var packed := load(path) as PackedScene
                   if packed==null:
@@ -129,7 +129,7 @@ jobs:
                               textured+=1
                   print("GLB CHECK ",path," meshes=",meshes," skinned=",skinned," bones=",bones," textured_surfaces=",textured)
                   model.free()
-                  if meshes==0 or skinned==0 or bones==0 or textured==0:
+                  if meshes==0 or skinned==0 or bones==0 or (textured==0 and not path.ends_with("_Parts.glb")):
                       push_error("Missing mesh, skin, rig or color texture: "+path)
                       quit(1)
                       return
@@ -404,9 +404,15 @@ jobs:
                   for sex in [0,1]:
                       scene.gender=sex
                       for job in range(1,5):
+                          for tier in range(1,11):
+                              for slot in scene.ARMOR_PARTS:
+                                  if not scene.armory_available(job,sex,slot,tier):
+                                      fail("Incomplete 80-set mobile catalog")
+                                      return
+                          var armor_tier: int=1 if job%2==1 else 10
                           scene.equipped.clear()
                           for slot in scene.ARMOR_PARTS:
-                              scene.equipped[slot]=scene.normal_armor_name(job,10,slot)
+                              scene.equipped[slot]=scene.normal_armor_name(job,armor_tier*10,slot)
                           if not scene.set_model_test_mode(1):
                               fail("Modular outfit failed: "+str(sex)+"/"+str(job))
                               return
@@ -421,13 +427,29 @@ jobs:
                                       fail("Part is not bound to master skeleton")
                                       return
                           for part in scene.model_test_root.find_children("*","MeshInstance3D",true,false):
-                              if part.get_meta("modular_slot","") in ["Shirt","Gloves","Pants","Boots"]:
-                                  var mat = part.material_override
-                                  if not mat is StandardMaterial3D or mat.albedo_texture==null or mat.normal_texture==null or mat.metallic_texture==null or mat.roughness_texture==null:
-                                      fail("FreeSet class texture not bound: "+str(sex)+"/"+str(job))
-                                      return
-                                  if not str(mat.albedo_texture.resource_path).ends_with(str(scene.CORE_JOB_NAMES[job])+"_BaseColor.jpg"):
-                                      fail("Incorrect FreeSet class texture: "+str(job))
+                              if part.get_meta("modular_slot","") in scene.ARMOR_PARTS:
+                                  var armored := 0
+                                  for surface in range(part.mesh.get_surface_count()):
+                                      var original = part.mesh.surface_get_material(surface)
+                                      if original==null:
+                                          continue
+                                      var mat = part.get_surface_override_material(surface)
+                                      if str(original.resource_name)=="CW_Skin":
+                                          if mat!=null or part.material_override!=null:
+                                              fail("Armor painted the exposed skin")
+                                              return
+                                      if str(original.resource_name) not in ["CW_Armor","CW_Mask"]:
+                                          continue
+                                      armored+=1
+                                      if not mat is StandardMaterial3D or mat.albedo_texture==null or mat.normal_texture==null or mat.metallic_texture==null or mat.roughness_texture==null:
+                                          fail("Armory texture not bound")
+                                          return
+                                      var suffix: String="_Mask_Color.webp" if part.get_meta("modular_slot","")=="Mask" else "_Color.webp"
+                                      if not str(mat.albedo_texture.resource_path).ends_with("%s_T%02d%s" % [scene.CORE_JOB_NAMES[job],armor_tier,suffix]):
+                                          fail("Incorrect class or tier atlas")
+                                          return
+                                  if armored==0:
+                                      fail("Armor mesh has no armor surface")
                                       return
                           for slot in scene.ARMOR_PARTS:
                               if not visible_slots.has(slot):
@@ -445,7 +467,24 @@ jobs:
                   scene.gender=0
                   scene.equipped.clear()
                   scene.set_model_test_mode(1)
-                  print("PASS: Male and female four-class modular outfits, single rig and unequip")
+                  var icon_stage := Node3D.new()
+                  root.add_child(icon_stage)
+                  var glove_preview: Dictionary=scene.armory_icon_geometry(icon_stage,0,"Gloves",1,10)
+                  if glove_preview.is_empty():
+                      fail("Actual glove thumbnail geometry missing")
+                      return
+                  var glove_bounds: AABB=glove_preview["bounds"]
+                  if glove_bounds.size.y>0.55 or glove_bounds.size.y<0.01:
+                      fail("Glove thumbnail contains both separated arms")
+                      return
+                  icon_stage.free()
+                  var old_lang: int=scene.bag_lang
+                  scene.bag_lang=0
+                  if scene.item_display_name(scene.normal_armor_name(2,100,"Mask"))!="ชุด Lv.100 / ปืน / เทพสงคราม / หน้ากาก":
+                      fail("Thai armor name mapping invalid")
+                      return
+                  scene.bag_lang=old_lang
+                  print("PASS: 80-set mobile catalog, Thai names, single glove thumbnail geometry, mixed modular equipment")
                   print("PASS: Imported rig idle arm lowering, walk/run bone motion, attack, dash, revive and death states")
               scene.bag.visible=true
               for preview_tab in [0,2,3]:
@@ -2315,10 +2354,10 @@ jobs:
               scene.gold=1000000
               scene.bag_items={}
               var offers=scene.shop_catalog()
-              if offers.size()!=5:
-                  fail("Armor filter must show only five real parts")
+              if offers.size()!=50:
+                  fail("Armor filter must show 10 tiers of five real parts")
                   return
-              for offer in offers:
+              for offer in offers.slice(0,5):
                   if not scene.shop_buy_offer(offer,1):
                       fail("Individual armor purchase failed")
                       return

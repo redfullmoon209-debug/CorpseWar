@@ -650,6 +650,10 @@ const MODEL_TEST_NAMES := ["", "Modular character"]
 const READY_CHARACTER_ROOT := "res://Assets/Characters/Ready/"
 const MODULAR_COLORS := ["Starter","Red","Blue","Green","Yellow"]
 const MODULAR_TIER_LEVEL := 10
+const ARMORY_TIER_NAMES := ["นักรบฝึกหัด","นักรบเหล็ก","นักรบพิทักษ์","นักรบแนวหน้า","นักรบชั้นยอด","นักรบจู่โจม","นักรบราชัน","จอมทัพ","นักรบมหากาพย์","เทพสงคราม"]
+const ARMORY_JOB_NAMES_TH := ["","ดาบ","ปืน","เคมี","ซัพ"]
+const ARMORY_ICON_LIMIT := 96
+var armory_material_cache: Dictionary = {}
 var modular_icon_cache: Dictionary = {}
 var armor_photo_cache: Dictionary = {}
 var armor_photo_queue: Array[String] = []
@@ -2139,14 +2143,98 @@ func modular_path(sex: int, folder: String, suffix: String) -> String:
 		return "res://"+prefix+"_slip/"+prefix+"_"+str(base_files.get(suffix,""))+".glb"
 	return "res://"+folder+"/"+prefix+"_"+suffix+".glb"
 
-func modular_armor_path(job: int, sex: int, part: String) -> String:
-	if job<1 or job>4 or sex<0 or sex>1:
+func armory_sex_name(sex: int) -> String:
+	return "Male" if sex==0 else "Female"
+
+func armory_tier(level: int) -> int:
+	return clampi(floori(float(level)/10.0),1,10)
+
+func armory_texture_root(job: int, tier: int, mask: bool) -> String:
+	return "res://Atlas/%s_T%02d%s" % [CORE_JOB_NAMES[job],tier,"_Mask" if mask else ""]
+
+func armory_available(job: int, sex: int, slot: String, tier: int) -> bool:
+	if job<1 or job>4 or sex<0 or sex>1 or tier<1 or tier>10 or not slot in ARMOR_PARTS:
+		return false
+	var prefix := "res://"+armory_sex_name(sex)
+	if not ResourceLoader.exists(prefix+"_Base.glb") or not ResourceLoader.exists(prefix+"_Parts.glb"):
+		return false
+	var path := armory_texture_root(job,tier,slot=="Mask")
+	for suffix in ["_Color.webp","_Normal.webp","_ORM.webp"]:
+		if not ResourceLoader.exists(path+suffix):
+			return false
+	return true
+
+func modular_armor_path(job: int, sex: int, part: String, tier: int=1) -> String:
+	if not armory_available(job,sex,part,tier):
 		return ""
-	if part=="Mask":
-		return FREESET_ROOT+str(FREESET_JOBS[job])+"_Mask.glb"
-	if not part in ["Shirt","Gloves","Pants","Boots"]:
-		return ""
-	return FREESET_ROOT+("FreeSet_Male.glb" if sex==0 else "FreeSet_Female.glb")
+	return "res://"+armory_sex_name(sex)+("_Parts.glb" if part=="Mask" else "_Base.glb")
+
+func armory_is_base(path: String) -> bool:
+	return path in ["res://Male_Base.glb","res://Female_Base.glb"]
+
+func armory_is_parts(path: String) -> bool:
+	return path in ["res://Male_Parts.glb","res://Female_Parts.glb"]
+
+func armory_extra_name(slot: String, tier: int) -> String:
+	match slot:
+		"Mask": return "Mask"+str(ceili(float(tier)/2.0))
+		"Shirt": return "Pauldrons"+str(tier) if tier>=7 else ""
+		"Pants": return "Drape"+str(tier) if tier>=4 else ""
+	return ""
+
+func armory_slot_contains(path: String, part: MeshInstance3D, slot: String, tier: int) -> bool:
+	var key := str(part.name)
+	if armory_is_parts(path):
+		return key==armory_extra_name(slot,tier)
+	if not armory_is_base(path):
+		return false
+	match slot:
+		"Shirt": return key in ["Chest","Shoulders"]
+		"Gloves": return key=="Gloves"
+		"Pants": return key in ["Lower","Girdle"]
+		"Boots": return key in ["Boots","Knees","Cuffs"]
+	return false
+
+func armory_material(job: int, tier: int, mask: bool=false) -> StandardMaterial3D:
+	var path := armory_texture_root(job,tier,mask)
+	if armory_material_cache.has(path):
+		var cached := armory_material_cache[path].get_ref() as StandardMaterial3D
+		if cached!=null:
+			return cached
+	var mat := StandardMaterial3D.new()
+	mat.resource_name=path.get_file()
+	mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+	mat.albedo_texture=load(path+"_Color.webp") as Texture2D
+	mat.normal_enabled=true
+	mat.normal_texture=load(path+"_Normal.webp") as Texture2D
+	var orm := load(path+"_ORM.webp") as Texture2D
+	mat.metallic=1.0
+	mat.roughness=1.0
+	mat.metallic_texture=orm
+	mat.roughness_texture=orm
+	mat.metallic_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_BLUE
+	mat.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	armory_material_cache[path]=weakref(mat)
+	return mat
+
+func armory_surface_is_armor(mesh: Mesh, index: int) -> bool:
+	var mat := mesh.surface_get_material(index)
+	return mat!=null and str(mat.resource_name) in ["CW_Armor","CW_Mask"]
+
+func armory_apply_material(part: MeshInstance3D, material: StandardMaterial3D):
+	# Preserve the visible skin material in each prepared modular part.
+	for index in range(part.mesh.get_surface_count()):
+		if armory_surface_is_armor(part.mesh,index):
+			part.set_surface_override_material(index,material)
+
+func visual_armor_data(item: String) -> Dictionary:
+	var data := normal_armor_data(item)
+	if not data.is_empty():
+		return data
+	var special := special_data(item)
+	if int(special.get("category",-1))==1:
+		return normal_armor_data(str(special["base"]))
+	return {}
 
 func freeset_piece_slot(part: MeshInstance3D) -> String:
 	# GLB manifest names; importer can append a numeric suffix.
@@ -2182,11 +2270,10 @@ func freeset_material(job: int) -> StandardMaterial3D:
 	return mat
 
 func modular_part_path(sex: int, slot: String, gear: Dictionary) -> String:
-	var item := item_name(gear.get(slot,""))
-	var data := normal_armor_data(item)
-	if not data.is_empty() and int(data.get("level",0))==MODULAR_TIER_LEVEL:
-		var path := modular_armor_path(int(data["job"]),sex,slot)
-		if ResourceLoader.exists(path):
+	var data := visual_armor_data(item_name(gear.get(slot,"")))
+	if not data.is_empty() and int(data.get("level",0))<=100:
+		var path := modular_armor_path(int(data["job"]),sex,slot,armory_tier(int(data["level"])))
+		if not path.is_empty():
 			return path
 	if slot=="Mask":
 		return ""
@@ -2199,7 +2286,7 @@ func modular_find_skeleton(node: Node3D) -> Skeleton3D:
 
 # Preserve the original mesh transform, UVs, materials, weights and bind data.
 # Map each skin bind by bone name rather than index (some exports have an extra neutral joint).
-func modular_attach_part(visual: Node3D, target: Skeleton3D, path: String, slot: String, job: int=0) -> bool:
+func modular_attach_part(visual: Node3D, target: Skeleton3D, path: String, slot: String, job: int=0, tier: int=1) -> bool:
 	if path.is_empty() or not ResourceLoader.exists(path):
 		return false
 	var packed := load(path) as PackedScene
@@ -2218,8 +2305,11 @@ func modular_attach_part(visual: Node3D, target: Skeleton3D, path: String, slot:
 		mapping[animation_bone_key(str(target.get_bone_name(i)))]=i
 	var pieces: Array[MeshInstance3D]=[]
 	var shared_armor := path.begins_with(FREESET_ROOT+"FreeSet_")
+	var new_armory := armory_is_base(path) or armory_is_parts(path)
 	var armor_material: StandardMaterial3D
-	if shared_armor and job>=1 and job<=4:
+	if new_armory and job>=1 and job<=4:
+		armor_material=armory_material(job,tier,slot=="Mask")
+	elif shared_armor and job>=1 and job<=4:
 		armor_material=freeset_material(job)
 	for node in source.find_children("*","MeshInstance3D",true,false):
 		var part := node as MeshInstance3D
@@ -2227,8 +2317,13 @@ func modular_attach_part(visual: Node3D, target: Skeleton3D, path: String, slot:
 			continue
 		if shared_armor and freeset_piece_slot(part)!=slot:
 			continue
+		if new_armory and not armory_slot_contains(path,part,slot,tier):
+			continue
 		if armor_material!=null:
-			part.material_override=armor_material
+			if new_armory:
+				armory_apply_material(part,armor_material)
+			else:
+				part.material_override=armor_material
 		var new_skin := part.skin.duplicate() as Skin
 		var valid := true
 		for b in range(new_skin.get_bind_count()):
@@ -2318,8 +2413,13 @@ func attach_character_asset(parent: Node3D, _path: String) -> Node3D:
 		for child in target.get_children():
 			if child.has_meta("modular_slot") and child.get_meta("modular_slot")==slot:
 				old.append(child)
-		var armor_data := normal_armor_data(item_name(equipped.get(slot,"")))
-		if modular_attach_part(visual,target,wanted,slot,int(armor_data.get("job",0))):
+		var armor_data := visual_armor_data(item_name(equipped.get(slot,"")))
+		var armor_job := int(armor_data.get("job",0))
+		var armor_level := armory_tier(int(armor_data.get("level",10)))
+		var attached := modular_attach_part(visual,target,wanted,slot,armor_job,armor_level)
+		if attached and armory_is_base(wanted) and not armory_extra_name(slot,armor_level).is_empty():
+			attached=modular_attach_part(visual,target,"res://"+armory_sex_name(gender)+"_Parts.glb",slot,armor_job,armor_level)
+		if attached:
 			for child in old:
 				child.free()
 		else:
@@ -3794,7 +3894,7 @@ func stack_badge(parent: Control, count: int, extent: Vector2):
 	at(parent,number,Vector2(2,extent.y-20),Vector2(extent.x-5,18))
 
 func modular_class_color(job: int) -> Color:
-	return [Color("#b9bec6"),Color("#e4474d"),Color("#41b8f1"),Color("#36c78a"),Color("#e9c34e")][clampi(job,0,4)]
+	return [Color("#b9bec6"),Color("#e4474d"),Color("#a66af0"),Color("#36c78a"),Color("#e9c34e")][clampi(job,0,4)]
 
 func armor_icon(slot: String, job: int) -> Texture2D:
 	var key := slot+":"+str(job)+":"+str(gender)
@@ -3810,8 +3910,8 @@ func armor_icon(slot: String, job: int) -> Texture2D:
 			outline="M21 9 L10 13 L3 29 L15 36 L19 28 L19 55 L45 55 L45 28 L49 36 L61 29 L54 13 L43 9 Q32 22 21 9 Z"
 			details="M19 18 L32 28 L45 18 M22 33 L32 40 L42 33 M22 45 H42 M32 28 V40"
 		"Gloves":
-			outline="M7 25 L10 9 L15 9 L16 22 L19 6 L24 6 L25 23 L29 12 L33 13 L32 35 L27 42 L27 55 L12 55 L12 43 L4 34 Z M40 22 L44 11 L49 12 L49 23 L53 13 L57 15 L59 37 L54 45 L54 55 L39 55 L39 43 L34 33 Z"
-			details="M12 43 H27 M39 43 H54 M11 29 L26 31 M41 30 H55"
+			outline="M15 58 L12 37 L17 24 L15 13 Q15 9 20 9 L24 21 L25 6 Q28 3 31 6 L32 20 L35 5 Q39 4 41 8 L40 22 L44 12 Q48 11 49 15 L46 31 L52 39 L49 58 Z"
+			details="M14 39 L32 32 L50 39 M16 47 L32 41 L48 47 M19 53 H45 M25 24 L31 31 L38 24"
 		"Pants":
 			if gender==1:
 				outline="M17 9 H47 L57 48 L32 56 L7 48 Z"
@@ -3836,20 +3936,18 @@ func armor_icon(slot: String, job: int) -> Texture2D:
 
 # Render the actual imported garment once, on demand. No 3D viewport per slot.
 # Keep the photographic thumbnail in memory and reuse it in bag, equipment and shop.
-func request_armor_photo(button: Button, slot: String, job: int, sex: int):
-	if job<1 or job>4 or DisplayServer.get_name()=="headless":
+func request_armor_photo(button: Button, slot: String, job: int, sex: int, tier: int=1):
+	if DisplayServer.get_name()=="headless" or not armory_available(job,sex,slot,tier):
 		return
-	var path := modular_armor_path(job,sex,slot)
-	if path.is_empty() or not ResourceLoader.exists(path):
+	var key := "%d|%s|%d|%d" % [sex,slot,job,tier]
+	button.set_meta("armor_photo_key",key)
+	if armor_photo_cache.has(key):
+		button.icon=armor_photo_cache[key] as Texture2D
 		return
-	path+="|"+slot+"|"+str(job)
-	if armor_photo_cache.has(path):
-		button.icon=armor_photo_cache[path] as Texture2D
-		return
-	if not armor_photo_waiters.has(path):
-		armor_photo_waiters[path]=[]
-		armor_photo_queue.append(path)
-	var waiters: Array=armor_photo_waiters[path]
+	if not armor_photo_waiters.has(key):
+		armor_photo_waiters[key]=[]
+		armor_photo_queue.append(key)
+	var waiters: Array=armor_photo_waiters[key]
 	waiters.append(weakref(button))
 	if not armor_photo_busy:
 		armor_photo_busy=true
@@ -3857,35 +3955,108 @@ func request_armor_photo(button: Button, slot: String, job: int, sex: int):
 
 func render_armor_photo_queue():
 	while not armor_photo_queue.is_empty() and is_inside_tree():
-		var path: String=armor_photo_queue.pop_front()
-		var photo: Texture2D=await render_armor_photo(path)
+		var key: String=armor_photo_queue.pop_front()
+		var live := false
+		for entry in armor_photo_waiters.get(key,[]):
+			var candidate := entry.get_ref() as Button
+			if is_instance_valid(candidate) and not candidate.is_queued_for_deletion() and candidate.get_meta("armor_photo_key","")==key:
+				live=true
+				break
+		if not live:
+			armor_photo_waiters.erase(key)
+			continue
+		var photo: Texture2D=await render_armor_photo(key)
 		if photo!=null:
-			armor_photo_cache[path]=photo
-		var waiters: Array=armor_photo_waiters.get(path,[])
-		armor_photo_waiters.erase(path)
+			if armor_photo_cache.size()>=ARMORY_ICON_LIMIT:
+				armor_photo_cache.erase(armor_photo_cache.keys()[0])
+			armor_photo_cache[key]=photo
+		var waiters: Array=armor_photo_waiters.get(key,[])
+		armor_photo_waiters.erase(key)
 		for entry in waiters:
 			var button := entry.get_ref() as Button
-			if is_instance_valid(button) and photo!=null:
+			if is_instance_valid(button) and not button.is_queued_for_deletion() and photo!=null and button.get_meta("armor_photo_key","")==key:
 				button.icon=photo
 	armor_photo_busy=false
 
-func render_armor_photo(path: String) -> Texture2D:
-	var request := path.split("|")
-	var asset_path: String=request[0]
-	var packed := load(asset_path) as PackedScene
-	if packed==null:
-		return null
-	var model := packed.instantiate() as Node3D
-	if model==null:
-		return null
-	if asset_path.begins_with(FREESET_ROOT+"FreeSet_") and request.size()==3:
-		var mat := freeset_material(int(request[2]))
-		for node in model.find_children("*","MeshInstance3D",true,false):
+func armory_icon_geometry(stage: Node3D, sex: int, slot: String, job: int, tier: int) -> Dictionary:
+	var model := Node3D.new()
+	stage.add_child(model)
+	var paths: Array[String]=[]
+	var base_path := modular_armor_path(job,sex,slot,tier)
+	if base_path.is_empty():
+		model.free()
+		return {}
+	paths.append(base_path)
+	if armory_is_base(base_path) and not armory_extra_name(slot,tier).is_empty():
+		paths.append("res://"+armory_sex_name(sex)+"_Parts.glb")
+	var material := armory_material(job,tier,slot=="Mask")
+	var bounds := AABB()
+	var found := false
+	# Build static thumbnail geometry: only armor surfaces, and one glove.
+	var orient := Transform3D(Basis(Vector3(0,0,1),PI/2.0),Vector3.ZERO) if slot=="Gloves" else Transform3D.IDENTITY
+	for asset_path in paths:
+		var packed := load(asset_path) as PackedScene
+		if packed==null:
+			model.free()
+			return {}
+		var source := packed.instantiate() as Node3D
+		stage.add_child(source)
+		for node in source.find_children("*","MeshInstance3D",true,false):
 			var part := node as MeshInstance3D
-			if freeset_piece_slot(part)!=request[1]:
-				part.free()
-			else:
-				part.material_override=mat
+			if part.mesh==null or not armory_slot_contains(asset_path,part,slot,tier):
+				continue
+			var mesh := ArrayMesh.new()
+			var part_transform := stage.global_transform.affine_inverse()*part.global_transform
+			var preview_transform := orient*part_transform
+			for surface in range(part.mesh.get_surface_count()):
+				if not armory_surface_is_armor(part.mesh,surface):
+					continue
+				var arrays := part.mesh.surface_get_arrays(surface)
+				var verts: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+				if verts.is_empty():
+					continue
+				var old_indices := PackedInt32Array()
+				if arrays[Mesh.ARRAY_INDEX]!=null:
+					old_indices=arrays[Mesh.ARRAY_INDEX]
+				if old_indices.is_empty():
+					for i in range(verts.size()):
+						old_indices.append(i)
+				var keep := PackedInt32Array()
+				for i in range(0,old_indices.size()-2,3):
+					var ia := old_indices[i]
+					var ib := old_indices[i+1]
+					var ic := old_indices[i+2]
+					if slot=="Gloves":
+						var midpoint := part_transform*((verts[ia]+verts[ib]+verts[ic])/3.0)
+						if midpoint.x<=0.0:
+							continue
+					for index in [ia,ib,ic]:
+						keep.append(index)
+						var point: Vector3=preview_transform*verts[index]
+						bounds=bounds.expand(point) if found else AABB(point,Vector3.ZERO)
+						found=true
+				if keep.is_empty():
+					continue
+				arrays[Mesh.ARRAY_INDEX]=keep
+				arrays[Mesh.ARRAY_BONES]=null
+				arrays[Mesh.ARRAY_WEIGHTS]=null
+				mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+				mesh.surface_set_material(mesh.get_surface_count()-1,material)
+			if mesh.get_surface_count()>0:
+				var preview := MeshInstance3D.new()
+				preview.mesh=mesh
+				preview.transform=preview_transform
+				model.add_child(preview)
+		source.free()
+	if not found or bounds.size.length()<0.00001 or not bounds.size.is_finite():
+		model.free()
+		return {}
+	return {"model":model,"bounds":bounds}
+
+func render_armor_photo(key: String) -> Texture2D:
+	var request := key.split("|")
+	if request.size()!=4:
+		return null
 	var viewport := SubViewport.new()
 	viewport.size=Vector2i(144,144)
 	viewport.own_world_3d=true
@@ -3895,55 +4066,52 @@ func render_armor_photo(path: String) -> Texture2D:
 	add_child(viewport)
 	var stage := Node3D.new()
 	viewport.add_child(stage)
-	stage.add_child(model)
+	var geometry := armory_icon_geometry(stage,int(request[0]),str(request[1]),int(request[2]),int(request[3]))
+	if geometry.is_empty():
+		viewport.queue_free()
+		return null
+	var model := geometry["model"] as Node3D
+	var bounds: AABB=geometry["bounds"]
 	var environment_node := WorldEnvironment.new()
 	var environment := Environment.new()
 	environment.background_mode=Environment.BG_COLOR
 	environment.background_color=Color(0,0,0,0)
 	environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color=Color("#e9efff")
-	environment.ambient_light_energy=0.75
+	environment.ambient_light_energy=0.85
 	environment_node.environment=environment
 	stage.add_child(environment_node)
 	var key_light := DirectionalLight3D.new()
 	stage.add_child(key_light)
 	key_light.rotation_degrees=Vector3(-32,-30,0)
-	key_light.light_energy=1.35
+	key_light.light_energy=1.4
 	var rim_light := DirectionalLight3D.new()
 	stage.add_child(rim_light)
 	rim_light.rotation_degrees=Vector3(20,145,0)
-	rim_light.light_energy=0.55
-	var bounds := character_visual_bounds(model)
-	if not bounds.size.is_finite() or bounds.size.length()<0.00001:
-		viewport.queue_free()
-		return null
-	# Center and normalize only the preview parent, never the playable mesh.
+	rim_light.light_energy=0.65
 	var extent := maxf(bounds.size.x,maxf(bounds.size.y,bounds.size.z))
 	var scale_value := 1.0/maxf(extent,0.00001)
-	model.scale*=scale_value
-	model.position-=bounds.get_center()*scale_value
+	model.scale=Vector3.ONE*scale_value
+	model.position=-bounds.get_center()*scale_value
 	var camera := Camera3D.new()
 	stage.add_child(camera)
 	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
-	camera.size=1.16
+	camera.size=1.18
 	camera.near=0.01
 	camera.far=20.0
-	camera.position=Vector3(0.23,0.11,3.0)
+	camera.position=Vector3(0.18,0.12,3.0)
 	camera.look_at(Vector3.ZERO)
 	camera.current=true
 	viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
 	await RenderingServer.frame_post_draw
 	var image := viewport.get_texture().get_image()
 	viewport.queue_free()
-	if image==null or image.is_empty():
-		return null
-	# A fully transparent readback can occur while the Web renderer is warming up.
-	if image.get_used_rect().size==Vector2i.ZERO:
+	if image==null or image.is_empty() or image.get_used_rect().size==Vector2i.ZERO:
 		return null
 	return ImageTexture.create_from_image(image)
 
 func style_armor_button(button: Button, item: String, chosen: bool, empty_slot: String=""):
-	var data := normal_armor_data(item)
+	var data := visual_armor_data(item)
 	var slot := str(data.get("slot",empty_slot))
 	if not slot in ARMOR_PARTS:
 		return
@@ -3951,7 +4119,8 @@ func style_armor_button(button: Button, item: String, chosen: bool, empty_slot: 
 	button.text=""
 	button.icon=armor_icon(slot,job)
 	if not data.is_empty():
-		request_armor_photo(button,slot,job,gender)
+		request_armor_photo(button,slot,job,gender,armory_tier(int(data["level"])))
+		button.tooltip_text=item_display_name(item)
 	button.expand_icon=true
 	button.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	var color := modular_class_color(job)
@@ -3961,10 +4130,10 @@ func style_armor_button(button: Button, item: String, chosen: bool, empty_slot: 
 		frame.set_border_width_all(2 if chosen or state=="focus" else 1)
 		frame.border_color=color.lightened(0.3) if chosen or state=="hover" else color.darkened(0.3)
 		frame.set_corner_radius_all(7)
-		frame.content_margin_left=6
-		frame.content_margin_right=6
-		frame.content_margin_top=6
-		frame.content_margin_bottom=6
+		frame.content_margin_left=3
+		frame.content_margin_right=3
+		frame.content_margin_top=3
+		frame.content_margin_bottom=3
 		button.add_theme_stylebox_override(state,frame)
 	if item.is_empty():
 		button.modulate.a=0.55
@@ -3973,7 +4142,7 @@ func inventory_slot(parent: Control, item: String, pos: Vector2, chosen: bool, a
 	var symbol := item_symbol(item)
 	var b := fixed_button(parent,symbol,pos,Vector2(INVENTORY_SLOT,INVENTORY_SLOT),action)
 	stack_badge(b,count,Vector2(INVENTORY_SLOT,INVENTORY_SLOT))
-	b.tooltip_text = item
+	b.tooltip_text = item_display_name(item)
 	b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if chosen else Color.WHITE))
 	style_armor_button(b,item,chosen)
 	return b
@@ -3991,7 +4160,7 @@ func equip_slot(key: String, pos: Vector2, items: Dictionary):
 		selected=-1
 		draw_bag()
 	)
-	b.tooltip_text = caption if item.is_empty() else caption+" : "+item
+	b.tooltip_text = caption if item.is_empty() else caption+" : "+item_display_name(item)
 	if item.is_empty():
 		style_armor_button(b,item,selected_equip==key,key)
 	equip_buttons[key] = b
@@ -4101,7 +4270,9 @@ func draw_inventory():
 	fixed_button(bag_content,"‹",Vector2(490,374),Vector2(64,44),func(): page=maxi(0,page-1); selected=-1; draw_bag())
 	label_at(bag_content,str(page+1)+"/10   •   "+str(bag_items.size())+"/400",Vector2(570,374),Vector2(240,44))
 	fixed_button(bag_content,"›",Vector2(815,374),Vector2(64,44),func(): page=mini(9,page+1); selected=-1; draw_bag())
-	label_at(bag_content,item_name(bag_items.get(selected,eq.get(selected_equip,""))),Vector2(490,440),Vector2(672,40))
+	var selected_title := label_at(bag_content,item_display_name(item_name(bag_items.get(selected,eq.get(selected_equip,"")))),Vector2(490,430),Vector2(672,65))
+	selected_title.add_theme_font_size_override("font_size",16)
+	selected_title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var selected_name := item_name(bag_items.get(selected,""))
 	var use := usable_consumable(selected_name)
 	fixed_button(bag_content,tr3("ใช้ไอเทม","Use item","使用物品") if use else tr3("สวมใส่","Equip","穿戴"),Vector2(490,512),Vector2(162,52),func():
@@ -5218,7 +5389,7 @@ func trade_slot(item: String, pos: Vector2, action: Callable, reserved := false,
 	var b := Button.new()
 	b.text = ""
 	b.pressed.connect(action)
-	b.tooltip_text = item
+	b.tooltip_text = item_display_name(item)
 	b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if reserved else Color.WHITE))
 	b.add_theme_stylebox_override("disabled",flat(Color("#aaa9a5") if reserved else Color.WHITE))
 	b.add_theme_stylebox_override("hover",flat(Color("#eee5d1")))
@@ -5227,7 +5398,9 @@ func trade_slot(item: String, pos: Vector2, action: Callable, reserved := false,
 	b.custom_minimum_size = Vector2(tile_size,tile_size)
 	b.disabled = item.is_empty() or trade_review or reserved
 	at(bag_content,b,pos,Vector2(tile_size,tile_size))
-	if not item.is_empty():
+	if not visual_armor_data(item).is_empty():
+		style_armor_button(b,item,reserved)
+	elif not item.is_empty():
 		var symbol := item_symbol(item)
 		var caption := Label.new()
 		caption.text = symbol
@@ -5376,9 +5549,10 @@ func draw_storage():
 			var b := button(grid,item_symbol(item),func(): select_storage(side,index))
 			stack_badge(b,item_count(entry) if item_stackable(entry) else 0,Vector2(INVENTORY_SLOT,INVENTORY_SLOT))
 			b.custom_minimum_size = Vector2(INVENTORY_SLOT,INVENTORY_SLOT)
-			b.tooltip_text = item
+			b.tooltip_text = item_display_name(item)
 			var chosen := storage_selected==index if side==0 else selected==index
 			b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if chosen else Color.WHITE))
+			style_armor_button(b,item,chosen)
 		fixed_button(bag_content,"‹",Vector2(22+590*side,470),Vector2(60,42),func(): storage_turn(side,-1))
 		label_at(bag_content,str(p+1)+"/10",Vector2(100+590*side,470),Vector2(100,42))
 		fixed_button(bag_content,"›",Vector2(210+590*side,470),Vector2(60,42),func(): storage_turn(side,1))
@@ -8678,9 +8852,11 @@ func city_stock(id: int) -> Array:
 				out.append([normal_weapon_name(item,lv),lv*100])
 	elif id==1:
 		for job in range(1,5):
-			for part in ARMOR_PARTS:
-				if ResourceLoader.exists(modular_armor_path(job,gender,str(part))):
-					out.append([normal_armor_name(job,MODULAR_TIER_LEVEL,str(part)),normal_armor_price(MODULAR_TIER_LEVEL)])
+			for tier in range(1,11):
+				for part in ARMOR_PARTS:
+					if armory_available(job,gender,str(part),tier):
+						var level := tier*10
+						out.append([normal_armor_name(job,level,str(part)),normal_armor_price(level)])
 	elif id==2:
 		out.append(["HP potion",20])
 		out.append(["MP potion",20])
@@ -8841,7 +9017,7 @@ func draw_city_service():
 	fixed_button(p,"‹",Vector2(615,468),Vector2(65,40),func(): page=maxi(0,page-1); selected=-1; draw_bag())
 	label_at(p,str(page+1)+"/10",Vector2(710,468),Vector2(160,40))
 	fixed_button(p,"›",Vector2(900,468),Vector2(65,40),func(): page=mini(9,page+1); selected=-1; draw_bag())
-	label_at(p,item_name(bag_items.get(selected,"")),Vector2(615,515),Vector2(560,36))
+	label_at(p,item_display_name(item_name(bag_items.get(selected,""))),Vector2(615,515),Vector2(560,36))
 	fixed_button(p,tr3("จัดเรียง","Sort","整理"),Vector2(615,554),Vector2(200,44),sort_bag)
 	var act := fixed_button(p,tr3("วางขาย","List item","上架") if shop_mode==5 else tr3("ขายให้ร้าน","Sell to NPC","出售给商店"),Vector2(830,554),Vector2(340,44),func():
 		if shop_mode==5:
@@ -8887,7 +9063,7 @@ func draw_world_market(list: VBoxContainer):
 					save_character_progress()
 					draw_bag(),gold<100)
 	elif market_tab==1:
-		social_label(list,item_name(bag_items.get(selected,"")) if bag_items.has(selected) else tr3("เลือกไอเทมจากกระเป๋า","Select inventory item","从背包选择物品"))
+		social_label(list,item_display_name(item_name(bag_items.get(selected,""))) if bag_items.has(selected) else tr3("เลือกไอเทมจากกระเป๋า","Select inventory item","从背包选择物品"))
 		var qty := SpinBox.new()
 		qty.min_value=1
 		qty.max_value=maxi(1,item_count(bag_items.get(selected,"")))
@@ -10341,6 +10517,27 @@ func draw_guild_vault(list: VBoxContainer):
 func normal_armor_name(job: int, level: int, part: String) -> String:
 	return "Normal "+str(CORE_JOB_NAMES[job])+" Lv."+str(level)+" "+part
 
+func armor_part_name_th(slot: String, sex: int) -> String:
+	match slot:
+		"Mask": return "หน้ากาก"
+		"Shirt": return "เสื้อเกราะ"
+		"Gloves": return "ปลอกแขน"
+		"Pants": return "กระโปรง" if sex==1 else "กางเกง"
+		"Boots": return "รองเท้า"
+		"Helmet": return "หมวก"
+	return slot
+
+func item_display_name(item: String) -> String:
+	var data := visual_armor_data(item)
+	if data.is_empty() or bag_lang!=0:
+		return item
+	var level := int(data["level"])
+	var title := "ชุด Lv.%d / %s / %s / %s" % [level,ARMORY_JOB_NAMES_TH[int(data["job"])],ARMORY_TIER_NAMES[armory_tier(level)-1],armor_part_name_th(str(data["slot"]),gender)]
+	var special := special_data(item)
+	if not special.is_empty():
+		title+=" R%d +%d" % [int(special["rank"]),int(special["plus"])]
+	return title
+
 func normal_armor_price(level: int) -> int:
 	return level*100
 
@@ -10432,12 +10629,14 @@ func shop_catalog() -> Array:
 		for job in range(1,5):
 			if shop_job>0 and shop_job!=job:
 				continue
-			for i in range(ARMOR_PARTS.size()):
-				var part: String=ARMOR_PARTS[i]
-				if shop_part>0 and shop_part!=i+1:
-					continue
-				if ResourceLoader.exists(modular_armor_path(job,gender,part)):
-					out.append(shop_offer(normal_armor_name(job,MODULAR_TIER_LEVEL,part),normal_armor_price(MODULAR_TIER_LEVEL)))
+			for tier in range(1,11):
+				for i in range(ARMOR_PARTS.size()):
+					var part: String=ARMOR_PARTS[i]
+					if shop_part>0 and shop_part!=i+1:
+						continue
+					if armory_available(job,gender,part,tier):
+						var level := tier*10
+						out.append(shop_offer(normal_armor_name(job,level,part),normal_armor_price(level)))
 	else:
 		for row in city_stock(shop_mode):
 			var name := str(row[0])
@@ -10619,7 +10818,7 @@ func draw_shop_catalog(p: Control):
 		btn.disabled=offer.is_empty()
 		if not offer.is_empty():
 			style_armor_button(btn,str(offer["name"]),index==shop_selected)
-			btn.tooltip_text=str(offer["name"])+" | "+str(offer["price"])+(" Cash" if shop_cash else " G")
+			btn.tooltip_text=item_display_name(str(offer["name"]))+" | "+str(offer["price"])+(" Cash" if shop_cash else " G")
 	if offers.is_empty():
 		label_at(p,tr3("ยังไม่มีสินค้าในหมวดนี้","No stock in this category yet","此分类暂无商品"),Vector2(18,y+10),Vector2(550,38)).mouse_filter=Control.MOUSE_FILTER_IGNORE
 	fixed_button(p,"‹",Vector2(18,468),Vector2(65,40),func(): shop_catalog_page=maxi(0,shop_catalog_page-1); shop_selected=-1; draw_bag())
@@ -10628,22 +10827,23 @@ func draw_shop_catalog(p: Control):
 	var offer: Dictionary=offers[shop_selected] if shop_selected>=0 and shop_selected<offers.size() else {}
 	var detail := tr3("เลือกสินค้าเพื่อดูราคา","Select an item for details","选择商品查看详情")
 	if not offer.is_empty():
-		detail=str(offer["name"])+" · "+str(offer["price"])+(" Cash" if shop_cash else " G")
+		detail=item_display_name(str(offer["name"]))+" · "+str(offer["price"])+(" Cash" if shop_cash else " G")
 		var data := normal_armor_data(str(offer["name"]))
 		if not data.is_empty():
 			detail+=" | DEF "+str(data["DEF"])
 		elif offer["kind"]=="set":
 			detail+=" | 5 pieces | DEF "+str(int(offer["data"]["level"]))
-	var info := label_at(p,detail,Vector2(18,512),Vector2(552,36))
+	var info := label_at(p,detail,Vector2(18,508),Vector2(552,44))
+	info.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	info.clip_text=true
-	info.add_theme_font_size_override("font_size",15)
+	info.add_theme_font_size_override("font_size",14)
 	var buy := fixed_button(p,tr3("ซื้อสินค้า","Buy item","购买"),Vector2(18,554),Vector2(552,44),func():
 		if offer.is_empty() or not city_access():
 			return
 		var maximum := mini(999,floori(float(test_cash if shop_cash else gold)/int(offer["price"])))
 		if offer["kind"] in ["owned","set"] or (offer["kind"]=="item" and not item_stackable(offer["name"])):
 			maximum=mini(1,maximum)
-		quantity_popup(str(offer["name"])+" · "+str(offer["price"])+(" Cash" if shop_cash else " G"),maximum,func(q): shop_buy_offer(offer,q)))
+		quantity_popup(item_display_name(str(offer["name"]))+" · "+str(offer["price"])+(" Cash" if shop_cash else " G"),maximum,func(q): shop_buy_offer(offer,q)))
 	buy.disabled=offer.is_empty() or not city_access() or int(offer.get("price",0))>(test_cash if shop_cash else gold)
 	label_at(p,tr3("ราคาทดสอบ · ใช้ข้อมูลกระเป๋าเดียวกัน","Test prices · shared inventory","测试价格 · 共用背包"),Vector2(18,604),Vector2(552,30))
 
