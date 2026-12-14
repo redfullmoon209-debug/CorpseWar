@@ -157,7 +157,15 @@ var forge_protect := false
 var forge_luck := false
 var forge_notice := ""
 const BLACKSMITH := 9
-const CITY_NPCS := [0,2,7,9,4,5]
+const CRAFTER := 10
+const CITY_NPCS := [0,2,7,9,4,5,CRAFTER]
+const ARMOR_LEVELS := [1,26,51,76]
+const ARMOR_BASE := [[40,300,80],[58,435,116],[80,600,160],[108,810,216]]
+const ARMOR_RARITY := [1.0,1.08,1.16,1.25,1.35]
+const ARMOR_SALVAGE := [1,3,8,20,50]
+const ARMOR_RARITY_COLORS := ["#dedee2","#36c75c","#a855f7","#ff941f","#ff4040"]
+const LEGENDARY_MATERIALS := {"Legendary core":25,"Boss soul fragment":120,"Advanced crystal":80,"Armor salvage T4":200,"Armor protection":1}
+const LEGENDARY_FEE := 8000000
 const ACCESSORY_PARTS := ["Ring","Necklace","Bracelet"]
 const FORGE_TYPES := ["Weapon","Armor","Accessory"]
 const WEAPON_STONES := [1,1,1,2,2,2,3,3,3,5,5,8,8,9,10]
@@ -194,7 +202,7 @@ var market_receipts: Array = []
 var market_history: Array = []
 const CITY_WARP := "City warp scroll"
 const STORAGE_PASS := "Storage access scroll"
-const CITY_POS := [Vector3(-10,0,-10),Vector3(-10,0,-10),Vector3(0,0,-10),Vector3(0,0,-10),Vector3(10,0,-10),Vector3(10,0,-4),Vector3(-10,0,-10),Vector3(-5,0,-4),Vector3(0,0,-10),Vector3(-6,0,-10)]
+const CITY_POS := [Vector3(-10,0,-10),Vector3(-10,0,-10),Vector3(0,0,-10),Vector3(0,0,-10),Vector3(10,0,-10),Vector3(10,0,-4),Vector3(-10,0,-10),Vector3(-5,0,-4),Vector3(0,0,-10),Vector3(-6,0,-10),Vector3(5,0,-10)]
 
 var target_party_names: Array[String] = []
 var target_whispers: Array[String] = []
@@ -1058,6 +1066,7 @@ func load_character(record: Dictionary):
 	stature = clampf(float(record.get("height",1.0)),0.85,1.15)
 	bag_items = record.get("bag",{0:"Starter sword",1:"Survivor shirt",2:{"item":REVIVE_SCROLL,"count":3,"stackable":true}}).duplicate(true)
 	equipped = record.get("equipment",{}).duplicate(true)
+	fashion_equipped = record.get("fashion_equipment",{}).duplicate(true)
 	storage_items = record.get("storage",{}).duplicate(true)
 	gold = maxi(0,int(record.get("gold",0)))
 	stored_gold = maxi(0,int(record.get("stored_gold",0)))
@@ -1480,6 +1489,7 @@ func save_character_progress() -> bool:
 		record["branch"] = character_branch
 		record["bag"] = bag_items.duplicate(true)
 		record["equipment"] = equipped.duplicate(true)
+		record["fashion_equipment"] = fashion_equipped.duplicate(true)
 		record["storage"] = storage_items.duplicate(true)
 		record["gold"] = gold
 		record["stored_gold"] = stored_gold
@@ -2147,7 +2157,7 @@ func armory_sex_name(sex: int) -> String:
 	return "Male" if sex==0 else "Female"
 
 func armory_tier(level: int) -> int:
-	return clampi(floori(float(level)/10.0),1,10)
+	return clampi(floori(float(level-1)/25.0)+1,1,4)
 
 func armory_texture_root(job: int, tier: int, mask: bool) -> String:
 	return "res://Atlas/%s_T%02d%s" % [CORE_JOB_NAMES[job],tier,"_Mask" if mask else ""]
@@ -2406,7 +2416,12 @@ func attach_character_asset(parent: Node3D, _path: String) -> Node3D:
 		visual.free()
 		return null
 	for slot in ["Mask","Shirt","Gloves","Pants","Boots"]:
+		var free_job := int(fashion_equipped.get(slot,0)) if character_job>0 and str(fashion_equipped.get(slot,"")).is_valid_int() else 0
+		if free_job!=character_job:
+			free_job=0
 		var wanted := modular_part_path(gender,slot,equipped)
+		if free_job>0:
+			wanted=FREESET_ROOT+(str(FREESET_JOBS[free_job])+"_Mask.glb" if slot=="Mask" else "FreeSet_"+armory_sex_name(gender)+".glb")
 		if wanted.is_empty() or (slot!="Mask" and wanted==modular_path(gender,"Starter","Starter_"+slot)):
 			continue
 		var old: Array[Node]=[]
@@ -2414,7 +2429,7 @@ func attach_character_asset(parent: Node3D, _path: String) -> Node3D:
 			if child.has_meta("modular_slot") and child.get_meta("modular_slot")==slot:
 				old.append(child)
 		var armor_data := visual_armor_data(item_name(equipped.get(slot,"")))
-		var armor_job := int(armor_data.get("job",0))
+		var armor_job := free_job if free_job>0 else int(armor_data.get("job",0))
 		var armor_level := armory_tier(int(armor_data.get("level",10)))
 		var attached := modular_attach_part(visual,target,wanted,slot,armor_job,armor_level)
 		if attached and armory_is_base(wanted) and not armory_extra_name(slot,armor_level).is_empty():
@@ -4120,15 +4135,20 @@ func style_armor_button(button: Button, item: String, chosen: bool, empty_slot: 
 	button.icon=armor_icon(slot,job)
 	if not data.is_empty():
 		request_armor_photo(button,slot,job,gender,armory_tier(int(data["level"])))
-		button.tooltip_text=item_display_name(item)
+		var st := normal_equipment_data(item)
+		button.tooltip_text=item_display_name(item)+"\nDEF "+str(st.get("DEF",0))+" | HP "+str(st.get("HP",0))+" | NP "+str(st.get("MP",0))+" | ATK 0"
 	button.expand_icon=true
 	button.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	var color := modular_class_color(job)
-	for state in ["normal","hover","pressed","focus"]:
+	var rank := int(special_data(item).get("rank",1))
+	var color := Color(ARMOR_RARITY_COLORS[clampi(rank,1,5)-1])
+	for state in ["normal","hover","pressed","focus","disabled"]:
 		var frame := StyleBoxFlat.new()
 		frame.bg_color=Color("#253544") if chosen or state=="hover" else Color("#121c29")
 		frame.set_border_width_all(2 if chosen or state=="focus" else 1)
-		frame.border_color=color.lightened(0.3) if chosen or state=="hover" else color.darkened(0.3)
+		frame.border_color=color.lightened(0.2) if chosen or state=="hover" else color
+		if rank>=2 and not item.is_empty():
+			frame.shadow_color=Color(color.r,color.g,color.b,0.55 if rank>=4 else 0.22)
+			frame.shadow_size=5 if rank>=4 else 2
 		frame.set_corner_radius_all(7)
 		frame.content_margin_left=3
 		frame.content_margin_right=3
@@ -4137,6 +4157,20 @@ func style_armor_button(button: Button, item: String, chosen: bool, empty_slot: 
 		button.add_theme_stylebox_override(state,frame)
 	if item.is_empty():
 		button.modulate.a=0.55
+	elif rank==5:
+		add_red_frame_spark(button)
+
+func add_red_frame_spark(button: Button):
+	var spark := ColorRect.new()
+	spark.color=Color("#fff0be")
+	spark.size=Vector2(7,3)
+	spark.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	button.add_child(spark)
+	var path := [Vector2(2,2),Vector2(maxf(2,button.size.x-9),2),button.size-Vector2(9,5),Vector2(2,maxf(2,button.size.y-5)),Vector2(2,2)]
+	spark.position=path[0]
+	var tw := spark.create_tween().set_loops()
+	for i in range(1,path.size()):
+		tw.tween_property(spark,"position",path[i],0.65)
 
 func inventory_slot(parent: Control, item: String, pos: Vector2, chosen: bool, action: Callable, count := 0) -> Button:
 	var symbol := item_symbol(item)
@@ -4236,9 +4270,15 @@ func spin_inventory(dx: float):
 		inventory_model.rotation.y = inventory_yaw
 
 func draw_inventory():
-	var eq := equipped if not fashion else fashion_equipped
+	var eq := equipped if not fashion else {}
+	if fashion:
+		for slot in ARMOR_PARTS:
+			if str(fashion_equipped.get(slot,""))==str(character_job) and character_job>0:
+				eq[slot]="Free fashion "+str(CORE_JOB_NAMES[character_job])+" "+str(slot)
 	var equipment_tab := fixed_button(bag_content,tr3("อุปกรณ์","Equipment","装备"),Vector2(18,74),Vector2(220,40),func(): fashion=false; selected_equip=""; draw_bag())
 	var fashion_tab := fixed_button(bag_content,tr3("แฟชั่น","Fashion","时装"),Vector2(246,74),Vector2(220,40),func(): fashion=true; selected_equip=""; draw_bag())
+	if fashion:
+		fixed_button(bag_content,"สวม / ถอดแฟชั่นฟรี",Vector2(490,42),Vector2(260,40),toggle_free_fashion).disabled=character_job<1
 	var active_tab := fashion_tab if fashion else equipment_tab
 	active_tab.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
 	equip_buttons.clear()
@@ -8536,7 +8576,7 @@ func draw_guild_list(list: VBoxContainer):
 		social_button(list,tr3("ออกจากกิลด์","Leave","退出公会"),func(): social_confirm(tr3("ออกจากกิลด์","Leave guild","退出公会"),func(): local_guild.clear(); social_update()),social_guild_leader())
 
 func city_names() -> Array:
-	return [tr3("ร้านอุปกรณ์","Equipment","装备店"),tr3("ร้านอุปกรณ์","Equipment","装备店"),tr3("ร้านยาและไอเทม","Potions & items","药品道具"),tr3("ร้านยาและไอเทม","Potions & items","药品道具"),tr3("คลัง","Storage","仓库"),tr3("ตลาดโลก","Market","市场"),tr3("ร้านอุปกรณ์","Equipment","装备店"),tr3("ร้านสัตว์","Pets","宠物店"),tr3("ร้านยาและไอเทม","Potions & items","药品道具"),tr3("ช่างตีบวก / คราฟ","Blacksmith","强化工匠")]
+	return [tr3("ร้านอุปกรณ์","Equipment","装备店"),tr3("ร้านอุปกรณ์","Equipment","装备店"),tr3("ร้านยาและไอเทม","Potions & items","药品道具"),tr3("ร้านยาและไอเทม","Potions & items","药品道具"),tr3("คลัง","Storage","仓库"),tr3("ตลาดโลก","Market","市场"),tr3("ร้านอุปกรณ์","Equipment","装备店"),tr3("ร้านสัตว์","Pets","宠物店"),tr3("ร้านยาและไอเทม","Potions & items","药品道具"),tr3("ช่างตีบวก","Blacksmith","强化工匠"),tr3("ช่างคราฟต์","Crafting NPC","制作工匠")]
 
 func shop_group(id: int) -> int:
 	if id in [0,1,6]:
@@ -8820,6 +8860,7 @@ func open_city_service(id: int):
 	if id in [2,3] and int(hunt_data.get("tutorial",0))==1:
 		hunt_data["visited"]=true
 		save_character_progress()
+	forge_mode=0
 	forge_primary=-1
 	forge_secondary=-1
 	forge_protect=false
@@ -8852,10 +8893,10 @@ func city_stock(id: int) -> Array:
 				out.append([normal_weapon_name(item,lv),lv*100])
 	elif id==1:
 		for job in range(1,5):
-			for tier in range(1,11):
+			for tier in range(1,5):
 				for part in ARMOR_PARTS:
 					if armory_available(job,gender,str(part),tier):
-						var level := tier*10
+						var level := int(ARMOR_LEVELS[tier-1])
 						out.append([normal_armor_name(job,level,str(part)),normal_armor_price(level)])
 	elif id==2:
 		out.append(["HP potion",20])
@@ -8905,7 +8946,7 @@ func city_buy(item: String, price: int, amount: int) -> bool:
 	return true
 
 func city_sell(index: int, amount: int) -> bool:
-	if not city_access() or shop_cash or shop_mode in [5,BLACKSMITH] or not bag_items.has(index) or item_bound(bag_items[index]) or amount<1:
+	if not city_access() or shop_cash or shop_mode in [5,BLACKSMITH,CRAFTER] or not bag_items.has(index) or item_bound(bag_items[index]) or amount<1:
 		return false
 	var price := 1
 	for row in city_stock(shop_mode):
@@ -9030,6 +9071,11 @@ func draw_city_service():
 	if shop_cash:
 		act.text=tr3("ไม่รับขายสินค้า","No item selling","不回收商品")
 	label_at(p,"G: "+str(gold)+" | Cash: "+str(test_cash),Vector2(615,604),Vector2(560,30))
+	if shop_mode==CRAFTER:
+		act.disabled=true
+		act.text="เลือกชุดในกระเป๋า"
+		draw_phase_crafter(p)
+		return
 	if shop_mode==BLACKSMITH:
 		act.disabled=true
 		act.text=tr3("เลือกวัตถุดิบด้านขวา","Select materials on right","选择右侧材料")
@@ -10535,7 +10581,9 @@ func item_display_name(item: String) -> String:
 	var title := "ชุด Lv.%d / %s / %s / %s" % [level,ARMORY_JOB_NAMES_TH[int(data["job"])],ARMORY_TIER_NAMES[armory_tier(level)-1],armor_part_name_th(str(data["slot"]),gender)]
 	var special := special_data(item)
 	if not special.is_empty():
-		title+=" R%d +%d" % [int(special["rank"]),int(special["plus"])]
+		title+=" / %s +%d" % [["ขาว","เขียว","ม่วง","ส้ม","แดง"][int(special["rank"])-1],int(special["plus"])]
+	else:
+		title+=" / ขาว"
 	return title
 
 func normal_armor_price(level: int) -> int:
@@ -10550,11 +10598,36 @@ func normal_armor_data(item: String) -> Dictionary:
 	var job := CORE_JOB_NAMES.find(bits[1])
 	var level := int(bits[2].substr(3))
 	var part := str(bits[3])
-	if job<1 or level<10 or level>MAX_CHARACTER_LEVEL or level%10!=0 or not (ARMOR_PARTS.has(part) or part=="Helmet") or item!=normal_armor_name(job,level,part):
+	if job<1 or level<1 or level>OPEN_LEVEL_CAP or not (level in ARMOR_LEVELS or level%10==0) or not part in ARMOR_PARTS or item!=normal_armor_name(job,level,part):
 		return {}
-	var stats := gear_budget_stats(level,job,1,0,0)
-	stats.merge({"slot":part,"job":job,"level":level,"normal":true},true)
+	var stats := phase_armor_stats(level,part,1,0)
+	stats.merge({"slot":part,"job":job,"level":level,"normal":true,"rarity":1},true)
 	return stats
+
+func phase_armor_stats(level: int, part: String, rank: int, plus: int) -> Dictionary:
+	var t := armory_tier(level)-1
+	var r := clampi(rank,1,5)
+	var q := float(ARMOR_RARITY[r-1])*(1.0+0.08*clampi(plus,0,10))
+	var i := ARMOR_PARTS.find(part)
+	if i<0:
+		return {}
+	var shares := [[10,35,15,25,15],[10,35,10,30,15],[25,25,20,20,10]]
+	var out := {}
+	for j in range(3):
+		var total := roundi(float(ARMOR_BASE[t][j])*q)
+		var weights: Array=shares[j]
+		var before := 0
+		for k in range(i):
+			before+=int(weights[k])
+		var value := roundi(total*(before+int(weights[i]))/100.0)-roundi(total*before/100.0)
+		out[["DEF","HP","MP"][j]]=value
+	out["CHEM_DEF"]=out["DEF"]
+	out["ATK"]=0
+	out["CHEM_ATK"]=0
+	out["rarity"]=r
+	out["class_option_slots"]=0 if r==1 else 1
+	out["sub_option_slots"]=[1,1,2,3,4][r-1]
+	return out
 
 func normal_equipment_data(item: String) -> Dictionary:
 	if EQUIPMENT_STATS.has(item):
@@ -10568,7 +10641,10 @@ func normal_equipment_data(item: String) -> Dictionary:
 		var job := int(stats.get("job",0))
 		stats["slot"]="Right weapon" if c==0 else stats.get("slot","")
 		stats["level"]=lv
-		stats.merge(gear_budget_stats(lv,job,c,int(special["rank"]),int(special["plus"])),true)
+		if c==1:
+			stats.merge(phase_armor_stats(lv,str(stats["slot"]),int(special["rank"]),int(special["plus"])),true)
+		else:
+			stats.merge(gear_budget_stats(lv,job,c,int(special["rank"]),int(special["plus"])),true)
 		return stats
 	var weapon := normal_weapon_data(item)
 	if not weapon.is_empty():
@@ -10629,13 +10705,13 @@ func shop_catalog() -> Array:
 		for job in range(1,5):
 			if shop_job>0 and shop_job!=job:
 				continue
-			for tier in range(1,11):
+			for tier in range(1,5):
 				for i in range(ARMOR_PARTS.size()):
 					var part: String=ARMOR_PARTS[i]
 					if shop_part>0 and shop_part!=i+1:
 						continue
 					if armory_available(job,gender,part,tier):
-						var level := tier*10
+						var level := int(ARMOR_LEVELS[tier-1])
 						out.append(shop_offer(normal_armor_name(job,level,part),normal_armor_price(level)))
 	else:
 		for row in city_stock(shop_mode):
@@ -10901,7 +10977,7 @@ func special_data(name: String) -> Dictionary:
 	var rank := int(bits[3])
 	var plus := int(bits[4])
 	var category := 0 if TEST_WEAPONS.has(base) else 1 if not normal_armor_data(base).is_empty() else 2 if base in ["Normal Lv."+str(lv)+" Ring","Normal Lv."+str(lv)+" Necklace","Normal Lv."+str(lv)+" Bracelet"] else -1
-	if category<0 or lv<10 or lv>MAX_CHARACTER_LEVEL or lv%10!=0 or rank<1 or rank>5 or plus<0 or plus>(15 if category==0 else 10) or name!=special_name(base,lv,rank,plus):
+	if category<0 or lv<1 or lv>OPEN_LEVEL_CAP or (category!=1 and (lv<10 or lv%10!=0)) or rank<1 or rank>5 or plus<0 or plus>(15 if category==0 else 10) or name!=special_name(base,lv,rank,plus):
 		return {}
 	if category==1 and int(normal_armor_data(base)["level"])!=lv:
 		return {}
@@ -10916,28 +10992,43 @@ func weapon_data(name: String) -> Dictionary:
 	return normal_equipment_data(name) if is_special_weapon(name) else normal_weapon_data(name)
 
 func forge_drop(mob: Node3D, lv: int):
-	if lv<10 or in_training_map:
+	if in_training_map or lv<1:
 		return
 	var boss := bool(mob.get_meta("is_boss",false))
 	var elite := bool(mob.get_meta("is_elite",false))
-	if randf()<(0.12 if boss else 0.025 if elite else 0.004):
-		var level := clampi(floori(float(lv)/10.0)*10,10,OPEN_LEVEL_CAP)
-		var category := randi_range(0,2)
-		var base := ""
-		if category==0:
-			base=str(TEST_WEAPONS.keys()[randi_range(0,TEST_WEAPONS.size()-1)])
-		elif category==1:
-			base=normal_armor_name(randi_range(1,4),level,str(ARMOR_PARTS[randi_range(0,4)]))
-		else:
-			base="Normal Lv."+str(level)+" "+str(ACCESSORY_PARTS[randi_range(0,2)])
-		add_item_count(bag_items,special_name(base,level,1,0),1)
+	var t := armory_tier(lv)
+	var level := int(ARMOR_LEVELS[t-1])
+	var roll := randf()
+	var rank := 0
+	if boss:
+		rank=5 if roll<(0.002 if t==4 else 0.008) else 4 if roll<0.04 else 3 if roll<0.14 else 0
+	elif elite:
+		rank=3 if roll<0.025 else 2 if roll<0.08 else 0
+	else:
+		rank=2 if roll<0.004 else 1 if roll<0.015 else 0
+	if rank>0:
+		var job := randi_range(1,4)
+		var part := str(ARMOR_PARTS[randi_range(0,4)])
+		if armory_available(job,gender,part,t):
+			add_item_count(bag_items,special_name(normal_armor_name(job,level,part),level,rank,0),1)
+	if lv>=10 and randf()<(0.08 if boss else 0.018 if elite else 0.003):
+		var old_level := clampi(floori(float(lv)/10.0)*10,10,OPEN_LEVEL_CAP)
+		var base := str(TEST_WEAPONS.keys().pick_random()) if randf()<0.5 else "Normal Lv."+str(old_level)+" "+str(ACCESSORY_PARTS.pick_random())
+		add_item_count(bag_items,special_name(base,old_level,1,0),1)
 	if randf()<(0.5 if boss else 0.15 if elite else 0.02):
 		add_item_count(bag_items,FORGE_TYPES[randi_range(0,2)]+" stone",1)
 	if boss and randf()<0.08:
 		add_item_count(bag_items,FORGE_TYPES[randi_range(0,2)]+" luck",1)
+	if t==4:
+		if boss and randf()<0.12:
+			add_item_count(bag_items,"Legendary core",1)
+		if (boss and randf()<0.4) or (elite and randf()<0.08):
+			add_item_count(bag_items,"Boss soul fragment",1)
+		if randf()<(0.6 if boss else 0.12 if elite else 0.006):
+			add_item_count(bag_items,"Advanced crystal",1)
 
 func forge_access() -> bool:
-	return shop_base_access() and not in_training_map and shop_mode==BLACKSMITH and shop_session==0 and not shop_cash and bag.visible and near_city_shop(BLACKSMITH)
+	return shop_base_access() and not in_training_map and shop_mode in [BLACKSMITH,CRAFTER] and shop_session==0 and not shop_cash and bag.visible and near_city_shop(shop_mode)
 
 func forge_preview() -> Dictionary:
 	if not bag_items.has(forge_primary) or item_bound(bag_items[forge_primary]):
@@ -10958,7 +11049,7 @@ func forge_preview() -> Dictionary:
 		result["count"]=int((WEAPON_STONES if c==0 else OTHER_STONES)[plus])
 		result["fee"]=lv*(plus+1)*10
 	else:
-		if rank>=5 or forge_secondary==forge_primary or not bag_items.has(forge_secondary) or item_bound(bag_items[forge_secondary]):
+		if (c==1 and armory_tier(lv)==4 and rank==4) or rank>=5 or forge_secondary==forge_primary or not bag_items.has(forge_secondary) or item_bound(bag_items[forge_secondary]):
 			return {}
 		var other := special_data(item_name(bag_items[forge_secondary]))
 		if other.is_empty() or other["base"]!=data["base"] or other["rank"]!=rank or other["level"]!=lv:
@@ -10978,7 +11069,7 @@ func forge_attempt() -> bool:
 	var next := bag_items.duplicate(true)
 	if int(preview["count"])>0 and not take_named_amount(next,str(preview["stone"]),int(preview["count"])):
 		return false
-	if forge_protect and not take_named_amount(next,str(preview["protection"]),1):
+	if (forge_protect or forge_mode==1) and not take_named_amount(next,str(preview["protection"]),1):
 		return false
 	if forge_luck and not take_named_amount(next,str(preview["luck"]),1):
 		return false
@@ -10997,7 +11088,7 @@ func forge_attempt() -> bool:
 			next[forge_primary]=special_name(base,lv,rank+1,maxi(plus,int(other["plus"])))
 			next.erase(forge_secondary)
 		forge_notice="SUCCESS"
-	elif not forge_protect:
+	elif not (forge_protect or forge_mode==1):
 		if forge_mode==0:
 			var target := plus+1
 			if target>=(12 if c==0 else 8):
@@ -11024,7 +11115,8 @@ func forge_attempt() -> bool:
 
 func draw_forge(p: Control):
 	fixed_button(p,tr3("ตีบวก","Enhance","强化"),Vector2(16,78),Vector2(276,42),func(): forge_mode=0; forge_secondary=-1; draw_bag())
-	fixed_button(p,tr3("คราฟเพิ่มขั้น","Craft rank","合成升阶"),Vector2(300,78),Vector2(276,42),func(): forge_mode=1; forge_secondary=-1; draw_bag())
+	fixed_button(p,tr3("คราฟเพิ่มขั้น","Craft rank","合成升阶"),Vector2(300,78),Vector2(276,42),func(): open_city_picker(CRAFTER))
+	forge_mode=0
 	label_at(p,tr3("เลือกอุปกรณ์พิเศษจากกระเป๋าด้านขวา","Select special equipment from the right bag","从右侧背包选择特殊装备"),Vector2(16,126),Vector2(560,38))
 	var main := item_name(bag_items.get(forge_primary,""))
 	var second := item_name(bag_items.get(forge_secondary,""))
@@ -11581,3 +11673,112 @@ func draw_job_selection(list: VBoxContainer):
 			social_label(list,tr3("ยืนยันแล้วจะได้รับและสวมอาวุธทันที พร้อมปลดล็อกเลเวลต่อ","Confirm to equip starter weapon and unlock leveling","确认后装备初始武器并解锁升级"))
 			social_button(list,tr3("ยืนยันเปลี่ยนอาชีพ","Confirm class change","确认转职"),func(): choose_character_job(quest_preview_job,quest_preview_branch),blocked)
 		social_button(list,tr3("ย้อนกลับเลือกอาชีพ","Back to classes","返回职业选择"),func(): quest_preview_job=0; quest_preview_branch=-1; draw_hud_menu())
+
+func phase_craft_ready(index: int) -> bool:
+	if not forge_access() or shop_mode!=CRAFTER or character_level<76 or not bag_items.has(index) or item_bound(bag_items[index]) or gold<LEGENDARY_FEE:
+		return false
+	var d := special_data(item_name(bag_items[index]))
+	if int(d.get("category",-1))!=1 or int(d.get("rank",0))!=4 or armory_tier(int(d.get("level",1)))!=4 or int(d.get("plus",-1))!=0:
+		return false
+	for name in LEGENDARY_MATERIALS:
+		if item_total(bag_items,str(name))<int(LEGENDARY_MATERIALS[name]):
+			return false
+	return true
+
+func phase_craft_legendary(index: int) -> bool:
+	if not phase_craft_ready(index):
+		return false
+	var d := special_data(item_name(bag_items[index]))
+	var next := bag_items.duplicate(true)
+	for name in LEGENDARY_MATERIALS:
+		if not take_named_amount(next,str(name),int(LEGENDARY_MATERIALS[name])):
+			return false
+	next[index]=special_name(str(d["base"]),int(d["level"]),5,0)
+	bag_items=next
+	gold-=LEGENDARY_FEE
+	forge_notice="คราฟต์สำเร็จ / SUCCESS"
+	save_character_progress()
+	draw_bag()
+	return true
+
+func phase_salvage(index: int) -> bool:
+	if not forge_access() or shop_mode!=CRAFTER or not bag_items.has(index) or item_bound(bag_items[index]):
+		return false
+	var item := item_name(bag_items[index])
+	var d := visual_armor_data(item)
+	if d.is_empty():
+		return false
+	var rank := int(special_data(item).get("rank",1))
+	var next := bag_items.duplicate(true)
+	next.erase(index)
+	if not add_item_count(next,"Armor salvage T"+str(armory_tier(int(d["level"]))),int(ARMOR_SALVAGE[rank-1])):
+		return false
+	bag_items=next
+	selected=-1
+	forge_notice="ย่อยชุดสำเร็จ / SALVAGED"
+	save_character_progress()
+	draw_bag()
+	return true
+
+func draw_phase_crafter(p: Control):
+	fixed_button(p,"คราฟต์แดงขั้น 4",Vector2(16,78),Vector2(276,42),func(): forge_mode=0; draw_bag())
+	fixed_button(p,"เลื่อนคลาสทั่วไป",Vector2(300,78),Vector2(276,42),func(): forge_mode=1; draw_bag())
+	if forge_mode==1:
+		draw_phase_rank(p)
+		return
+	var item := item_name(bag_items.get(selected,""))
+	var d := special_data(item)
+	var eligible := int(d.get("category",-1))==1 and int(d.get("rank",0))==4 and armory_tier(int(d.get("level",1)))==4 and int(d.get("plus",-1))==0
+	label_at(p,"เลือกชุดส้มขั้น 4 +0 ในกระเป๋าด้านขวา",Vector2(16,128),Vector2(560,36))
+	label_at(p,item_display_name(item),Vector2(16,165),Vector2(560,38))
+	var y := 210
+	for name in LEGENDARY_MATERIALS:
+		var need := int(LEGENDARY_MATERIALS[name])
+		var have := item_total(bag_items,str(name))
+		var names := {"Legendary core":"แกนพลังตำนาน","Boss soul fragment":"เศษวิญญาณบอส","Advanced crystal":"ผลึกพลังขั้นสูง","Armor salvage T4":"วัตถุดิบย่อยขั้น 4","Armor protection":"ใบกันแตก"}
+		var l := label_at(p,str(names[name])+"  "+str(have)+"/"+str(need),Vector2(16,y),Vector2(560,34))
+		l.add_theme_color_override("font_color",Color("#187a3d") if have>=need else Color("#a22e2e"))
+		y+=35
+	label_at(p,"เงิน 8,000,000 | สำเร็จ 100% | Lv.76+",Vector2(16,390),Vector2(560,38))
+	var idx := selected
+	var b := fixed_button(p,"คราฟต์ชุดแดง",Vector2(16,436),Vector2(560,44),func(): social_confirm("ยืนยันคราฟต์และใช้ใบกันแตก 1 ใบ?",func(): phase_craft_legendary(idx)))
+	b.disabled=not eligible or not phase_craft_ready(idx)
+	var salvage := fixed_button(p,"ย่อยชุดที่เลือก",Vector2(16,490),Vector2(560,44),func(): social_confirm("ยืนยันย่อยอุปกรณ์ถาวร?",func(): phase_salvage(idx)))
+	salvage.disabled=visual_armor_data(item).is_empty() or item_bound(bag_items.get(idx,""))
+	label_at(p,forge_notice,Vector2(16,554),Vector2(560,42))
+
+func draw_phase_rank(p: Control):
+	label_at(p,"ใช้อุปกรณ์คลาสเดียวกัน 2 ชิ้น + ใบกันแตก 1 ใบ",Vector2(16,128),Vector2(560,36))
+	fixed_button(p,"เลือกชิ้นหลัก | "+forge_display(item_name(bag_items.get(forge_primary,""))),Vector2(16,168),Vector2(560,48),func():
+		if not special_data(item_name(bag_items.get(selected,""))).is_empty():
+			forge_primary=selected
+			forge_secondary=-1
+			draw_bag())
+	fixed_button(p,"เลือกชิ้นที่สอง | "+forge_display(item_name(bag_items.get(forge_secondary,""))),Vector2(16,226),Vector2(560,48),func():
+		if selected!=forge_primary and not special_data(item_name(bag_items.get(selected,""))).is_empty():
+			forge_secondary=selected
+			draw_bag())
+	var preview := forge_preview()
+	var detail := "ชุดแดงขั้น 4 ต้องใช้สูตรตำนานเท่านั้น"
+	var ready := false
+	if not preview.is_empty():
+		var prot := str(preview["protection"])
+		detail="สำเร็จ "+str(preview["chance"])+"% | เงิน "+str(preview["fee"])+"\nใบกันแตก "+str(item_total(bag_items,prot))+"/1"
+		ready=gold>=int(preview["fee"]) and item_total(bag_items,prot)>=1
+	label_at(p,detail,Vector2(16,310),Vector2(560,110))
+	label_at(p,forge_notice,Vector2(16,452),Vector2(560,42))
+	fixed_button(p,"ยืนยันคราฟต์",Vector2(16,554),Vector2(560,44),func(): social_confirm("ยืนยันใช้เงินและใบกันแตก?",func(): forge_attempt())).disabled=not ready
+
+func toggle_free_fashion():
+	if player_dead or character_job<1 or not fashion:
+		return
+	if str(fashion_equipped.get("Shirt",""))==str(character_job):
+		fashion_equipped.clear()
+	else:
+		fashion_equipped.clear()
+		for slot in ARMOR_PARTS:
+			fashion_equipped[slot]=str(character_job)
+	if is_instance_valid(player):
+		set_model_test_mode(1)
+	save_character_progress()
+	draw_bag()
