@@ -3015,6 +3015,7 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 					field_environment = child.environment
 					child.environment = leveling_preview.call("make_environment")
 			yaw = 0.0
+			pitch = 0.20
 		elif arena:
 			var arena_scene = preload("res://obsidian_arena.gd").new()
 			arena_scene.name = "ObsidianArena"
@@ -3047,6 +3048,8 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 			world.add_child(portal_sign)
 		world = old_world
 		player.position = Vector3(0,0,8) if frontier else Vector3(0,0,2)
+		if frontier and is_instance_valid(leveling_preview):
+			player.position = leveling_preview.call("walk_position",player.position,player.position)
 	else:
 		if in_leveling_preview and field_environment != null:
 			for child in world.get_children():
@@ -3809,7 +3812,7 @@ func draw_hud_world_map():
 		var pos_dot := ColorRect.new()
 		pos_dot.color = Color.WHITE
 		at(overview,pos_dot,Vector2(117,117)+Vector2(player.position.x,player.position.z)*240.0/450.0,Vector2(6,6))
-		label_at(hud_menu_content,tr3("เหนือ: แดนต้องห้าม (ฉากหลัง)\nจุดทอง: ลานเก็บเลเวล\nจุดฟ้า: Safe Zone","North: forbidden citadel (scenery)\nGold: leveling courts\nBlue: sanctuary","北方：禁地（远景）\n金色：练级区域\n蓝色：安全区"),Vector2(274,115),Vector2(422,110))
+		label_at(hud_menu_content,tr3("เหนือ: ศูนย์กักกันต้องห้าม (ฉากหลัง)\nจุดทอง: ลานเก็บเลเวล\nจุดฟ้า: Safe Zone","North: forbidden quarantine complex\nGold: leveling courts\nBlue: sanctuary","北方：禁地（远景）\n金色：练级区域\n蓝色：安全区"),Vector2(274,115),Vector2(422,110))
 		fixed_button(hud_menu_content,tr3("อัปเดตตำแหน่ง","Refresh map","刷新地图"),Vector2(274,235),Vector2(414,45),draw_hud_menu)
 		fixed_button(hud_menu_content,tr3("กลับเมือง","Return to town","返回城镇"),Vector2(274,292),Vector2(414,55),func(): switch_training_map(false))
 		return
@@ -6683,6 +6686,8 @@ func cancel_pointer_move():
 func ground_point_at(pos: Vector2) -> Variant:
 	if not is_instance_valid(camera):
 		return null
+	if in_leveling_preview and is_instance_valid(leveling_preview):
+		return leveling_preview.call("ground_ray",camera.project_ray_origin(pos),camera.project_ray_normal(pos))
 	var point: Variant = Plane(Vector3.UP,0.0).intersects_ray(camera.project_ray_origin(pos),camera.project_ray_normal(pos))
 	if point==null:
 		return null
@@ -8267,7 +8272,10 @@ func _process(delta):
 			arms[attack_animation_arm].rotation.x = -sin(attack_pose/maxf(0.01,attack_pose_span)*PI)*1.65
 	constrain_obsidian_walk()
 	if in_leveling_preview and is_instance_valid(leveling_preview):
-		player.position = leveling_preview.call("walk_position",player.position,old_walk_pos)
+		var jump_height := 0.0
+		if motion_duration>0.0:
+			jump_height = sin(clampf(motion_elapsed/motion_duration,0.0,1.0)*PI)*motion_height
+		player.position = leveling_preview.call("walk_position",player.position,old_walk_pos,jump_height)
 	avatar_update_animation(delta,axis.length())
 	knob.position = Vector2(46,46)+move_axis*44
 	update_camera()
@@ -8276,6 +8284,11 @@ func update_camera():
 	rig.position = player.position+Vector3(0,1.3,0)
 	rig.rotation.y = yaw
 	camera.position = Vector3(0,sin(pitch)*distance,cos(pitch)*distance)
+	if in_leveling_preview and is_instance_valid(leveling_preview):
+		var desired := camera.global_position
+		var safe_position: Vector3 = leveling_preview.call("camera_end",rig.global_position,desired)
+		if safe_position.distance_to(rig.global_position)>0.25:
+			camera.global_position = safe_position
 	camera.look_at(rig.global_position)
 
 # Reflow independent logical panels into two vertical regions, preserving control signals.
