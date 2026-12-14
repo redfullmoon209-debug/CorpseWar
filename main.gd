@@ -6,6 +6,9 @@ var field_map: Node3D
 var training_map: Node3D
 var in_training_map := false
 var in_obsidian_arena := false
+var in_leveling_preview := false
+var leveling_preview: Node3D
+var field_environment: Environment
 var field_mobs: Array[Node3D] = []
 var field_allies: Array[Node3D] = []
 var player: Node3D
@@ -2820,6 +2823,9 @@ func gameplay():
 	reset_ui()
 	in_training_map = false
 	in_obsidian_arena = false
+	in_leveling_preview = false
+	leveling_preview = null
+	field_environment = null
 	field_map = null
 	training_map = null
 	field_mobs = []
@@ -2962,8 +2968,8 @@ func gameplay():
 		game_music.play()
 	update_camera()
 
-func switch_training_map(enter: bool, arena: bool = false) -> bool:
-	if arena and not gm_sandbox_mode:
+func switch_training_map(enter: bool, arena: bool = false, frontier: bool = false) -> bool:
+	if (arena or frontier) and not gm_sandbox_mode:
 		return false
 	if not active or player_dead or trade_active or trade_request_seconds>0.0 or motion_duration>0.0 or revive_remaining>0.0 or enter==in_training_map or not is_instance_valid(field_map):
 		return false
@@ -2994,12 +3000,22 @@ func switch_training_map(enter: bool, arena: bool = false) -> bool:
 		field_map.hide()
 		in_training_map = true
 		in_obsidian_arena = arena
+		in_leveling_preview = frontier
 		training_map = Node3D.new()
 		training_map.name = "SkillTrainingMap"
 		world.add_child(training_map)
 		var old_world := world
 		world = training_map
-		if arena:
+		if frontier:
+			leveling_preview = preload("res://ruined_frontier.gd").new()
+			leveling_preview.name = "RuinedFrontier"
+			training_map.add_child(leveling_preview)
+			for child in old_world.get_children():
+				if child is WorldEnvironment:
+					field_environment = child.environment
+					child.environment = leveling_preview.call("make_environment")
+			yaw = 0.0
+		elif arena:
 			var arena_scene = preload("res://obsidian_arena.gd").new()
 			arena_scene.name = "ObsidianArena"
 			training_map.add_child(arena_scene)
@@ -3030,8 +3046,15 @@ func switch_training_map(enter: bool, arena: bool = false) -> bool:
 			portal_sign.font_size=36
 			world.add_child(portal_sign)
 		world = old_world
-		player.position = Vector3(0,0,2)
+		player.position = Vector3(0,0,8) if frontier else Vector3(0,0,2)
 	else:
+		if in_leveling_preview and field_environment != null:
+			for child in world.get_children():
+				if child is WorldEnvironment:
+					child.environment = field_environment
+		field_environment = null
+		leveling_preview = null
+		in_leveling_preview = false
 		in_training_map = false
 		in_obsidian_arena = false
 		combat_mobs = field_mobs
@@ -3049,10 +3072,15 @@ func switch_training_map(enter: bool, arena: bool = false) -> bool:
 	refresh_target_map()
 	apply_device_graphics()
 	update_camera()
-	combat_message(tr3("เข้าสนามประลองออบซิเดียน","Entered Obsidian Arena","进入黑曜石竞技场") if enter and arena else (tr3("เข้าแมพฝึกสกิล","Entered skill training","进入技能训练场") if enter else tr3("กลับเมือง","Returned to town","返回城镇")))
+	if enter and frontier:
+		combat_message(tr3("เข้าสู่ชายแดนเมืองร้าง","Entered Ruined Frontier","进入废墟边境"))
+	else:
+		combat_message(tr3("เข้าสนามประลองออบซิเดียน","Entered Obsidian Arena","进入黑曜石竞技场") if enter and arena else (tr3("เข้าแมพฝึกสกิล","Entered skill training","进入技能训练场") if enter else tr3("กลับเมือง","Returned to town","返回城镇")))
 	return true
 
 func map_walk_limit() -> float:
+	if in_leveling_preview:
+		return 224.0
 	if in_obsidian_arena:
 		return 19.0
 	return 29.0 if in_training_map else 224.0
@@ -3761,6 +3789,30 @@ func draw_hud_menu():
 		7: draw_survival()
 
 func draw_hud_world_map():
+	if in_leveling_preview:
+		label_at(hud_menu_content,tr3("ชายแดนเมืองร้าง · 450 × 450 เมตร · แมพสำรวจ GM","Ruined Frontier · 450 × 450 m · GM exploration","废墟边境 · 450 × 450 米 · GM探索"),Vector2(16,65),Vector2(688,45))
+		var overview := ColorRect.new()
+		overview.color = Color("#343b47")
+		at(hud_menu_content,overview,Vector2(16,112),Vector2(240,240))
+		var safe_dot := ColorRect.new()
+		safe_dot.color = Color("#7bcfff")
+		at(overview,safe_dot,Vector2(112,112),Vector2(16,16))
+		for i in range(10):
+			var a := i*TAU/10+PI/10
+			var rad := 72.0 if i in [0,1,8,9] else (118.0 if i in [2,3,6,7] else 154.0)
+			var region_dot := ColorRect.new()
+			region_dot.color = Color("#ccad72")
+			at(overview,region_dot,Vector2(116,116)+Vector2(cos(a),sin(a))*rad*240.0/450.0,Vector2(8,8))
+		var boss_dot := ColorRect.new()
+		boss_dot.color = Color("#e56279")
+		at(overview,boss_dot,Vector2(114,13),Vector2(12,12))
+		var pos_dot := ColorRect.new()
+		pos_dot.color = Color.WHITE
+		at(overview,pos_dot,Vector2(117,117)+Vector2(player.position.x,player.position.z)*240.0/450.0,Vector2(6,6))
+		label_at(hud_menu_content,tr3("เหนือ: แดนต้องห้าม (ฉากหลัง)\nจุดทอง: ลานเก็บเลเวล\nจุดฟ้า: Safe Zone","North: forbidden citadel (scenery)\nGold: leveling courts\nBlue: sanctuary","北方：禁地（远景）\n金色：练级区域\n蓝色：安全区"),Vector2(274,115),Vector2(422,110))
+		fixed_button(hud_menu_content,tr3("อัปเดตตำแหน่ง","Refresh map","刷新地图"),Vector2(274,235),Vector2(414,45),draw_hud_menu)
+		fixed_button(hud_menu_content,tr3("กลับเมือง","Return to town","返回城镇"),Vector2(274,292),Vector2(414,55),func(): switch_training_map(false))
+		return
 	if in_obsidian_arena:
 		label_at(hud_menu_content,tr3("สนามประลองออบซิเดียน · สำรวจพื้นที่ 38 เมตร","Obsidian Arena · 38 m exploration area","黑曜石竞技场 · 38 米探索区域"),Vector2(16,76),Vector2(688,55))
 		fixed_button(hud_menu_content,tr3("กลับเมือง","Return to town","返回城镇"),Vector2(16,150),Vector2(688,60),func(): switch_training_map(false))
@@ -3786,12 +3838,14 @@ func draw_hud_world_map():
 	marker.color = Color("#fff0a0")
 	at(field,marker,Vector2(150,150)+Vector2(player.position.x,player.position.z)*(300.0/450.0)-Vector2(4,4),Vector2(8,8))
 	label_at(hud_menu_content,"450 × 450 m\nSafe Zone 30 × 30 m\n"+tr3("ตำแหน่งของคุณ: ","Your position: ","你的位置：")+str(roundi(player.position.x))+", "+str(roundi(player.position.z)),Vector2(338,86),Vector2(360,100))
-	fixed_button(hud_menu_content,tr3("อัปเดตตำแหน่ง","Refresh map","刷新地图"),Vector2(338,208),Vector2(350,48),draw_hud_menu)
-	var training_button := fixed_button(hud_menu_content,tr3("เข้าแมพฝึกสกิล","Enter skill training","进入技能训练场"),Vector2(338,270),Vector2(350,54),func(): switch_training_map(true))
+	fixed_button(hud_menu_content,tr3("อัปเดตตำแหน่ง","Refresh map","刷新地图"),Vector2(338,194),Vector2(350,42),draw_hud_menu)
+	var training_button := fixed_button(hud_menu_content,tr3("เข้าแมพฝึกสกิล","Enter skill training","进入技能训练场"),Vector2(338,242),Vector2(350,42),func(): switch_training_map(true))
 	training_button.disabled = not in_safe_zone(player.position) or recent_combat>0.0
 	if gm_sandbox_mode:
-		var arena_button := fixed_button(hud_menu_content,tr3("ทดสอบสนามประลอง","Explore Obsidian Arena","探索黑曜石竞技场"),Vector2(338,330),Vector2(350,48),func(): switch_training_map(true,true))
+		var arena_button := fixed_button(hud_menu_content,tr3("ทดสอบสนามประลอง","Explore Obsidian Arena","探索黑曜石竞技场"),Vector2(338,290),Vector2(350,42),func(): switch_training_map(true,true))
 		arena_button.disabled = training_button.disabled
+		var frontier_button := fixed_button(hud_menu_content,tr3("ทดสอบแมพเวลเมืองร้าง","Explore Ruined Frontier","探索废墟边境"),Vector2(338,338),Vector2(350,48),func(): switch_training_map(true,false,true))
+		frontier_button.disabled = training_button.disabled
 
 func draw_hud_settings():
 	draw_device_settings()
@@ -7728,7 +7782,7 @@ func player_defense(pvp: bool = false) -> float:
 	return maxf(0.0,(mode_equipment_stat("DEF",pvp)+floorf((total_attribute("STA")-10.0)*0.2))*(1.0+support_value("DEF")/100.0))
 
 func in_safe_zone(pos: Vector3) -> bool:
-	return not in_training_map and absf(pos.x)<=15.0 and absf(pos.z)<=15.0
+	return (not in_training_map or in_leveling_preview) and absf(pos.x)<=15.0 and absf(pos.z)<=15.0
 
 func receive_player_damage(raw_damage: float, attacker: String, source_type: String = "monster", statuses: Dictionary = {}, chemical: bool = false, flat_pen: float = 0.0, pct_pen: float = 0.0, attacker_job: int = -1) -> int:
 	if not active or player_dead or in_safe_zone(player.position) or (raw_damage<=0.0 and statuses.is_empty()):
@@ -8188,6 +8242,7 @@ func _process(delta):
 		axis=Vector2.ZERO
 	if uploaded_rise_left>0.0:
 		axis=Vector2.ZERO
+	var old_walk_pos: Vector3 = player.position
 	var direction := Vector3(axis.x,0,axis.y).rotated(Vector3.UP,yaw)
 	if motion_duration>0.0:
 		advance_combat_motion(delta)
@@ -8211,6 +8266,8 @@ func _process(delta):
 		if arms.size()>attack_animation_arm:
 			arms[attack_animation_arm].rotation.x = -sin(attack_pose/maxf(0.01,attack_pose_span)*PI)*1.65
 	constrain_obsidian_walk()
+	if in_leveling_preview and is_instance_valid(leveling_preview):
+		player.position = leveling_preview.call("walk_position",player.position,old_walk_pos)
 	avatar_update_animation(delta,axis.length())
 	knob.position = Vector2(46,46)+move_axis*44
 	update_camera()
@@ -9420,7 +9477,7 @@ func apply_device_graphics():
 			if is_instance_valid(unit):
 				unit.visible=bool(device_settings["players"])
 	if is_instance_valid(camera):
-		camera.far=float([180.0,320.0,500.0][quality])
+		camera.far=float([1250.0,1500.0,1750.0][quality]) if in_leveling_preview else float([180.0,320.0,500.0][quality])
 	if is_instance_valid(target_minimap):
 		refresh_target_map()
 
