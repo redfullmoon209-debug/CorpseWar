@@ -2,12 +2,7 @@ from playwright.sync_api import sync_playwright
 from PIL import Image
 import io,time,urllib.request
 url='https://redfullmoon209-debug.github.io/CorpseWar/'
-for _ in range(58):
- try:
-  if urllib.request.urlopen(url+'version.txt?build=263',timeout=10).read().strip()==b'b9def2ceb62df7b53e1a8394f194b84d9706825d':break
- except OSError: pass
- time.sleep(6)
-else: raise RuntimeError('target version unavailable')
+assert urllib.request.urlopen(url+'v263/version.txt',timeout=20).read().strip()==b'b9def2ceb62df7b53e1a8394f194b84d9706825d'
 def audit(browser,mobile):
  w,h=(896,504) if mobile else (1280,720)
  name='touch' if mobile else 'desktop'
@@ -29,7 +24,7 @@ def audit(browser,mobile):
     if abs(r-135)+abs(g-94)+abs(b-54)<12:pts.append((x,y))
   if len(pts)<40:return None
   return tuple(sum(s)/len(s) for s in zip(*pts))
- page.goto(url+'?build=263',timeout=120000)
+ page.goto(url+'v263/',timeout=120000)
  page.wait_for_timeout(3000)
  print(page.url,flush=True)
  assert '/v263/' in page.url
@@ -40,7 +35,7 @@ def audit(browser,mobile):
  if not loc:
   print('no login');page.close();return
  print(name,'login',loc,flush=True);tap(*loc)
- page.wait_for_timeout(9000)
+ page.wait_for_timeout(11000)
  snap('1-game')
  tap(1028*w/1280,26*h/720)
  page.wait_for_timeout(1700)
@@ -51,7 +46,7 @@ def audit(browser,mobile):
  page.wait_for_timeout(2000)
  snap('3-gm')
  tap(1012*w/1280,279*h/720)
- page.wait_for_timeout(13000)
+ page.wait_for_timeout(17000)
  snap('4-city')
  if mobile:
   c=page.context.new_cdp_session(page)
