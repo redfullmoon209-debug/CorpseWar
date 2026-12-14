@@ -1,0 +1,27 @@
+name: GM web checks
+on:
+  push:
+    branches: [qa/metro-browser-aa2e90b]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /browsercheck.py
+          sparse-checkout-cone-mode: false
+      - run: |
+          mkdir -p /tmp/review
+          python -m venv /tmp/browser
+          /tmp/browser/bin/pip install playwright pillow
+          /tmp/browser/bin/python browsercheck.py | tee /tmp/review/browser.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-review
+          path: /tmp/review
