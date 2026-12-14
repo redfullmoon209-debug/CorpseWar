@@ -593,7 +593,7 @@ func floor_y(x:float,z:float)->float:
 func terrace(x:float,z:float)->float:
 	var h = height_at(-150,-125)
 	var t = clampf((-125-z)/14.0,0,1)
-	return h+4.2*(floor(t*24.0)/24.0 if x< -150 else t)+0.06
+	return h+4.2*(floor(t*24.0)/24.0 if x< -150 else t)
 
 func spawn_point(kind:int,slot:int)->Vector3:
 	var p=courts[kind]
@@ -971,6 +971,8 @@ func weather_fx():
 	scrap.size=Vector3(.14,.005,.18)
 	papers.mesh=scrap
 	add_child(papers)
+	if DisplayServer.get_name()=="headless":
+		return
 	var wind=AudioStreamPlayer.new()
 	wind.stream=preload("res://wind.wav")
 	wind.volume_db=-19
