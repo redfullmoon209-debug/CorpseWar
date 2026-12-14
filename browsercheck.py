@@ -2,9 +2,9 @@ from playwright.sync_api import sync_playwright
 from PIL import Image
 import io,time,urllib.request
 url='https://redfullmoon209-debug.github.io/CorpseWar/'
-for _ in range(42):
+for _ in range(58):
  try:
-  if urllib.request.urlopen(url+'version.txt?build=262',timeout=10).read().strip()==b'd3d8f280b6f9cf6ef5591730c7b3337a5edc6939':break
+  if urllib.request.urlopen(url+'version.txt?build=263',timeout=10).read().strip()==b'b9def2ceb62df7b53e1a8394f194b84d9706825d':break
  except OSError: pass
  time.sleep(6)
 else: raise RuntimeError('target version unavailable')
@@ -29,10 +29,10 @@ def audit(browser,mobile):
     if abs(r-135)+abs(g-94)+abs(b-54)<12:pts.append((x,y))
   if len(pts)<40:return None
   return tuple(sum(s)/len(s) for s in zip(*pts))
- page.goto(url+'?build=262',timeout=120000)
+ page.goto(url+'?build=263',timeout=120000)
  page.wait_for_timeout(3000)
  print(page.url,flush=True)
- assert '/v262/' in page.url
+ assert '/v263/' in page.url
  for j in range(30):
   page.wait_for_timeout(2000)
   loc=brown(snap('0-login'))
