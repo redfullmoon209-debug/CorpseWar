@@ -3798,7 +3798,7 @@ func item_stackable(entry: Variant) -> bool:
 	if entry is Dictionary and entry.has("stackable"):
 		return bool(entry["stackable"])
 	var name := item_name(entry).to_lower()
-	if name.ends_with(" stone") or name.ends_with(" protection") or name.ends_with(" luck"):
+	if name.begins_with("armor salvage t") or name.ends_with(" stone") or name.ends_with(" protection") or name.ends_with(" luck"):
 		return true
 	if TEST_WEAPONS.has(item_name(entry)) or not normal_equipment_data(item_name(entry)).is_empty() or not core_item_data(item_name(entry)).is_empty():
 		return false
@@ -4315,6 +4315,11 @@ func draw_inventory():
 	selected_title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var selected_name := item_name(bag_items.get(selected,""))
 	var use := usable_consumable(selected_name)
+	if gm_sandbox_mode and not fashion and character_job>0:
+		for rank in range(1,6):
+			var rr := rank
+			var test_btn := fixed_button(bag_content,"GM "+["ขาว","เขียว","ม่วง","ส้ม","แดง"][rank-1],Vector2(490+(rank-1)*134,570),Vector2(128,30),func(): gm_grant_phase_armor(rr))
+			test_btn.add_theme_color_override("font_color",Color(ARMOR_RARITY_COLORS[rank-1]))
 	fixed_button(bag_content,tr3("ใช้ไอเทม","Use item","使用物品") if use else tr3("สวมใส่","Equip","穿戴"),Vector2(490,512),Vector2(162,52),func():
 		if use:
 			use_consumable(selected)
@@ -11030,10 +11035,19 @@ func forge_drop(mob: Node3D, lv: int):
 func forge_access() -> bool:
 	return shop_base_access() and not in_training_map and shop_mode in [BLACKSMITH,CRAFTER] and shop_session==0 and not shop_cash and bag.visible and near_city_shop(shop_mode)
 
+func forge_item_data(item: String) -> Dictionary:
+	var d := special_data(item)
+	if not d.is_empty():
+		return d
+	var armor := normal_armor_data(item)
+	if armor.is_empty():
+		return {}
+	return {"base":item,"level":armor["level"],"rank":1,"plus":0,"category":1}
+
 func forge_preview() -> Dictionary:
 	if not bag_items.has(forge_primary) or item_bound(bag_items[forge_primary]):
 		return {}
-	var data := special_data(item_name(bag_items[forge_primary]))
+	var data := forge_item_data(item_name(bag_items[forge_primary]))
 	if data.is_empty():
 		return {}
 	var c := int(data["category"])
@@ -11051,7 +11065,7 @@ func forge_preview() -> Dictionary:
 	else:
 		if (c==1 and armory_tier(lv)==4 and rank==4) or rank>=5 or forge_secondary==forge_primary or not bag_items.has(forge_secondary) or item_bound(bag_items[forge_secondary]):
 			return {}
-		var other := special_data(item_name(bag_items[forge_secondary]))
+		var other := forge_item_data(item_name(bag_items[forge_secondary]))
 		if other.is_empty() or other["base"]!=data["base"] or other["rank"]!=rank or other["level"]!=lv:
 			return {}
 		result["chance"]=int(CRAFT_RATE[rank-1])
@@ -11084,7 +11098,7 @@ func forge_attempt() -> bool:
 		if forge_mode==0:
 			next[forge_primary]=special_name(base,lv,rank,plus+1)
 		else:
-			var other := special_data(item_name(next[forge_secondary]))
+			var other := forge_item_data(item_name(next[forge_secondary]))
 			next[forge_primary]=special_name(base,lv,rank+1,maxi(plus,int(other["plus"])))
 			next.erase(forge_secondary)
 		forge_notice="SUCCESS"
@@ -11121,13 +11135,13 @@ func draw_forge(p: Control):
 	var main := item_name(bag_items.get(forge_primary,""))
 	var second := item_name(bag_items.get(forge_secondary,""))
 	fixed_button(p,tr3("เลือกอุปกรณ์หลัก","Set primary","选择主装备")+" | "+forge_display(main),Vector2(16,168),Vector2(560,52),func():
-		if bag_items.has(selected) and not special_data(item_name(bag_items[selected])).is_empty():
+		if bag_items.has(selected) and not forge_item_data(item_name(bag_items[selected])).is_empty():
 			forge_primary=selected
 			forge_secondary=-1
 			draw_bag())
 	if forge_mode==1:
 		fixed_button(p,tr3("เลือกอุปกรณ์ที่สอง","Set secondary","选择副装备")+" | "+forge_display(second),Vector2(16,226),Vector2(560,44),func():
-			if selected!=forge_primary and bag_items.has(selected) and not special_data(item_name(bag_items[selected])).is_empty():
+			if selected!=forge_primary and bag_items.has(selected) and not forge_item_data(item_name(bag_items[selected])).is_empty():
 				forge_secondary=selected
 				draw_bag())
 	var protect := CheckBox.new()
@@ -11150,7 +11164,7 @@ func draw_forge(p: Control):
 	btn.disabled=preview.is_empty() or not forge_access() or gold<int(preview.get("fee",0))
 
 func forge_display(name: String) -> String:
-	var d := special_data(name)
+	var d := forge_item_data(name)
 	return str(d["base"])+" R"+str(d["rank"])+" +"+str(d["plus"]) if not d.is_empty() else name
 
 
@@ -11750,12 +11764,12 @@ func draw_phase_crafter(p: Control):
 func draw_phase_rank(p: Control):
 	label_at(p,"ใช้อุปกรณ์คลาสเดียวกัน 2 ชิ้น + ใบกันแตก 1 ใบ",Vector2(16,128),Vector2(560,36))
 	fixed_button(p,"เลือกชิ้นหลัก | "+forge_display(item_name(bag_items.get(forge_primary,""))),Vector2(16,168),Vector2(560,48),func():
-		if not special_data(item_name(bag_items.get(selected,""))).is_empty():
+		if not forge_item_data(item_name(bag_items.get(selected,""))).is_empty():
 			forge_primary=selected
 			forge_secondary=-1
 			draw_bag())
 	fixed_button(p,"เลือกชิ้นที่สอง | "+forge_display(item_name(bag_items.get(forge_secondary,""))),Vector2(16,226),Vector2(560,48),func():
-		if selected!=forge_primary and not special_data(item_name(bag_items.get(selected,""))).is_empty():
+		if selected!=forge_primary and not forge_item_data(item_name(bag_items.get(selected,""))).is_empty():
 			forge_secondary=selected
 			draw_bag())
 	var preview := forge_preview()
@@ -11781,4 +11795,19 @@ func toggle_free_fashion():
 	if is_instance_valid(player):
 		set_model_test_mode(1)
 	save_character_progress()
+	draw_bag()
+
+func gm_grant_phase_armor(rank: int):
+	if not gm_sandbox_mode or not gm_allowed() or character_job<1 or rank<1 or rank>5:
+		return
+	var t := armory_tier(character_level)
+	var level := int(ARMOR_LEVELS[t-1])
+	var next := bag_items.duplicate(true)
+	for part in ARMOR_PARTS:
+		if not armory_available(character_job,gender,str(part),t):
+			return
+		var base := normal_armor_name(character_job,level,str(part))
+		if not add_item_count(next,special_name(base,level,rank,0),1):
+			return
+	bag_items=next
 	draw_bag()
