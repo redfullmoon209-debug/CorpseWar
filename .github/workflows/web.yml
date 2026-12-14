@@ -77,7 +77,49 @@ jobs:
           godot --headless --editor --import --path .
           printf '\n[gui]\ntheme/custom_font="res://fonts/ui_font.tres"\n' >> project.godot
           godot --headless --path . --script verify_fonts.gd
-          godot --headless --path . --check-only --script main.gd
+          godot --headless --path . --check-only --script main.gd > /tmp/corpsewar-compile.log 2>&1 || { cat /tmp/corpsewar-compile.log; exit 1; }
+          cat /tmp/corpsewar-compile.log
+          if grep -Eq 'SCRIPT ERROR|Parse Error|Compilation failed|Failed to load script' /tmp/corpsewar-compile.log; then exit 1; fi
+          cat > verify_frontier_map.gd <<'EOF'
+          extends SceneTree
+          func _initialize():
+              call_deferred("verify")
+          func verify():
+              var script = load("res://ruined_frontier.gd")
+              if script == null or not script.can_instantiate():
+                  push_error("Frontier script cannot instantiate")
+                  quit(1)
+                  return
+              var city = script.new()
+              root.add_child(city)
+              await process_frame
+              var terrain = city.get_node_or_null("GradedUrbanTerrain") as MeshInstance3D
+              var skyline = city.get_node_or_null("ForbiddenQuarantineMegastructure") as MeshInstance3D
+              var mountains = city.get_node_or_null("MountainHorizons") as MeshInstance3D
+              if terrain == null or skyline == null or mountains == null or terrain.mesh == null or skyline.mesh == null or mountains.mesh == null:
+                  push_error("Frontier geometry missing")
+                  quit(1)
+                  return
+              if terrain.mesh.get_aabb().size.x < 440.0 or terrain.mesh.get_aabb().size.y < 8.0:
+                  push_error("Frontier terrain dimensions invalid")
+                  quit(1)
+                  return
+              var high: float = city.height_at(-150.0,-125.0)
+              var low: float = city.height_at(0.0,0.0)
+              var walked: Vector3 = city.walk_position(Vector3(-150.0,0,-125.0),Vector3(-150.0,0,-125.0))
+              if high-low < 8.0 or absf(walked.y-city.height_at(walked.x,walked.z))>0.01:
+                  push_error("Frontier elevation or walking height invalid")
+                  quit(1)
+                  return
+              print("PASS: modern city meshes, mountain horizon, forbidden complex and walking elevation")
+              city.queue_free()
+              quit(0)
+          EOF
+          godot --headless --path . --script verify_frontier_map.gd > /tmp/corpsewar-frontier.log 2>&1 || { cat /tmp/corpsewar-frontier.log; exit 1; }
+          cat /tmp/corpsewar-frontier.log
+          if grep -Eq 'SCRIPT ERROR|Parse Error|Compilation failed|Failed to load script|Shader compilation failed' /tmp/corpsewar-frontier.log; then exit 1; fi
+          grep -q 'PASS: modern city meshes' /tmp/corpsewar-frontier.log
+          rm verify_frontier_map.gd
           cat > verify_character_assets.gd <<'EOF'
           extends SceneTree
           func _initialize():
