@@ -497,6 +497,7 @@ func _ready():
 		var p = Vector2(cos(a),sin(a))*rad
 		courts.append(p)
 		patch(p.x,p.y,22,22,0.065,CONCRETE)
+	flush_stone("LevelCourts")
 	for row in range(-4,4):
 		for col in range(-4,4):
 			var x = col*60.0+30.0
@@ -519,6 +520,20 @@ func _ready():
 			else:
 				building(x+9,z-6,11,13,maxi(2,floors-2),district+1,true)
 			flush_stone("Block_%d_%d"%[col,row])
+			var full=get_child(-1)
+			var keep_seed=seed_value
+			building(tx,z,13,17,floors,district,false)
+			if district in [1,4,7]:
+				tower(x+9,z-6,12,14,36+floors*3,district)
+			else:
+				building(x+9,z-6,11,13,maxi(2,floors-2),district+1,false)
+			seed_value=keep_seed
+			flush_stone("Distant_%d_%d"%[col,row])
+			var proxy=get_child(-1)
+			proxy.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			lod_pairs.append([full,proxy])
+			full.visibility_range_end=110
+			proxy.visibility_range_begin=110
 	# Asian-style street corridors: overhead utility lines, shopfronts, buses and abandoned cars.
 	for axis in [-120,-60,60,120]:
 		var previous = Vector3.ZERO
@@ -550,6 +565,7 @@ func _ready():
 
 var courts: Array[Vector2] = []
 var chunks: Dictionary = {}
+var lod_pairs=[]
 var detail_radius = 98.0
 var last_cell = Vector2i(999,999)
 var elapsed = 0.0
@@ -888,6 +904,9 @@ var grass_mesh:Mesh
 func set_quality(q:int):
 	detail_radius=[66.0,110.0,162.0][clampi(q,0,2)]
 	last_cell=Vector2i(999,999)
+	for pair in lod_pairs:
+		pair[0].visibility_range_end=detail_radius
+		pair[1].visibility_range_begin=detail_radius
 	for child in get_children():
 		if child is CPUParticles3D:
 			child.emitting=q>0 or child.amount<30

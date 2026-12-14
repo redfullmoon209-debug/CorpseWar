@@ -7823,7 +7823,7 @@ func receive_player_damage(raw_damage: float, attacker: String, source_type: Str
 			player_statuses[key] = (2.0 if key=="root" else 1.5) if pvp else float(statuses[key])
 			motion_duration=0.0
 			motion_attack.clear()
-			player.position.y=0.0
+			player.position.y=leveling_preview.call("floor_y",player.position.x,player.position.z) if in_leveling_preview else 0.0
 			cancel_pointer_move()
 			if key=="stun":
 				cancel_revive()
@@ -7891,7 +7891,7 @@ func enter_player_death(attacker: String, source_type: String, damage: int):
 	support_queue.clear()
 	motion_duration = 0.0
 	motion_attack.clear()
-	player.position.y = 0.0
+	player.position.y = leveling_preview.call("floor_y",player.position.x,player.position.z) if in_leveling_preview else 0.0
 	player.rotation.z = PI/2.0
 	move_axis = Vector2.ZERO
 	move_id = -1
@@ -7940,6 +7940,8 @@ func recover_player(destination: Vector3, fraction: float = 1.0, from_support: b
 	if is_instance_valid(gm_button):
 		gm_button.show()
 	player.position = Vector3(destination.x,0.0,destination.z)
+	if in_leveling_preview:
+		player.position = leveling_preview.call("walk_position",player.position,player.position)
 	player.rotation.z = 0.0
 	for part in legs+arms:
 		part.rotation = Vector3.ZERO
