@@ -25,7 +25,7 @@ jobs:
           mkdir -p /tmp/review
           timeout 60 /tmp/godot --headless --script check.gd 2>&1 | tee /tmp/review/walk.log
           grep -q "PASS restore" /tmp/review/walk.log
-          LIBGL_ALWAYS_SOFTWARE=1 timeout 140 xvfb-run -a /tmp/godot --audio-driver Dummy --resolution 1152x648 --quit-after 400 --script city_review.gd 2>&1 | tee /tmp/review/render.log
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 230 xvfb-run -a /tmp/godot --audio-driver Dummy --resolution 1152x648 --quit-after 400 --script city_review.gd 2>&1 | tee /tmp/review/render.log
           test -f /tmp/review/11.png
       - uses: actions/upload-artifact@v4
         if: always()

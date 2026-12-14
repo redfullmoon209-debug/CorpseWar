@@ -19,8 +19,8 @@ func review():
 	var city = game.leveling_preview
 	var shots = [
 		[0,3,0,0.09,6],[0,-25,0,-0.09,5],[-150,-143,-0.42,-0.05,4],
-		[0,-223,0,-0.4,3],[42,67,0,0.05,7],[-146,-41,0,-0.08,7],
-		[42,-52,0,0.04,6],[0,21,3.14,0.06,6],[62,156,-2.63,-0.32,7],
+		[0,-223,0,-0.37,6],[42,67,0,0.05,7],[-146,-41,0,-0.08,7],
+		[42,-52,0,0.04,6],[0,21,0.18,0.06,6],[73,152,3.14,-0.36,10],
 		[-69,-88,0,-0.1,7],[0,-178,0,-0.12,7],[0,0,0,0.0,8]]
 	for i in range(shots.size()):
 		var s = shots[i]
@@ -38,6 +38,8 @@ func review():
 		root.get_texture().get_image().save_png("/tmp/review/%02d.png"%i)
 		print("view ",i," fps ",Engine.get_frames_per_second()," static ",OS.get_static_memory_usage()," draw calls ",Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 	game.switch_training_map(false)
+	game.game_music.stop()
+	await create_timer(.4).timeout
 	game.queue_free()
 	await process_frame
 	await process_frame
