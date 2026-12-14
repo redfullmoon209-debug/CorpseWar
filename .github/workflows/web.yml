@@ -409,10 +409,10 @@ jobs:
                                   if not scene.armory_available(job,sex,slot,tier):
                                       fail("Incomplete 80-set mobile catalog")
                                       return
-                          var armor_tier: int=1 if job%2==1 else 10
+                          var armor_tier: int=1 if job%2==1 else 4
                           scene.equipped.clear()
                           for slot in scene.ARMOR_PARTS:
-                              scene.equipped[slot]=scene.normal_armor_name(job,armor_tier*10,slot)
+                              scene.equipped[slot]=scene.normal_armor_name(job,int(scene.ARMOR_LEVELS[armor_tier-1]),slot)
                           if not scene.set_model_test_mode(1):
                               fail("Modular outfit failed: "+str(sex)+"/"+str(job))
                               return
@@ -480,7 +480,7 @@ jobs:
                   icon_stage.free()
                   var old_lang: int=scene.bag_lang
                   scene.bag_lang=0
-                  if scene.item_display_name(scene.normal_armor_name(2,100,"Mask"))!="ชุด Lv.100 / ปืน / เทพสงคราม / หน้ากาก":
+                  if scene.item_display_name(scene.normal_armor_name(2,76,"Mask"))!="ชุด Lv.76 / ปืน / นักรบแนวหน้า / หน้ากาก / ขาว":
                       fail("Thai armor name mapping invalid")
                       return
                   scene.bag_lang=old_lang
@@ -2152,20 +2152,23 @@ jobs:
               var previous_buffs = scene.player_buffs.duplicate(true)
               scene.survival={}
               scene.player_buffs={}
-              scene.character_level=1000
+              scene.character_level=100
               for gear_job in range(1,5):
                   scene.character_job=gear_job
-                  scene.equipped={}
-                  for weapon in scene.TEST_WEAPONS:
-                      if int(scene.TEST_WEAPONS[weapon]["job"])==gear_job:
-                          scene.equipped["Right weapon"]=scene.special_name(weapon,1000,5,15)
-                          break
-                  for part in scene.ARMOR_PARTS:
-                      scene.equipped[part]=scene.special_name(scene.normal_armor_name(gear_job,1000,part),1000,5,10)
-                  for part in scene.ACCESSORY_PARTS:
-                      scene.equipped[part]=scene.special_name("Normal Lv.1000 "+part,1000,5,10)
-                  if absf(scene.max_health()-naked["HP"]*10.0)>0.01 or absf(scene.max_mana()-naked["MP"]*10.0)>0.01 or absf(scene.raw_attack_value(gear_job==3)-naked["ATK"]*10.0)>0.01 or absf(scene.player_defense()-naked["DEF"]*10.0)>0.01 or absf(scene.chemical_defense()-naked["CHEM_DEF"]*10.0)>0.01:
-                      fail("Full Lv1000 gear must reach ten times naked main stats")
+                  for tier_check in range(4):
+                      var gear_lv: int=int(scene.ARMOR_LEVELS[tier_check])
+                      for rarity_check in range(1,6):
+                          scene.equipped={}
+                          for part in scene.ARMOR_PARTS:
+                              var base_name: String=scene.normal_armor_name(gear_job,gear_lv,part)
+                              scene.equipped[part]=scene.special_name(base_name,gear_lv,rarity_check,0)
+                          var expected: Array=scene.ARMOR_BASE[tier_check]
+                          var factor: float=float(scene.ARMOR_RARITY[rarity_check-1])
+                          if scene.equipment_stat("DEF")!=roundi(float(expected[0])*factor) or scene.equipment_stat("HP")!=roundi(float(expected[1])*factor) or scene.equipment_stat("MP")!=roundi(float(expected[2])*factor) or scene.equipment_stat("ATK")!=0.0 or scene.equipment_stat("CHEM_ATK")!=0.0:
+                              fail("Phase 1 armor budget mismatch")
+                              return
+                  if scene.can_equip_item(scene.normal_armor_name(gear_job,110,"Shirt")):
+                      fail("Future armor is not gated")
                       return
               for rank_check in range(0,6):
                   if absf(scene.gear_quality_bonus(rank_check,0,0)-float(scene.GEAR_QUALITY_BONUS[rank_check]))>0.00001:
@@ -2182,7 +2185,7 @@ jobs:
               scene.equipped=previous_equipment
               scene.survival=previous_survival
               scene.player_buffs=previous_buffs
-              print("PASS: Shared caps, Lv1000 tenfold full gear budget")
+              print("PASS: Shared caps, Phase 1 armor budgets, zero armor ATK and future gate")
               for counter_attacker in range(0,5):
                   for counter_defender in range(0,5):
                       var counter_expected = 1.25 if [Vector2i(1,2),Vector2i(2,3),Vector2i(3,1)].has(Vector2i(counter_attacker,counter_defender)) else 1.0
@@ -2354,14 +2357,14 @@ jobs:
               scene.gold=1000000
               scene.bag_items={}
               var offers=scene.shop_catalog()
-              if offers.size()!=50:
-                  fail("Armor filter must show 10 tiers of five real parts")
+              if offers.size()!=20:
+                  fail("Armor filter must show 4 tiers of five real parts")
                   return
               for offer in offers.slice(0,5):
                   if not scene.shop_buy_offer(offer,1):
                       fail("Individual armor purchase failed")
                       return
-              if scene.bag_items.size()!=5 or scene.gold!=995000:
+              if scene.bag_items.size()!=5 or scene.gold!=999500:
                   fail("Individual armor purchase balance invalid")
                   return
               for entry in scene.bag_items.values():
@@ -2381,6 +2384,37 @@ jobs:
                   fail("Cash tab cannot use gold purchase or sell")
                   return
               print("PASS: Isolated NPC shop, armor filters and atomic sets, one-use combined access, cash separation")
+              scene.shop_cash=false
+              scene.shop_session=0
+              scene.player.position=scene.CITY_POS[scene.CRAFTER]
+              scene.open_city_service(scene.CRAFTER)
+              var armor_test_level: int=scene.character_level
+              scene.character_level=76
+              scene.gold=scene.LEGENDARY_FEE
+              var orange_base: String=scene.normal_armor_name(1,76,"Shirt")
+              var orange: String=scene.special_name(orange_base,76,4,0)
+              scene.bag_items={0:orange}
+              for material in scene.LEGENDARY_MATERIALS:
+                  if material!="Armor protection":
+                      if not scene.add_item_count(scene.bag_items,str(material),int(scene.LEGENDARY_MATERIALS[material])):
+                          fail("Craft materials could not stack")
+                          return
+              if scene.phase_craft_legendary(0) or scene.gold!=scene.LEGENDARY_FEE:
+                  fail("Craft without protection must fail without consuming gold")
+                  return
+              scene.add_item_count(scene.bag_items,"Armor protection",1)
+              if not scene.phase_craft_legendary(0) or scene.gold!=0 or scene.item_name(scene.bag_items.get(0,""))!=scene.special_name(orange_base,76,5,0):
+                  fail("Legendary crafting transaction invalid")
+                  return
+              for material in scene.LEGENDARY_MATERIALS:
+                  if scene.item_total(scene.bag_items,str(material))!=0:
+                      fail("Craft failed to consume materials")
+                      return
+              if not scene.phase_salvage(0) or scene.item_total(scene.bag_items,"Armor salvage T4")!=50:
+                  fail("Legendary salvage mismatch")
+                  return
+              scene.character_level=armor_test_level
+              print("PASS: Craft protection required, atomic legendary crafting and salvage")
               scene.toggle_bag()
               scene.survival={}
               scene.vip_test=false
