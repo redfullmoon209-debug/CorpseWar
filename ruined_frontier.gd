@@ -251,7 +251,9 @@ func building(x: float,z: float,w: float,d: float,floors: int,style: int,near: b
 				var u = ((k+0.5)/count-0.5)*fw
 				var panel = fw/count*0.7
 				var lit = near and rand_unit()<0.025
-				lbox(x,z,a,u,dep*0.5+0.024,y,panel,1.80,0.045,Color("#90554a") if lit else WINDOW.lerp(Color("#070b10"),rand_unit()*0.65),3 if lit else 2)
+				var pane = Color("#90554a") if lit else WINDOW.lerp(Color("#070b10"),rand_unit()*0.65)
+				var plane = dep*0.5+0.028
+				quad(loc(x,z,a,u-panel/2,plane,y-0.90),loc(x,z,a,u+panel/2,plane,y-0.90),loc(x,z,a,u+panel/2,plane,y+0.90),loc(x,z,a,u-panel/2,plane,y+0.90),pane,3 if lit else 2)
 				if near:
 					lbox(x,z,a,u,dep*0.5+0.09,y-0.97,panel+0.15,0.12,0.28,FRAME)
 					lbox(x,z,a,u,dep*0.5+0.075,y,0.055,1.8,0.07,FRAME,2)
@@ -374,6 +376,11 @@ func ridge(radius: float,width: float,height: float,base_color: Color,phase: flo
 			quad(layers[j][i],layers[j][k],layers[j+1][k],layers[j+1][i],c)
 
 func far_world():
+	# Continuous exterior land, never inside the playable square.
+	ground_quad(0,-722.5,1440,995,-3.0,Color("#42494b"))
+	ground_quad(0,722.5,1440,995,-3.0,Color("#42494b"))
+	ground_quad(-722.5,0,995,450,-3.0,Color("#42494b"))
+	ground_quad(722.5,0,995,450,-3.0,Color("#42494b"))
 	for band in range(3):
 		for i in range(52):
 			var a = i*TAU/52+band*0.04
@@ -396,6 +403,46 @@ func far_world():
 	ridge(930,320,300,Color("#627184"),2.4)
 	ridge(1170,380,360,Color("#758392"),3.9)
 	flush_stone("MountainHorizons")
+
+func hazard_light(x: float,z: float):
+	var start = vertices.size()
+	box(x,0.7,z,0.45,1.4,0.45,FRAME)
+	box(x,1.48,z,0.38,0.16,0.38,RED,0,3)
+	shift(start,height_at(x,z))
+	mark(x,z,0.5,0.5)
+	var light = OmniLight3D.new()
+	light.position = surface(x,z,1.7)
+	light.light_color = Color("#ff3e23")
+	light.light_energy = 1.45
+	light.omni_range = 9.0
+	add_child(light)
+
+func smoke(x: float,z: float):
+	var p = CPUParticles3D.new()
+	p.position = surface(x,z,0.6)
+	p.amount = 28
+	p.lifetime = 5.5
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 0.45
+	p.direction = Vector3(0.28,1,0.12)
+	p.spread = 15.0
+	p.gravity = Vector3(0,0.12,0)
+	p.initial_velocity_min = 0.55
+	p.initial_velocity_max = 1.2
+	p.scale_amount_min = 0.9
+	p.scale_amount_max = 2.3
+	var m = QuadMesh.new()
+	m.size = Vector2(2.8,2.8)
+	var sh = Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never;
+void vertex(){ MODELVIEW_MATRIX=VIEW_MATRIX*mat4(INV_VIEW_MATRIX[0],INV_VIEW_MATRIX[1],INV_VIEW_MATRIX[2],MODEL_MATRIX[3]); }
+void fragment(){ float d=length(UV-vec2(0.5)); ALBEDO=vec3(0.18,0.20,0.21); ALPHA=0.15*(1.0-smoothstep(0.13,0.49,d)); }"""
+	var mat = ShaderMaterial.new()
+	mat.shader = sh
+	m.material = mat
+	p.mesh = m
+	add_child(p)
 
 func _ready():
 	seed_value = 291205
@@ -458,6 +505,10 @@ func _ready():
 		wreck(p.x+8.0,p.y-7.0,PI/2,i)
 		barrier(p.x-8.0,p.y+8.0,0)
 		plaque("SECTOR %02d"%(i+1),p.x,2.0,p.y+10.0,PALE,0.45)
+	for pos in [Vector2(-55,-42),Vector2(58,79),Vector2(116,-93),Vector2(-123,104),Vector2(4,-174)]:
+		hazard_light(pos.x,pos.y)
+	for pos in [Vector2(-57,-37),Vector2(64,83),Vector2(-119,110),Vector2(117,-88)]:
+		smoke(pos.x,pos.y)
 	flush_stone("StreetFurniture")
 	boss_zone()
 	far_world()
