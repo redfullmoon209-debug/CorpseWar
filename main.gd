@@ -3010,6 +3010,10 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 			leveling_preview = preload("res://ruined_frontier.gd").new()
 			leveling_preview.name = "RuinedFrontier"
 			training_map.add_child(leveling_preview)
+			for kind in range(10):
+				for slot in range(11):
+					spawn_mob(leveling_preview.call("spawn_point",kind,slot),kind,1.8 if slot==10 else 1.0)
+			spawn_mob(leveling_preview.call("surface",0,-190,0.075),10,4.5)
 			for child in old_world.get_children():
 				if child is WorldEnvironment:
 					field_environment = child.environment
@@ -3083,7 +3087,7 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 
 func map_walk_limit() -> float:
 	if in_leveling_preview:
-		return 224.0
+		return 225.0
 	if in_obsidian_arena:
 		return 19.0
 	return 29.0 if in_training_map else 224.0
@@ -7435,6 +7439,12 @@ func create_gm_ui():
 	hair_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	var next_hair := fixed_button(gm_panel,">",Vector2(294,584),Vector2(76,48),func(): gm_cycle_hair(1))
 	next_hair.name="GMHairNext"
+	var metro_button := fixed_button(gm_panel,tr3("มหานครร้าง","Metro","废城"),Vector2(194,165),Vector2(176,40),func():
+		if in_leveling_preview or not in_training_map:
+			if switch_training_map(not in_leveling_preview,false,not in_leveling_preview):
+				gm_panel.hide()
+	)
+	metro_button.name = "GMMetropolis"
 	gm_refresh_status()
 	gm_panel.hide()
 
@@ -7990,6 +8000,7 @@ func mob_combat_tick(delta: float):
 			continue
 		var rooted := float(mob.get_meta("cc_root",0.0))>0.0
 		var spawn: Vector3 = mob.get_meta("spawn_pos")
+		var before := mob.position
 		var offset := player.position-mob.position
 		offset.y = 0.0
 		var distance_to_player := offset.length()
@@ -8027,6 +8038,8 @@ func mob_combat_tick(delta: float):
 			if not rooted:
 				mob.position = mob.position.move_toward(spawn,3.0*delta)
 			mob.set_meta("attack_wait",1.2)
+		if in_leveling_preview and before!=mob.position:
+			mob.position = leveling_preview.call("walk_position",mob.position,before)
 
 func combat_tick(delta: float):
 	tick_trade_request(delta)
@@ -8287,8 +8300,9 @@ func update_camera():
 	if in_leveling_preview and is_instance_valid(leveling_preview):
 		var desired := camera.global_position
 		var safe_position: Vector3 = leveling_preview.call("camera_end",rig.global_position,desired)
-		if safe_position.distance_to(rig.global_position)>0.25:
-			camera.global_position = safe_position
+		if safe_position.distance_to(rig.global_position)<0.05:
+			safe_position = rig.global_position.lerp(desired,0.1/maxf(distance,0.1))
+		camera.global_position = safe_position
 	camera.look_at(rig.global_position)
 
 # Reflow independent logical panels into two vertical regions, preserving control signals.
@@ -9490,6 +9504,8 @@ func apply_device_graphics():
 			if is_instance_valid(unit):
 				unit.visible=bool(device_settings["players"])
 	if is_instance_valid(camera):
+		if in_leveling_preview and is_instance_valid(leveling_preview):
+			leveling_preview.call("set_quality",quality)
 		camera.far=float([1250.0,1500.0,1750.0][quality]) if in_leveling_preview else float([180.0,320.0,500.0][quality])
 	if is_instance_valid(target_minimap):
 		refresh_target_map()

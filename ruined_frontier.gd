@@ -32,7 +32,17 @@ func mark(x: float,z: float,w: float,d: float):
 	blockers.append(Rect2(x-w/2-0.38,z-d/2-0.38,w+0.76,d+0.76))
 
 func walk_position(p: Vector3,previous: Vector3,jump: float=0.0) -> Vector3:
-	var q = Vector2(clampf(p.x,-224.0,224.0),clampf(p.z,-224.0,224.0))
+	var dist = Vector2(p.x-previous.x,p.z-previous.z).length()
+	if dist>0.38:
+		var n = ceili(dist/0.36)
+		var cursor = previous
+		for i in range(1,n+1):
+			cursor = slide_to(cursor+(p-previous)/float(n),cursor,jump)
+		return cursor
+	return slide_to(p,previous,jump)
+
+func slide_to(p: Vector3,previous: Vector3,jump: float) -> Vector3:
+	var q = Vector2(clampf(p.x,-225.0,225.0),clampf(p.z,-225.0,225.0))
 	var old = Vector2(previous.x,previous.z)
 	for b in blockers:
 		if not b.has_point(q):
@@ -48,9 +58,9 @@ func walk_position(p: Vector3,previous: Vector3,jump: float=0.0) -> Vector3:
 				1: q.x = b.end.x+0.03
 				2: q.y = b.position.y-0.03
 				3: q.y = b.end.y+0.03
-	q.x = clampf(q.x,-224.0,224.0)
-	q.y = clampf(q.y,-224.0,224.0)
-	return Vector3(q.x,height_at(q.x,q.y)+maxf(0.0,jump),q.y)
+	q.x = clampf(q.x,-225.0,225.0)
+	q.y = clampf(q.y,-225.0,225.0)
+	return Vector3(q.x,floor_y(q.x,q.y)+maxf(0.0,jump),q.y)
 
 func ground_ray(origin: Vector3,direction: Vector3) -> Variant:
 	var prior = origin
@@ -58,16 +68,16 @@ func ground_ray(origin: Vector3,direction: Vector3) -> Variant:
 		var p = origin+direction*(i*2.5)
 		if absf(p.x)>225.0 or absf(p.z)>225.0:
 			return null
-		if p.y<=height_at(p.x,p.z):
+		if p.y<=floor_y(p.x,p.z):
 			var lo = prior
 			var hi = p
 			for j in range(9):
 				var mid = lo.lerp(hi,0.5)
-				if mid.y>height_at(mid.x,mid.z):
+				if mid.y>floor_y(mid.x,mid.z):
 					lo = mid
 				else:
 					hi = mid
-			hi.y = height_at(hi.x,hi.z)
+			hi.y = floor_y(hi.x,hi.z)
 			return hi
 		prior = p
 	return null
@@ -76,7 +86,9 @@ func camera_end(origin: Vector3,target: Vector3) -> Vector3:
 	var previous = origin
 	for i in range(1,25):
 		var p = origin.lerp(target,i/24.0)
-		if p.y<height_at(p.x,p.z)+0.35:
+		if absf(p.z-180.0)<5.6 and absf(p.y-19)<1.4 and (p.x<64 or p.x>88):
+			return previous
+		if p.y<floor_y(p.x,p.z)+0.35:
 			return previous
 		for b in blockers:
 			if b.has_point(Vector2(p.x,p.z)):
@@ -86,12 +98,9 @@ func camera_end(origin: Vector3,target: Vector3) -> Vector3:
 
 func make_environment() -> Environment:
 	var e = Environment.new()
-	var sky_mat = ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color("#17212e")
-	sky_mat.sky_horizon_color = Color("#938780")
-	sky_mat.ground_bottom_color = Color("#21282b")
-	sky_mat.ground_horizon_color = Color("#636b70")
-	sky_mat.sun_angle_max = 7.0
+	var sky_mat = ShaderMaterial.new()
+	sky_mat.shader = preload("res://storm.gdshader")
+	sky_mat.set_shader_parameter("field",preload("res://overcast.png"))
 	var sky = Sky.new()
 	sky.sky_material = sky_mat
 	e.sky = sky
@@ -101,37 +110,23 @@ func make_environment() -> Environment:
 	e.ambient_light_energy = 0.62
 	e.fog_enabled = true
 	e.fog_light_color = Color("#7c858b")
-	e.fog_density = 0.00145
+	e.fog_density = 0.00106
+	e.fog_sky_affect = 0.12
+	e.fog_height = -3.8
+	e.fog_height_density = 0.094
+	e.adjustment_enabled = true
+	e.adjustment_contrast = 1.09
+	e.adjustment_saturation = 0.87
 	return e
 
 func flush_stone(title: String):
 	if vertices.is_empty():
 		return
 	if stone_shader == null:
-		var sh = Shader.new()
-		sh.code = """shader_type spatial;
-render_mode cull_disabled;
-varying vec3 world_p;
-void vertex(){ world_p = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz; }
-float hash(vec3 p){return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453);}
-float noise3(vec3 p){
-	vec3 i=floor(p); vec3 f=fract(p); f=f*f*(3.0-2.0*f);
-	return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
-	mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
-}
-void fragment(){
-	float m = COLOR.a*3.0;
-	float broad = noise3(world_p*0.41);
-	float fine = noise3(world_p*8.5);
-	float grain = hash(floor(world_p*41.0));
-	float pat = 0.76+0.28*broad+0.13*fine+0.10*grain;
-	ALBEDO = COLOR.rgb*pat;
-	ROUGHNESS = (m>1.5 && m<2.5)?0.46:0.91;
-	METALLIC = (m>1.5 && m<2.5)?0.44:0.0;
-	EMISSION = m>2.5 ? COLOR.rgb*1.6 : vec3(0.0);
-}"""
 		stone_shader = ShaderMaterial.new()
-		stone_shader.shader = sh
+		stone_shader.shader = preload("res://metro.gdshader")
+		stone_shader.set_shader_parameter("weather",preload("res://weather.png"))
+		stone_shader.set_shader_parameter("relief",preload("res://relief.png"))
 	var arr = []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = vertices
@@ -194,6 +189,7 @@ func street(a: Vector2,b: Vector2,w: float):
 func plaque(msg: String,x: float,y: float,z: float,col: Color,size_m: float=0.65):
 	var l = Label3D.new()
 	l.text = msg
+	l.visibility_range_end = 64.0
 	l.font_size = 48
 	l.pixel_size = size_m/48.0
 	l.modulate = col
@@ -213,8 +209,8 @@ func lamp(x: float,z: float,rot: float,live: bool):
 	if live:
 		var light = OmniLight3D.new()
 		light.position = p+Vector3.UP*(height_at(x,z)-0.3)
-		light.light_color = Color("#c5d7b6")
-		light.light_energy = 1.1
+		light.light_color = Color("#ffb45c")
+		light.light_energy = 4.2
 		light.omni_range = 11.0
 		add_child(light)
 
@@ -254,7 +250,10 @@ func building(x: float,z: float,w: float,d: float,floors: int,style: int,near: b
 				var pane = Color("#90554a") if lit else WINDOW.lerp(Color("#070b10"),rand_unit()*0.65)
 				var plane = dep*0.5+0.028
 				quad(loc(x,z,a,u-panel/2,plane,y-0.90),loc(x,z,a,u+panel/2,plane,y-0.90),loc(x,z,a,u+panel/2,plane,y+0.90),loc(x,z,a,u-panel/2,plane,y+0.90),pane,3 if lit else 2)
-				if near:
+				if near and row<=3 and k%3==0:
+					var chip = loc(x,z,a,u,plane+0.018,y)
+					tri(chip,loc(x,z,a,u+0.44,plane+0.02,y+0.9),loc(x,z,a,u-0.61,plane+0.02,y+0.9),Color("#060a0b"))
+				if near and row<4:
 					lbox(x,z,a,u,dep*0.5+0.09,y-0.97,panel+0.15,0.12,0.28,FRAME)
 					lbox(x,z,a,u,dep*0.5+0.075,y,0.055,1.8,0.07,FRAME,2)
 					if row>0 and style%2==0 and k%2==0:
@@ -283,8 +282,21 @@ func building(x: float,z: float,w: float,d: float,floors: int,style: int,near: b
 func wreck(x: float,z: float,rot: float,kind: int):
 	var start = vertices.size()
 	var col = [Color("#57636d"),Color("#79534d"),Color("#999488"),Color("#45584f")][kind%4]
-	var w = 1.9 if kind%3 else 2.45
-	var length = 4.5 if kind%3 else 6.6
+	var w = 2.45 if kind%5 in [1,2,4] else 1.9
+	var length = [4.5,8.7,5.6,4.6,6.3][kind%5]
+	col = [col,Color("#a78955"),PALE,Color("#243347"),Color("#485038")][kind%5]
+	if kind%5 in [1,2,4]:
+		lbox(x,z,rot,0,0,1.61,w-0.12,1.52,length-0.22,col,2)
+		lbox(x,z,rot,0,-length/2+0.08,1.73,w-0.23,0.87,0.08,WINDOW,2)
+		for side in [-1,1]:
+			for i in range(6 if kind%5==1 else 2):
+				lbox(x,z,rot,side*(w/2-0.05),-length/2+0.84+i*1.28,1.75,0.06,0.82,1.1,WINDOW,2)
+			if kind%5==2:
+				lbox(x,z,rot,side*w/2,1.22,1.58,0.06,1.18,0.32,RED)
+				lbox(x,z,rot,side*w/2,1.22,1.58,0.07,0.32,1.18,RED)
+	if kind%5 in [2,3]:
+		for t in [-1,1]:
+			lbox(x,z,rot,t*0.33,0,2.44 if kind%5==2 else 1.74,0.6,0.16,0.3,RED if t==1 else Color("#286cce"),3)
 	lbox(x,z,rot,0,0,0.58,w,0.61,length,col,2)
 	lbox(x,z,rot,0,-length*0.31,0.91,w*0.94,0.17,length*0.3,col,2)
 	lbox(x,z,rot,0,length*0.35,0.88,w*0.95,0.17,length*0.24,col,2)
@@ -305,7 +317,9 @@ func wreck(x: float,z: float,rot: float,kind: int):
 				tri(loc(p.x,p.z,rot,0.17,0,0.42),dd,cc,FRAME,2)
 		lbox(x,z,rot,side*w*0.32,-length*0.5,0.66,0.42,0.19,0.055,PALE,2)
 		lbox(x,z,rot,side*w*0.32,length*0.5,0.66,0.36,0.16,0.055,Color("#642723"),2)
-	shift(start,height_at(x,z))
+	for i in range(start,vertices.size()):
+		var v = vertices[i]
+		vertices[i].y += height_at(v.x,v.z)+0.045
 	mark(x,z,absf(cos(rot))*w+absf(sin(rot))*length,absf(sin(rot))*w+absf(cos(rot))*length)
 
 func cable(a: Vector3,b: Vector3):
@@ -333,7 +347,8 @@ func camp():
 				box(sx*9-1.8+j*0.51,1.32,sz*9+1.43,0.065,2.5,0.09,FRAME)
 			shift(start,height_at(sx*9,sz*9))
 			mark(sx*9,sz*9,4.1,2.8)
-	plaque("SURVIVOR CHECKPOINT  /  00",0,3.1,-12.8,Color("#c1dbcb"),0.72)
+	plaque("SURVIVOR CHECKPOINT  /  00",0,3.1,-12.8,Color("#ffcf85"),0.52)
+	base_camp()
 	flush_stone("SurvivorCheckpoint")
 
 func boss_zone():
@@ -387,10 +402,12 @@ func far_world():
 	for band in range(3):
 		for i in range(52):
 			var a = i*TAU/52+band*0.04
-			var rad = 290.0+band*125+rand_unit()*48
+			var rad = 350.0+band*125+rand_unit()*48
 			var x = cos(a)*rad
 			var z = sin(a)*rad
-			building(x,z,12+rand_unit()*17,11+rand_unit()*16,5+int(rand_unit()*14)+band*2,i,false)
+			if absf(x)<48 and z<0:
+				continue
+			tower(x,z,15+rand_unit()*17,14+rand_unit()*16,24+rand_unit()*78+band*9,i)
 		flush_stone("DeadCityLayer%d"%band)
 	# Enormous sealed research complex; all geometry is beyond the playable boundary.
 	for i in range(-3,4):
@@ -401,6 +418,7 @@ func far_world():
 		box(side*59,52,-523,18,6,20,FRAME)
 	for i in range(-3,4):
 		box(i*31,24,-487,0.7,24,0.7,RED,0,3)
+	quarantine()
 	flush_stone("ForbiddenQuarantineMegastructure")
 	ridge(690,250,240,Color("#424e5c"),0.9)
 	ridge(930,320,300,Color("#627184"),2.4)
@@ -416,6 +434,7 @@ func hazard_light(x: float,z: float):
 	var light = OmniLight3D.new()
 	light.position = surface(x,z,1.7)
 	light.light_color = Color("#ff3e23")
+	light.add_to_group("metro_flash")
 	light.light_energy = 1.45
 	light.omni_range = 9.0
 	add_child(light)
@@ -449,6 +468,7 @@ void fragment(){ float d=length(UV-vec2(0.5)); ALBEDO=vec3(0.18,0.20,0.21); ALPH
 
 func _ready():
 	seed_value = 291205
+	build_city_details()
 	# Every terrain triangle uses the same height function as the avatar.
 	for j in range(90):
 		for i in range(90):
@@ -467,7 +487,7 @@ func _ready():
 		street(Vector2(-225,line),Vector2(225,line),10.5 if line==0 else 7.5)
 	flush_stone("GradedUrbanTerrain")
 	camp()
-	var courts: Array[Vector2] = []
+	courts.clear()
 	for i in range(10):
 		var a = i*TAU/10+PI/10
 		var rad = 72.0 if i in [0,1,8,9] else (118.0 if i in [2,3,6,7] else 154.0)
@@ -484,12 +504,18 @@ func _ready():
 			for p in courts:
 				if p.distance_to(Vector2(x,z))<27.0:
 					skip = true
-			if skip:
+			if skip or (row==-3 and col==-3):
 				continue
 			var floors = 3+int(rand_unit()*6)+int(Vector2(x,z).length()/115.0)
-			building(x-7,z,12,17,floors,row*row+col*col,true)
-			building(x+9,z-6,12,13,maxi(2,floors-2),row*row+col*col+1,true)
-		flush_stone("UrbanBlockRow%d"%(row+4))
+			var district = posmod(row*7+col*11,10)
+			var tx = x-8.0 if col!=-4 else x-4.0
+			building(tx,z,13,17,floors,district,true)
+			if district in [1,4,7]:
+				tower(x+9,z-6,12,14,36+floors*3,district)
+				mark(x+9,z-6,12.3,14.3)
+			else:
+				building(x+9,z-6,11,13,maxi(2,floors-2),district+1,true)
+			flush_stone("Block_%d_%d"%[col,row])
 	# Asian-style street corridors: overhead utility lines, shopfronts, buses and abandoned cars.
 	for axis in [-120,-60,60,120]:
 		var previous = Vector3.ZERO
@@ -513,5 +539,407 @@ func _ready():
 	for pos in [Vector2(-57,-37),Vector2(64,83),Vector2(-119,110),Vector2(117,-88)]:
 		smoke(pos.x,pos.y)
 	flush_stone("StreetFurniture")
+	for i in range(10):
+		sector(i,courts[i])
+		flush_stone("District%d"%i)
 	boss_zone()
 	far_world()
+
+var courts: Array[Vector2] = []
+var chunks: Dictionary = {}
+var detail_radius = 98.0
+var last_cell = Vector2i(999,999)
+var elapsed = 0.0
+const RUST = Color("#824535")
+const AQUA = Color("#59bbbd")
+const INK = Color("#19242a")
+const AMBER = Color("#ffac4a")
+const NAMES = ["CINDER  /  MARKET","ARC  /  TRANSIT","NORTHSTAR  /  MALL","SOUTH  /  SCHOOL","UNIT 04  /  POLICE","LUMEN  /  MEDICAL","FERRY  /  REFINERY","Q  /  VIROLOGY","ORBIT  /  FUEL","VISTA  /  RESIDENCE"]
+
+func floor_y(x:float,z:float)->float:
+	if absf(x+150)<=5.0 and z>=-149 and z<=-125:
+		return terrace(x,z)
+	var y = height_at(x,z)
+	if maxf(absf(x),absf(z))<=15.0 or (absf(x)<=22.5 and absf(z+190)<=23):
+		return y+0.075
+	for p in courts:
+		if absf(x-p.x)<=11 and absf(z-p.y)<=11:
+			return y+0.065
+	var dx = absf(wrapf(x+30,0,60)-30)
+	var dz = absf(wrapf(z+30,0,60)-30)
+	if dx<(5.25 if absf(x)<6 else 3.75) or dz<(5.25 if absf(z)<6 else 3.75):
+		return y+0.038
+	return y+0.018 if minf(dx,dz)<5.35 else y
+
+func terrace(x:float,z:float)->float:
+	var h = height_at(-150,-125)
+	var t = clampf((-125-z)/14.0,0,1)
+	return h+4.2*(floor(t*24.0)/24.0 if x< -150 else t)+0.06
+
+func spawn_point(kind:int,slot:int)->Vector3:
+	var p=courts[kind]
+	if slot<10:
+		p+=Vector2.from_angle(slot*TAU/10.0)*6.5
+	var start=Vector3(p.x,0,p.y)
+	return slide_to(start,start,0)
+
+# Low-cost prism for facade trim; use the inherited bevel on substantial pieces.
+func box(x:float,y:float,z:float,w:float,h:float,d:float,col:Color,rot:float=0.0,mat:int=0,bevel:float=0.055):
+	if minf(w,minf(h,d))>0.44 and bevel>0:
+		super.box(x,y,z,w,h,d,col,rot,mat,bevel)
+		return
+	var v=Vector3.UP*h
+	var a=loc(x,z,rot,-w/2,-d/2,y-h/2)
+	var b=loc(x,z,rot,w/2,-d/2,y-h/2)
+	var c=loc(x,z,rot,w/2,d/2,y-h/2)
+	var f=loc(x,z,rot,-w/2,d/2,y-h/2)
+	quad(a,a+v,b+v,b,col,mat)
+	quad(b,b+v,c+v,c,col,mat)
+	quad(c,c+v,f+v,f,col,mat)
+	quad(f,f+v,a+v,a,col,mat)
+	quad(a,b,c,f,col,mat)
+	quad(f+v,c+v,b+v,a+v,col,mat)
+
+func tower(x:float,z:float,w:float,d:float,h:float,style:int):
+	var bottom = height_at(x,z)-3.2
+	var tone = [Color("#465966"),Color("#675e54"),Color("#394958"),Color("#586359")][style%4]
+	var cut = 0.53+0.12*(style%3)
+	for tier in range(2):
+		var ww=w*(1.0 if tier==0 else 0.78)
+		var dd=d*(1.0 if tier==0 else 0.82)
+		var low=bottom+(0.0 if tier==0 else h*cut)
+		var high=bottom+(h*cut if tier==0 else h)
+		box(x,(low+high)/2,z,ww,high-low,dd,tone,0,0,0)
+		for face in range(4):
+			var a=face*PI/2
+			var width=ww if face%2==0 else dd
+			var plane=(dd if face%2==0 else ww)*0.5+0.06
+			for k in range(ceili((high-low-2.7)/3.5)):
+				var y=low+1+k*3.5
+				var l=-width*.47
+				var r=width*.47
+				if style%6==3 and tier==1:
+					r-=maxf(0.0,1-(high-y)/18.0)*width*0.64
+				quad(loc(x,z,a,l,plane,y),loc(x,z,a,r,plane,y),loc(x,z,a,r,plane,y+1.95),loc(x,z,a,l,plane,y+1.95),WINDOW.lerp(INK,rand_unit()),2)
+			for edge in [-1,1]:
+				lbox(x,z,a,width*edge*.34,plane+0.1,(high+low)/2,0.46,high-low,0.32,FRAME)
+	if style%3==0:
+		cylinder(x,z,bottom+h,bottom+h+13,0.42,0.11,6,FRAME)
+		box(x,bottom+h+13,z,.55,.55,.55,RED,0,3)
+
+func quarantine():
+	# External landmark is separated from the walkable map and its collision set.
+	for side in [-1,1]:
+		tower(side*71,-461,41,46,148,3)
+		box(side*42,107,-453,42,8,16,FRAME)
+		for j in range(3):
+			cylinder(side*(28+12*j),-415,0,62,5.8,5.8,12,PALE)
+			cylinder(side*(28+12*j),-415,50,53,6,6,12,RED,3)
+	cylinder(0,-448,0,198,35,23,16,INK,2)
+	for i in range(12):
+		var a=TAU*i/12
+		var p=polar(33,a,0)
+		p.z-=448
+		cylinder(p.x,p.z,0,210,4.8,2.1,6,CONCRETE)
+		cylinder(p.x,p.z,207,211,2.3,2.3,6,RED,3)
+		cylinder(p.x,p.z,211,234,0.49,0.12,6,FRAME)
+	for h in [76,119,163,181,193]:
+		cylinder(0,-448,h,h+5,38,39,32,FRAME)
+		cylinder(0,-448,h+5,h+6.5,39,39,32,RED,3)
+	cylinder(0,-448,196,214,24,15,24,CONCRETE)
+	cylinder(0,-448,214,261,1.65,0.22,8,RED,3)
+	for side in [-1,1]:
+		for j in range(11):
+			var x=side*(14+34*j)
+			box(x,29,-320,34,2.2,11,FRAME)
+			cylinder(x,-320,-5,28,1.1,2.5,8,CONCRETE)
+			box(x,30.8,-314.8,34,1.2,.45,CONCRETE)
+
+func base_camp():
+	for side in [-1,1]:
+		var x=side*6.8
+		box(x,1.35,-5,5.2,2.6,3.8,Color("#736a4c"))
+		mark(x,-5,5.25,3.85)
+		for k in [-1,1]:
+			var edge=x+k*2.95
+			quad(Vector3(x,3.9,-7.5),Vector3(x,3.9,-2.5),Vector3(edge,2.5,-2.5),Vector3(edge,2.5,-7.5),Color("#bfaa7a"))
+			tri(Vector3(x,3.9,-2.5),Vector3(edge,2.5,-2.5),Vector3(x,2.5,-2.5),Color("#a49366"))
+			box(x+k*2.27,1.27,-2.56,.095,2.55,.095,FRAME)
+			mark(x+k*2.27,-2.56,.1,.1)
+		box(x,1.25,-3.08,2.1,2.45,.06,INK)
+		box(x,2.4,-2.49,4.7,.48,.09,INK)
+		plaque("01   /   TRIAGE" if side==-1 else "02   /   SUPPLY",x,2.4,-2.41,AMBER,.37)
+		box(x,3.07,-2.4,1.0,.22,.06,RED if side==-1 else AMBER,0,3)
+		if side==-1:
+			box(x,3.07,-2.39,.22,.93,.06,RED,0,3)
+		box(side*4.2,2,-12.8,.35,4,.35,FRAME)
+		mark(side*4.2,-12.8,.35,.35)
+		for j in range(12):
+			box(side*(5+j*.72),1.5,-14.2,.045,1.85,.045,FRAME)
+		for j in range(6):
+			box(side*9,1.1+j*.23,-14.2,8,.04,.04,FRAME)
+		for j in range(3):
+			for k in range(5-j):
+				box(side*(5.2+k*.76+j*.38),.21+j*.32,4.3,.78,.35,.54,tint(Color("#837a55")),0,0,.14)
+		mark(side*6.7,4.3,3.8,.6)
+		var light=OmniLight3D.new()
+		light.position=Vector3(x,2.1,-1.8)
+		light.light_color=AMBER
+		light.omni_range=8
+		light.light_energy=3.3
+		add_child(light)
+	box(0,3.17,-12.95,8.75,1.2,.24,INK)
+	box(0,4.0,-12.95,9.2,.13,.64,AMBER,0,3)
+	box(10,.73,0,2,1.4,1.4,YELLOW)
+	mark(10,0,2,1.4)
+	for j in range(10):
+		box(9.4+j*.13,.77,.72,.063,.81,.035,INK)
+	cylinder(10.6,0,1.4,2.2,.1,.1,8,FRAME)
+
+func sector(i:int,p:Vector2):
+	var x=p.x
+	var z=p.y-18
+	var y=height_at(x,z)
+	var accent=[RUST,AQUA,AMBER,Color("#7eaa85"),Color("#417fc9"),RED,YELLOW,AQUA,AMBER,PALE][i]
+	var start=vertices.size()
+	if i in [0,1,8]:
+		for k in range(-1,2):
+			var xx=x+k*6
+			var roof=4.7 if i!=0 else 3.15
+			for side in [-1,1]:
+				box(xx+side*2.6,roof/2-0.6,z,.22,roof+1.4,.22,FRAME)
+				mark(xx+side*2.6,z,.23,.23)
+				quad(Vector3(xx-3,roof,z+side*4),Vector3(xx+3,roof,z+side*4),Vector3(xx+3,roof+1,z),Vector3(xx-3,roof+1,z),accent if k!=0 else PALE)
+			if i==8:
+				box(xx,.9,z,1.12,2.55,.88,RED)
+				box(xx,1.6,z+.46,.82,.49,.06,INK)
+				mark(xx,z,1.15,.93)
+			elif i==0:
+				box(xx,.32,z,4.7,1.6,1.4,FRAME)
+				for j in range(5):
+					box(xx-1.8+j*.9,1.28,z,.8,.44,.74,tint(RUST,.6))
+				mark(xx,z,4.8,1.4)
+		if i==1:
+			for j in [-1,1]:
+				box(x,0.12,z-j*.82,28,.16,.14,FRAME,0,2)
+			for j in range(25):
+				box(x+j-12,.03,z,.22,.09,2.4,RUST)
+		shift(start,y)
+	else:
+		building(x,z,18,10,[1,1,4,3,4,7,2,4,1,11][i],i,true)
+		start=vertices.size()
+		if i==2:
+			for j in range(5):
+				box(x,2.65+j*2.1,z+5.5,19-j*.44,.53,1.05,PALE)
+			for k in [-1,1]:
+				cylinder(x+k*6,z+4,-2,15,1.54,1.54,10,WINDOW,2)
+		if i==3:
+			cylinder(x,z,9,14,2,2,8,CONCRETE)
+			for k in range(12):
+				box(x+sin(k*PI/6)*1.4,12+cos(k*PI/6)*1.4,z+2.12,.18,.23,.13,INK)
+			box(x,12.5,z+2.2,.1,1.2,.08,INK)
+		if i==4:
+			for k in range(6):
+				box(x-1.25+k*.5,14.8,z,.14,3.2,.14,FRAME)
+			cylinder(x,z,13,24,.14,.045,8,RED,3)
+		if i==5:
+			box(x,21,z+5.3,4,1,1,RED,0,3)
+			box(x,21,z+5.35,1,4,1,RED,0,3)
+		if i in [6,7]:
+			for j in [-1,1]:
+				var h=31 if i==6 else 17
+				cylinder(x+j*6,z,6,h,2.1,1.4,12,RUST if i==6 else PALE,2)
+				for k in range(3):
+					cylinder(x+j*6,z,h-k*2,h-k*2+.8,1.72,1.72,12,RED)
+				if i==6:
+					smoke(x+j*6,z)
+					get_child(-1).position.y+=h
+		if i==9:
+			for j in range(9):
+				box(x,6+j*3.25,z+5.6,17,.28,1.28,PALE)
+				box(x,7+j*3.25,z+6.2,17,.09,.09,FRAME)
+		shift(start,y)
+	var post=p+Vector2(-8,-8)
+	var py=height_at(post.x,post.y)
+	box(post.x,py+1.65,post.y,.18,3.3,.18,FRAME)
+	mark(post.x,post.y,.2,.2)
+	box(post.x,py+2.8,post.y,6.4,.94,.24,INK)
+	box(post.x,py+3.32,post.y,6.5,.1,.28,accent,0,3)
+	plaque(NAMES[i],post.x,2.8,post.y+.14,PALE,.42)
+
+func build_city_details():
+	# Split stair and accessible incline converge at the same overlook.
+	for j in range(24):
+		var z=-125-j*14.0/24
+		var h=terrace(-153,z-.15)
+		box(-152.5,h-3,z-7.0/24,5,6,14.0/24,CONCRETE,0,0,0)
+	quad(Vector3(-150,terrace(-150,-125),-125),Vector3(-145,terrace(-145,-125),-125),Vector3(-145,terrace(-145,-139),-139),Vector3(-150,terrace(-150,-139),-139),FRAME)
+	var top=terrace(-150,-144)
+	box(-150,top-3,-144,10,6,10,CONCRETE,0,0,0)
+	for side in [-1,1]:
+		box(-150+side*5.13,top-3,-137,.26,7,24,FRAME)
+		mark(-150+side*5.13,-137,.26,24)
+	box(-150,top+.5,-149,10,1,.31,FRAME)
+	mark(-150,-149,10,.31)
+	for i in range(-19,20):
+		var x=i*16.0+8
+		if i in [4,5]:
+			continue
+		box(x,19,180,16,1.2,10,CONCRETE)
+		for side in [-1,1]:
+			box(x,20,180+side*4.8,16,.9,.38,FRAME)
+			box(x,20.3,180+side*4.8,15.9,.1,.4,YELLOW)
+			if i%2==0:
+				cylinder(x,180+side*4,-4,18.5,.68,1.12,8,FRAME)
+				mark(x,180+side*4,2.1,2.1)
+	for j in range(14):
+		box(65,18.7,175+j*.71,3+rand_unit()*3,.08,.08,RUST)
+	flush_stone("BrokenViaduct")
+	for side in [-1,1]:
+		for j in range(4):
+			var x=side*(18+j*6.2)
+			building(x,-26,5.85,10,2+j%3,j+1,true)
+			for k in range(4):
+				box(x-2+k*1.33,3.36,-20.03,1.32,.31,.47,PALE if k%2==0 else RUST)
+		# Exposed slabs, snapped columns and projecting reinforcement.
+		for j in range(5):
+			var w=14-j*2
+			box(side*28,1+j*3.2,26,w,.39,11,CONCRETE)
+			for k in [-1,1]:
+				box(side*28+k*(w*.5-.55),1.6+j*3.2,26,.57,4.25,.62,FRAME)
+				for t in range(3):
+					box(side*28+k*(w*.5-.55)+t*.12,4+j*3.2,26,.055,1.2+rand_unit(),.06,RUST)
+		mark(side*28,26,14,11)
+		for j in range(5):
+			var xx=side*(4.6+j*1.3)
+			patch(xx,-17,.64,3.3,.079,PALE)
+		lamp(side*5.7,-18,PI if side==1 else 0,true)
+		box(side*5.7,4.1,-18,.63,1.77,.46,INK)
+		for k in range(3):
+			box(side*5.7,4.63-k*.52,-17.75,.38,.37,.09,RED if k==0 else FRAME,0,3 if k==0 else 0)
+		cable(Vector3(side*5.7,5.34,-18),Vector3(side*19,6.3,-21))
+		wreck(side*3.5,-31 if side==1 else -41,0,2 if side==1 else 3)
+	flush_stone("EvacuationRow")
+	for gx in range(-3,3):
+		for gz in range(-3,3):
+			var center=Vector2(gx*72+36,gz*72+36)
+			var plants=[]
+			for j in range(14):
+				var p=center+Vector2(rand_unit()-.5,rand_unit()-.5)*69
+				if p.length()<20:
+					continue
+				var v=surface(p.x,p.y,.08)
+				for k in range(8):
+					var q=v+Vector3(rand_unit()*3,0,rand_unit()*2)
+					q.y=height_at(q.x,q.z)+.07
+					var w=.05+rand_unit()*.41
+					box(q.x,q.y,q.z,w,w*.54,w*.83,tint(CONCRETE,.68) if k%3 else WINDOW,rand_unit()*PI,2 if k%3==0 else 0,0)
+				if j%2==0:
+					for k in range(14):
+						var q=v+Vector3(rand_unit()*2,0,rand_unit()*2)
+						q.y=height_at(q.x,q.z)
+						plants.append(Transform3D(Basis(Vector3.UP,rand_unit()*TAU).scaled(Vector3.ONE*(rand_unit()+.43)),q))
+				if j%5==0 and absf(wrapf(p.x+30,0,60)-30)>8 and absf(wrapf(p.y+30,0,60)-30)>8:
+					cylinder(p.x,p.y,v.y-.3,v.y+4,.24,.08,7,Color("#392e26"))
+					mark(p.x,p.y,.42,.42)
+					for k in range(6):
+						var a=k*TAU/6
+						var q=v+polar(1.25,a,3.2+rand_unit()*1.8)
+						tri(v+Vector3.UP*2.1,v+Vector3(.2,2.55,.1),q,FRAME)
+						cylinder(q.x,q.z,q.y-.65,q.y+.55,1.18,.39,6,tint(Color("#43502c"),.47))
+			flush_stone("Rubble%d_%d"%[gx,gz])
+			var part=get_child(-1)
+			var grass=MultiMeshInstance3D.new()
+			var mm=MultiMesh.new()
+			mm.transform_format=MultiMesh.TRANSFORM_3D
+			if grass_mesh==null:
+				for k in range(7):
+					var a=k*TAU/7
+					tri(polar(.09,a,0),polar(.09,a+1.4,0),polar(.31,a,.23+rand_unit()*.5),tint(Color("#85904d"),.72))
+				flush_stone("GrassSource")
+				grass_mesh=get_child(-1).mesh
+				get_child(-1).hide()
+			mm.mesh=grass_mesh
+			mm.instance_count=plants.size()
+			for k in range(plants.size()):
+				mm.set_instance_transform(k,plants[k])
+			grass.multimesh=mm
+			grass.material_override=stone_shader
+			grass.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			part.add_child(grass)
+			remove_child(part)
+			chunks[center]=part
+	weather_fx()
+
+var grass_mesh:Mesh
+
+func set_quality(q:int):
+	detail_radius=[66.0,110.0,162.0][clampi(q,0,2)]
+	last_cell=Vector2i(999,999)
+	for child in get_children():
+		if child is CPUParticles3D:
+			child.emitting=q>0 or child.amount<30
+
+func _process(delta):
+	elapsed+=delta
+	for light in get_tree().get_nodes_in_group("metro_flash"):
+		light.light_energy=3.2 if fmod(elapsed+light.position.x,1.6)<.32 else .18
+	var cam=get_viewport().get_camera_3d()
+	if not cam:
+		return
+	var p=Vector2(cam.global_position.x,cam.global_position.z)
+	var cell=Vector2i((p/10).floor())
+	if cell==last_cell:
+		return
+	last_cell=cell
+	for center in chunks:
+		var part=chunks[center]
+		if center.distance_to(p)<detail_radius+44:
+			if not part.is_inside_tree():
+				add_child(part)
+		elif part.is_inside_tree():
+			remove_child(part)
+
+func _exit_tree():
+	for part in chunks.values():
+		if not part.get_parent():
+			part.free()
+	chunks.clear()
+
+func weather_fx():
+	for pos in [Vector3(5.7,4,-18),Vector3(-4,3,-207),Vector3(60,4,80)]:
+		var fx=CPUParticles3D.new()
+		fx.position=pos
+		fx.amount=22
+		fx.lifetime=.82
+		fx.explosiveness=.91
+		fx.initial_velocity_min=1
+		fx.initial_velocity_max=3.2
+		fx.spread=85
+		fx.gravity=Vector3(0,-9,0)
+		var spark=BoxMesh.new()
+		spark.size=Vector3(.018,.079,.018)
+		var mat=StandardMaterial3D.new()
+		mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color=AMBER
+		spark.material=mat
+		fx.mesh=spark
+		add_child(fx)
+	var papers=CPUParticles3D.new()
+	papers.position=Vector3(0,3,-27)
+	papers.amount=62
+	papers.lifetime=9
+	papers.preprocess=5
+	papers.emission_shape=CPUParticles3D.EMISSION_SHAPE_BOX
+	papers.emission_box_extents=Vector3(24,2,19)
+	papers.gravity=Vector3(.32,-.18,.08)
+	papers.angular_velocity_max=174
+	var scrap=BoxMesh.new()
+	scrap.size=Vector3(.14,.005,.18)
+	papers.mesh=scrap
+	add_child(papers)
+	var wind=AudioStreamPlayer.new()
+	wind.stream=preload("res://wind.wav")
+	wind.volume_db=-19
+	add_child(wind)
+	wind.play()
