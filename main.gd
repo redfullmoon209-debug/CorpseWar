@@ -5,6 +5,7 @@ var world: Node3D
 var field_map: Node3D
 var training_map: Node3D
 var in_training_map := false
+var in_obsidian_arena := false
 var field_mobs: Array[Node3D] = []
 var field_allies: Array[Node3D] = []
 var player: Node3D
@@ -2818,6 +2819,7 @@ func cycle_model_test():
 func gameplay():
 	reset_ui()
 	in_training_map = false
+	in_obsidian_arena = false
 	field_map = null
 	training_map = null
 	field_mobs = []
@@ -2960,7 +2962,9 @@ func gameplay():
 		game_music.play()
 	update_camera()
 
-func switch_training_map(enter: bool) -> bool:
+func switch_training_map(enter: bool, arena: bool = false) -> bool:
+	if arena and not gm_sandbox_mode:
+		return false
 	if not active or player_dead or trade_active or trade_request_seconds>0.0 or motion_duration>0.0 or revive_remaining>0.0 or enter==in_training_map or not is_instance_valid(field_map):
 		return false
 	if enter and (not in_safe_zone(player.position) or recent_combat>0.0):
@@ -2989,40 +2993,47 @@ func switch_training_map(enter: bool) -> bool:
 		support_allies = []
 		field_map.hide()
 		in_training_map = true
+		in_obsidian_arena = arena
 		training_map = Node3D.new()
 		training_map.name = "SkillTrainingMap"
 		world.add_child(training_map)
 		var old_world := world
 		world = training_map
-		mesh(world,Vector3(60,0.2,60),Vector3(0,-0.11,0),Color("#696d75"))
-		for side in [-1,1]:
-			mesh(world,Vector3(60,0.15,0.3),Vector3(0,0.05,side*29.8),Color("#c8a45e"))
-			mesh(world,Vector3(0.3,0.15,60),Vector3(side*29.8,0.05,0),Color("#c8a45e"))
-		for row in range(3):
-			for column in range(3):
-				spawn_training_dummy(Vector3(-6+column*3,0,5+row*5),"Skill Dummy "+str(row*3+column+1),0.0,0.0,false)
-		spawn_training_dummy(Vector3(10,0,9),"Skill Boss Dummy",250.0,250.0,true)
-		spawn_support_ally("Support practice",Vector3(5,0,-3),100.0)
-		spawn_support_ally("Revive practice",Vector3(-5,0,-3),0.0)
-		support_allies.back().set_meta("training_revive",true)
-		var sign := Label3D.new()
-		sign.text = tr3("ลานฝึกสกิล","Skill EXP Training","技能训练场")
-		sign.position = Vector3(0,3,-6)
-		sign.font_size = 52
-		sign.pixel_size = 0.014
-		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		world.add_child(sign)
-		mesh(world,Vector3(3,0.18,3),TRAINING_CITY_PORTAL,Color("#58bcaf"))
-		var portal_sign := Label3D.new()
-		portal_sign.text=tr3("จุดเชื่อมกลับเมือง","Town portal","城镇传送门")
-		portal_sign.position=TRAINING_CITY_PORTAL+Vector3(0,2.0,0)
-		portal_sign.billboard=BaseMaterial3D.BILLBOARD_ENABLED
-		portal_sign.font_size=36
-		world.add_child(portal_sign)
+		if arena:
+			var arena_scene = preload("res://obsidian_arena.gd").new()
+			arena_scene.name = "ObsidianArena"
+			training_map.add_child(arena_scene)
+		else:
+			mesh(world,Vector3(60,0.2,60),Vector3(0,-0.11,0),Color("#696d75"))
+			for side in [-1,1]:
+				mesh(world,Vector3(60,0.15,0.3),Vector3(0,0.05,side*29.8),Color("#c8a45e"))
+				mesh(world,Vector3(0.3,0.15,60),Vector3(side*29.8,0.05,0),Color("#c8a45e"))
+			for row in range(3):
+				for column in range(3):
+					spawn_training_dummy(Vector3(-6+column*3,0,5+row*5),"Skill Dummy "+str(row*3+column+1),0.0,0.0,false)
+			spawn_training_dummy(Vector3(10,0,9),"Skill Boss Dummy",250.0,250.0,true)
+			spawn_support_ally("Support practice",Vector3(5,0,-3),100.0)
+			spawn_support_ally("Revive practice",Vector3(-5,0,-3),0.0)
+			support_allies.back().set_meta("training_revive",true)
+			var sign := Label3D.new()
+			sign.text = tr3("ลานฝึกสกิล","Skill EXP Training","技能训练场")
+			sign.position = Vector3(0,3,-6)
+			sign.font_size = 52
+			sign.pixel_size = 0.014
+			sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			world.add_child(sign)
+			mesh(world,Vector3(3,0.18,3),TRAINING_CITY_PORTAL,Color("#58bcaf"))
+			var portal_sign := Label3D.new()
+			portal_sign.text=tr3("จุดเชื่อมกลับเมือง","Town portal","城镇传送门")
+			portal_sign.position=TRAINING_CITY_PORTAL+Vector3(0,2.0,0)
+			portal_sign.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+			portal_sign.font_size=36
+			world.add_child(portal_sign)
 		world = old_world
 		player.position = Vector3(0,0,2)
 	else:
 		in_training_map = false
+		in_obsidian_arena = false
 		combat_mobs = field_mobs
 		support_allies = field_allies
 		field_mobs = []
@@ -3038,11 +3049,27 @@ func switch_training_map(enter: bool) -> bool:
 	refresh_target_map()
 	apply_device_graphics()
 	update_camera()
-	combat_message(tr3("เข้าแมพฝึกสกิล","Entered skill training","进入技能训练场") if enter else tr3("กลับเมือง","Returned to town","返回城镇"))
+	combat_message(tr3("เข้าสนามประลองออบซิเดียน","Entered Obsidian Arena","进入黑曜石竞技场") if enter and arena else (tr3("เข้าแมพฝึกสกิล","Entered skill training","进入技能训练场") if enter else tr3("กลับเมือง","Returned to town","返回城镇")))
 	return true
 
 func map_walk_limit() -> float:
+	if in_obsidian_arena:
+		return 19.0
 	return 29.0 if in_training_map else 224.0
+
+func constrain_obsidian_walk():
+	if not in_obsidian_arena or not is_instance_valid(player):
+		return
+	var flat_pos := Vector2(player.position.x,player.position.z).limit_length(19.0)
+	for i in range(8):
+		var a := (i+0.5)*TAU/8.0
+		var brazier := Vector2(cos(a),sin(a))*18.45
+		var offset := flat_pos-brazier
+		if offset.length()<0.9:
+			flat_pos = brazier+(offset.normalized() if offset.length()>0.001 else -brazier.normalized())*0.9
+	flat_pos = flat_pos.limit_length(19.0)
+	player.position.x = flat_pos.x
+	player.position.z = flat_pos.y
 
 func spawn_training_dummy(pos: Vector3, title: String, defense: float, chem_def: float, boss: bool):
 	spawn_mob(pos,10 if boss else 0,1.35 if boss else 1.0,true)
@@ -3734,6 +3761,10 @@ func draw_hud_menu():
 		7: draw_survival()
 
 func draw_hud_world_map():
+	if in_obsidian_arena:
+		label_at(hud_menu_content,tr3("สนามประลองออบซิเดียน · สำรวจพื้นที่ 38 เมตร","Obsidian Arena · 38 m exploration area","黑曜石竞技场 · 38 米探索区域"),Vector2(16,76),Vector2(688,55))
+		fixed_button(hud_menu_content,tr3("กลับเมือง","Return to town","返回城镇"),Vector2(16,150),Vector2(688,60),func(): switch_training_map(false))
+		return
 	if in_training_map:
 		label_at(hud_menu_content,tr3("แมพฝึกสกิล 60 × 60 · ไม่มี EXP ตัวละครหรือของดรอป","Skill Training 60 × 60 · Skill EXP only","技能训练场 60 × 60 · 仅技能经验"),Vector2(16,76),Vector2(688,55))
 		fixed_button(hud_menu_content,tr3("กลับเมือง","Return to town","返回城镇"),Vector2(16,150),Vector2(688,60),func(): switch_training_map(false))
@@ -3758,6 +3789,9 @@ func draw_hud_world_map():
 	fixed_button(hud_menu_content,tr3("อัปเดตตำแหน่ง","Refresh map","刷新地图"),Vector2(338,208),Vector2(350,48),draw_hud_menu)
 	var training_button := fixed_button(hud_menu_content,tr3("เข้าแมพฝึกสกิล","Enter skill training","进入技能训练场"),Vector2(338,270),Vector2(350,54),func(): switch_training_map(true))
 	training_button.disabled = not in_safe_zone(player.position) or recent_combat>0.0
+	if gm_sandbox_mode:
+		var arena_button := fixed_button(hud_menu_content,tr3("ทดสอบสนามประลอง","Explore Obsidian Arena","探索黑曜石竞技场"),Vector2(338,330),Vector2(350,48),func(): switch_training_map(true,true))
+		arena_button.disabled = training_button.disabled
 
 func draw_hud_settings():
 	draw_device_settings()
@@ -8176,6 +8210,7 @@ func _process(delta):
 		attack_pose=maxf(0.0,attack_pose-delta)
 		if arms.size()>attack_animation_arm:
 			arms[attack_animation_arm].rotation.x = -sin(attack_pose/maxf(0.01,attack_pose_span)*PI)*1.65
+	constrain_obsidian_walk()
 	avatar_update_animation(delta,axis.length())
 	knob.position = Vector2(46,46)+move_axis*44
 	update_camera()
