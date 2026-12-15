@@ -3,6 +3,9 @@ extends Node3D
 var ui: Control
 var world: Node3D
 var field_map: Node3D
+var main_city_ground: Node3D
+var legacy_field_fixture := false
+const MAIN_CITY = preload("res://Maps/MainCity/main_city_ground.gd")
 var training_map: Node3D
 var in_training_map := false
 var in_obsidian_arena := false
@@ -776,6 +779,7 @@ func loading(title: String, next: Callable):
 	tween.tween_callback(next)
 
 func login(draft: Variant = null):
+	legacy_field_fixture = false
 	gm_sandbox_mode = false
 	progression_debug_override = false
 	var config := ConfigFile.new()
@@ -805,6 +809,10 @@ func login(draft: Variant = null):
 		character_selection()
 	)
 	var gm_entry := button(box,tr3("เข้าโหมด GM (ทดสอบ)","Enter GM Sandbox (test)","进入GM测试模式"),enter_gm_sandbox)
+	button(box,tr3("GM สนามทดสอบเดิม","GM legacy test field","GM旧测试场"),func():
+		legacy_field_fixture = true
+		enter_gm_sandbox()
+	)
 	gm_entry.custom_minimum_size.y = 58
 	gm_entry.add_theme_stylebox_override("normal",flat(Color("#875e36")))
 	var sandbox_note := Label.new()
@@ -2844,6 +2852,7 @@ func gameplay():
 	leveling_preview = null
 	field_environment = null
 	field_map = null
+	main_city_ground = null
 	training_map = null
 	field_mobs = []
 	field_allies = []
@@ -2926,28 +2935,36 @@ func gameplay():
 	var sun := DirectionalLight3D.new()
 	world.add_child(sun)
 	sun.rotation_degrees = Vector3(-55,-30,0)
-	mesh(world,Vector3(450,0.2,450),Vector3(0,-0.11,0),Color("#65744c"))
-	mesh(world,Vector3(30,0.08,30),Vector3(0,0,0),Color("#a8b7ae"))
-	for side in [-1,1]:
-		mesh(world,Vector3(30,0.1,0.2),Vector3(0,0.08,side*15),Color("#e5ebc6"))
-		mesh(world,Vector3(0.2,0.1,30),Vector3(side*15,0.08,0),Color("#e5ebc6"))
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 45030
-	for kind in range(10):
-		var angle := TAU*kind/10.0
-		var center := Vector3(cos(angle)*125,0,sin(angle)*125)
-		for i in range(11):
-			var p := center+Vector3(rng.randf_range(-25,25),0,rng.randf_range(-25,25))
-			spawn_mob(p,kind,1.8 if i == 10 else 1.0)
-	spawn_mob(Vector3(0,0,-200),10,4.5)
-	# Stationary practice targets outside the 30x30 safe zone. Keep the original south target.
-	mesh(world,Vector3(8,0.06,24),Vector3(-21,0.02,0),Color("#817b60"))
-	spawn_training_dummy(Vector3(-19,0,-9),"AoE Dummy A",0.0,0.0,false)
-	spawn_training_dummy(Vector3(-21,0,-9),"AoE Dummy B",0.0,0.0,false)
-	spawn_training_dummy(Vector3(-19,0,0),"Armor Dummy",100.0,100.0,false)
-	spawn_training_dummy(Vector3(-19,0,9),"Boss Dummy",250.0,250.0,true)
-	spawn_training_dummy(Vector3(0,0,19),"Training dummy",0.0,0.0,false)
-	spawn_mob(Vector3(12,0,27),0,1.0)
+	if legacy_field_fixture:
+		mesh(world,Vector3(450,0.2,450),Vector3(0,-0.11,0),Color("#65744c"))
+		mesh(world,Vector3(30,0.08,30),Vector3(0,0,0),Color("#a8b7ae"))
+		for side in [-1,1]:
+			mesh(world,Vector3(30,0.1,0.2),Vector3(0,0.08,side*15),Color("#e5ebc6"))
+			mesh(world,Vector3(0.2,0.1,30),Vector3(side*15,0.08,0),Color("#e5ebc6"))
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 45030
+		for kind in range(10):
+			var angle := TAU*kind/10.0
+			var center := Vector3(cos(angle)*125,0,sin(angle)*125)
+			for i in range(11):
+				var p := center+Vector3(rng.randf_range(-25,25),0,rng.randf_range(-25,25))
+				spawn_mob(p,kind,1.8 if i == 10 else 1.0)
+		spawn_mob(Vector3(0,0,-200),10,4.5)
+		# Stationary practice targets outside the 30x30 safe zone. Keep the original south target.
+		mesh(world,Vector3(8,0.06,24),Vector3(-21,0.02,0),Color("#817b60"))
+		spawn_training_dummy(Vector3(-19,0,-9),"AoE Dummy A",0.0,0.0,false)
+		spawn_training_dummy(Vector3(-21,0,-9),"AoE Dummy B",0.0,0.0,false)
+		spawn_training_dummy(Vector3(-19,0,0),"Armor Dummy",100.0,100.0,false)
+		spawn_training_dummy(Vector3(-19,0,9),"Boss Dummy",250.0,250.0,true)
+		spawn_training_dummy(Vector3(0,0,19),"Training dummy",0.0,0.0,false)
+		spawn_mob(Vector3(12,0,27),0,1.0)
+	else:
+		main_city_ground = MAIN_CITY.new()
+		main_city_ground.name = "MainCityGroundDraft"
+		world.add_child(main_city_ground)
+		env.environment = main_city_ground.call("make_environment")
+		sun.light_color = Color("#b7c6d2")
+		sun.light_energy = 0.55
 	legs.clear()
 	arms.clear()
 	player = Node3D.new()
@@ -2962,9 +2979,15 @@ func gameplay():
 			model_test_placeholder.append(child)
 	refresh_weapon_model()
 	set_model_test_mode(1)
-	spawn_support_ally("Test ally",Vector3(4,0,3),45.0)
-	spawn_support_ally("Fallen test ally",Vector3(-4,0,3),0.0)
-	spawn_city_shops()
+	if legacy_field_fixture:
+		spawn_support_ally("Test ally",Vector3(4,0,3),45.0)
+		spawn_support_ally("Fallen test ally",Vector3(-4,0,3),0.0)
+		spawn_city_shops()
+	else:
+		player.position = main_city_ground.call("spawn_point")
+		player.rotation.y = PI
+		yaw = 0.0
+		pitch = 0.45
 	var map_children := world.get_children()
 	field_map = Node3D.new()
 	field_map.name = "FieldMap"
@@ -3104,7 +3127,10 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 			training_map.queue_free()
 		training_map = null
 		field_map.show()
-		player.position = Vector3.ZERO
+		player.position = main_city_ground.call("spawn_point") if is_instance_valid(main_city_ground) else Vector3.ZERO
+		if is_instance_valid(main_city_ground):
+			player.rotation.y = PI
+			yaw = 0.0
 	recent_combat = 0.0
 	refresh_target_panel()
 	refresh_target_map()
@@ -3119,6 +3145,8 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 	return true
 
 func map_walk_limit() -> float:
+	if not in_training_map and is_instance_valid(main_city_ground):
+		return 249.0
 	if in_japanese_city:
 		return 249.0
 	if in_leveling_preview:
@@ -3842,6 +3870,9 @@ func draw_hud_menu():
 		7: draw_survival()
 
 func draw_hud_world_map():
+	if not in_training_map and is_instance_valid(main_city_ground):
+		label_at(hud_menu_content,tr3("เมืองหลัก · 500 × 500 · แบบร่างพื้น\nเหนือ: วาร์ป · ตะวันออก: ร้านค้า\nตะวันตก: ตลาด · ใต้: กิลด์","Main city · 500 × 500 · ground draft\nNorth: portals · East: shops\nWest: market · South: guild","主城 · 500 × 500 · 地形草稿"),Vector2(16,76),Vector2(688,115))
+		return
 	if in_japanese_city:
 		label_at(hud_menu_content,tr3("เมืองญี่ปุ่นร้าง · 500 × 500 · สำรวจ GM","Japanese City · 500 × 500 · GM exploration","日本废城 · 500 × 500 · GM探索"),Vector2(16,76),Vector2(688,55))
 		fixed_button(hud_menu_content,tr3("กลับเมือง","Return to town","返回城镇"),Vector2(16,150),Vector2(688,60),func(): switch_training_map(false))
@@ -6780,6 +6811,8 @@ func cancel_pointer_move():
 func ground_point_at(pos: Vector2) -> Variant:
 	if not is_instance_valid(camera):
 		return null
+	if not in_training_map and is_instance_valid(main_city_ground):
+		return main_city_ground.call("ground_ray",camera.project_ray_origin(pos),camera.project_ray_normal(pos))
 	if in_leveling_preview and is_instance_valid(leveling_preview):
 		return leveling_preview.call("ground_ray",camera.project_ray_origin(pos),camera.project_ray_normal(pos))
 	var point: Variant = Plane(Vector3.UP,0.0).intersects_ray(camera.project_ray_origin(pos),camera.project_ray_normal(pos))
@@ -7931,6 +7964,8 @@ func player_defense(pvp: bool = false) -> float:
 	return maxf(0.0,(mode_equipment_stat("DEF",pvp)+floorf((total_attribute("STA")-10.0)*0.2))*(1.0+support_value("DEF")/100.0))
 
 func in_safe_zone(pos: Vector3) -> bool:
+	if not in_training_map and is_instance_valid(main_city_ground):
+		return main_city_ground.call("is_city",pos.x,pos.z)
 	return (not in_training_map or in_leveling_preview) and absf(pos.x)<=15.0 and absf(pos.z)<=15.0
 
 func receive_player_damage(raw_damage: float, attacker: String, source_type: String = "monster", statuses: Dictionary = {}, chemical: bool = false, flat_pen: float = 0.0, pct_pen: float = 0.0, attacker_job: int = -1) -> int:
@@ -8071,6 +8106,8 @@ func recover_player(destination: Vector3, fraction: float = 1.0, from_support: b
 	player.position = Vector3(destination.x,0.0,destination.z)
 	if in_leveling_preview:
 		player.position = leveling_preview.call("walk_position",player.position,player.position)
+	if not in_training_map and is_instance_valid(main_city_ground):
+		player.position = main_city_ground.call("walk_position",player.position,player.position)
 	player.rotation.z = 0.0
 	for part in legs+arms:
 		part.rotation = Vector3.ZERO
@@ -8103,7 +8140,8 @@ func use_revive_scroll():
 func return_to_safe_zone():
 	if not player_dead:
 		return
-	recover_player(Vector3.ZERO)
+	var destination: Vector3 = main_city_ground.call("spawn_point") if not in_training_map and is_instance_valid(main_city_ground) else Vector3.ZERO
+	recover_player(destination)
 	combat_message(tr3("กลับ Safe Zone","Returned to Safe Zone","已返回安全区"))
 
 # Prototype incoming combat: hostile mobs pursue within a leash and stop at safe zone.
@@ -8518,6 +8556,11 @@ func _process(delta):
 		if motion_duration>0.0:
 			jump_height = sin(clampf(motion_elapsed/motion_duration,0.0,1.0)*PI)*motion_height
 		player.position = leveling_preview.call("walk_position",player.position,old_walk_pos,jump_height)
+	if not in_training_map and is_instance_valid(main_city_ground):
+		var city_jump := 0.0
+		if motion_duration > 0.0:
+			city_jump = sin(clampf(motion_elapsed/motion_duration,0.0,1.0)*PI)*motion_height
+		player.position = main_city_ground.call("walk_position",player.position,old_walk_pos,city_jump)
 	avatar_update_animation(delta,axis.length())
 	knob.position = Vector2(46,46)+filtered_move_axis*44
 	update_camera(delta)
@@ -8537,6 +8580,8 @@ func update_camera(delta: float = 0.0):
 		if safe_position.distance_to(rig.global_position)<0.05:
 			safe_position = rig.global_position.lerp(desired,0.1/maxf(distance,0.1))
 		camera.global_position = safe_position
+	elif not in_training_map and is_instance_valid(main_city_ground):
+		camera.global_position = main_city_ground.call("camera_end",rig.global_position,camera.global_position)
 	camera.look_at(rig.global_position)
 
 # Reflow independent logical panels into two vertical regions, preserving control signals.
@@ -8958,6 +9003,8 @@ func spawn_city_shops():
 		unit.add_child(l)
 
 func pick_city_shop(pos: Vector2) -> int:
+	if is_instance_valid(main_city_ground):
+		return -1
 	if in_training_map or not is_instance_valid(camera):
 		return -1
 	var best := 42.0
@@ -9108,6 +9155,9 @@ func use_storage_access() -> bool:
 	return true
 
 func city_travel(id: int, warp: bool):
+	if is_instance_valid(main_city_ground):
+		combat_message(tr3("พื้นที่ร่างเมืองหลัก ยังไม่วางร้านค้า","Main city ground draft: shops not placed","主城地形草稿：商店未放置"))
+		return
 	if not active or id<0 or id>=CITY_POS.size() or player_dead or trade_active or trade_request_seconds>0.0:
 		return
 	if id==5 and character_level<10:
@@ -9743,7 +9793,7 @@ func apply_device_graphics():
 	if is_instance_valid(camera):
 		if in_leveling_preview and is_instance_valid(leveling_preview):
 			leveling_preview.call("set_quality",quality)
-		camera.far=float([1250.0,1500.0,1750.0][quality]) if in_leveling_preview else float([180.0,320.0,500.0][quality])
+		camera.far=float([1250.0,1500.0,1750.0][quality]) if in_leveling_preview or (not in_training_map and is_instance_valid(main_city_ground)) else float([180.0,320.0,500.0][quality])
 	if is_instance_valid(target_minimap):
 		refresh_target_map()
 
@@ -11769,7 +11819,7 @@ func hunt_tick(delta: float):
 	if character_level>=10 and int(hunt_data.get("done",0))<3 and not hunt_data.has("daily"):
 		hunt_data["daily"]=new_hunt("daily")
 		save_character_progress()
-	if not in_training_map and not player_dead and is_instance_valid(field_map):
+	if not in_training_map and not player_dead and is_instance_valid(field_map) and not is_instance_valid(main_city_ground):
 		for mode in ["special","daily"]:
 			var q: Dictionary=hunt_data.get(mode,{})
 			if bool(q.get("accepted",false)) and int(q.get("kills",0))>=hunt_goal(q) and not is_instance_valid(hunt_bosses.get(mode)):

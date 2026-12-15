@@ -307,6 +307,7 @@ jobs:
           func verify():
               var scene = load("res://main.tscn").instantiate()
               root.add_child(scene)
+              scene.legacy_field_fixture = true
               scene.gameplay()
               if scene.gender==0 and (scene.model_test_mode!=1 or not is_instance_valid(scene.model_test_root) or scene.model_test_placeholder[0].visible):
                   fail("Male gameplay must start with imported Master Male, not visible placeholder")
@@ -2546,6 +2547,7 @@ jobs:
               quit(0)
           EOF
           godot --headless --path . --script verify_skill_ui.gd
+          godot --headless --path . --script tools/verify_main_city_ground.gd
           godot --headless --path . --export-release Web "build/$release/index.html"
           mkdir -p gm-debug
           godot --headless --path . --export-debug Web gm-debug/index.html
