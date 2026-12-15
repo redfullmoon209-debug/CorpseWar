@@ -7,6 +7,7 @@ var training_map: Node3D
 var in_training_map := false
 var in_obsidian_arena := false
 var in_leveling_preview := false
+var in_japanese_city := false
 var leveling_preview: Node3D
 var field_environment: Environment
 var field_mobs: Array[Node3D] = []
@@ -2832,6 +2833,7 @@ func gameplay():
 	in_training_map = false
 	in_obsidian_arena = false
 	in_leveling_preview = false
+	in_japanese_city = false
 	leveling_preview = null
 	field_environment = null
 	field_map = null
@@ -2976,8 +2978,8 @@ func gameplay():
 		game_music.play()
 	update_camera()
 
-func switch_training_map(enter: bool, arena: bool = false, frontier: bool = false) -> bool:
-	if (arena or frontier) and not gm_sandbox_mode:
+func switch_training_map(enter: bool, arena: bool = false, frontier: bool = false, japanese: bool = false) -> bool:
+	if (arena or frontier or japanese) and not gm_sandbox_mode:
 		return false
 	if not active or player_dead or trade_active or trade_request_seconds>0.0 or motion_duration>0.0 or revive_remaining>0.0 or enter==in_training_map or not is_instance_valid(field_map):
 		return false
@@ -3008,13 +3010,24 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 		field_map.hide()
 		in_training_map = true
 		in_obsidian_arena = arena
-		in_leveling_preview = frontier
+		in_leveling_preview = frontier or japanese
+		in_japanese_city = japanese
 		training_map = Node3D.new()
 		training_map.name = "SkillTrainingMap"
 		world.add_child(training_map)
 		var old_world := world
 		world = training_map
-		if frontier:
+		if japanese:
+			leveling_preview = preload("res://Maps/JapaneseCity/japanese_city_preview.gd").new()
+			leveling_preview.name = "JapaneseCityPreview"
+			training_map.add_child(leveling_preview)
+			for child in old_world.get_children():
+				if child is WorldEnvironment:
+					field_environment = child.environment
+					child.environment = leveling_preview.call("make_environment")
+			yaw = 0.0
+			pitch = 0.20
+		elif frontier:
 			leveling_preview = preload("res://ruined_frontier.gd").new()
 			leveling_preview.name = "RuinedFrontier"
 			training_map.add_child(leveling_preview)
@@ -3060,7 +3073,7 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 			world.add_child(portal_sign)
 		world = old_world
 		player.position = Vector3(0,0,8) if frontier else Vector3(0,0,2)
-		if frontier and is_instance_valid(leveling_preview):
+		if (frontier or japanese) and is_instance_valid(leveling_preview):
 			player.position = leveling_preview.call("walk_position",player.position,player.position)
 	else:
 		if in_leveling_preview and field_environment != null:
@@ -3070,6 +3083,7 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 		field_environment = null
 		leveling_preview = null
 		in_leveling_preview = false
+		in_japanese_city = false
 		in_training_map = false
 		in_obsidian_arena = false
 		combat_mobs = field_mobs
@@ -3087,13 +3101,17 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 	refresh_target_map()
 	apply_device_graphics()
 	update_camera()
-	if enter and frontier:
+	if enter and japanese:
+		combat_message(tr3("เข้าสู่เมืองญี่ปุ่นร้าง","Entered Japanese City","进入日本废城"))
+	elif enter and frontier:
 		combat_message(tr3("เข้าสู่ชายแดนเมืองร้าง","Entered Ruined Frontier","进入废墟边境"))
 	else:
 		combat_message(tr3("เข้าสนามประลองออบซิเดียน","Entered Obsidian Arena","进入黑曜石竞技场") if enter and arena else (tr3("เข้าแมพฝึกสกิล","Entered skill training","进入技能训练场") if enter else tr3("กลับเมือง","Returned to town","返回城镇")))
 	return true
 
 func map_walk_limit() -> float:
+	if in_japanese_city:
+		return 249.0
 	if in_leveling_preview:
 		return 225.0
 	if in_obsidian_arena:
@@ -3811,6 +3829,10 @@ func draw_hud_menu():
 		7: draw_survival()
 
 func draw_hud_world_map():
+	if in_japanese_city:
+		label_at(hud_menu_content,tr3("เมืองญี่ปุ่นร้าง · 500 × 500 · สำรวจ GM","Japanese City · 500 × 500 · GM exploration","日本废城 · 500 × 500 · GM探索"),Vector2(16,76),Vector2(688,55))
+		fixed_button(hud_menu_content,tr3("กลับเมือง","Return to town","返回城镇"),Vector2(16,150),Vector2(688,60),func(): switch_training_map(false))
+		return
 	if in_leveling_preview:
 		label_at(hud_menu_content,tr3("ชายแดนเมืองร้าง · 450 × 450 เมตร · แมพสำรวจ GM","Ruined Frontier · 450 × 450 m · GM exploration","废墟边境 · 450 × 450 米 · GM探索"),Vector2(16,65),Vector2(688,45))
 		var overview := ColorRect.new()
@@ -7523,12 +7545,23 @@ func create_gm_ui():
 	hair_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	var next_hair := fixed_button(gm_panel,">",Vector2(294,584),Vector2(76,48),func(): gm_cycle_hair(1))
 	next_hair.name="GMHairNext"
-	var metro_button := fixed_button(gm_panel,tr3("มหานครร้าง","Metro","废城"),Vector2(194,165),Vector2(176,40),func():
+	var metro_button := fixed_button(gm_panel,tr3("มหานครร้าง","Metro","废城"),Vector2(194,165),Vector2(86,40),func():
 		if in_leveling_preview or not in_training_map:
 			if switch_training_map(not in_leveling_preview,false,not in_leveling_preview):
 				gm_panel.hide()
 	)
 	metro_button.name = "GMMetropolis"
+	var japan_button := fixed_button(gm_panel,tr3("ญี่ปุ่น","Japan","日本"),Vector2(284,165),Vector2(86,40),func():
+		if in_japanese_city:
+			if switch_training_map(false):
+				gm_panel.hide()
+		elif not in_training_map:
+			if switch_training_map(true,false,false,true):
+				gm_panel.hide()
+		else:
+			combat_message(tr3("กลับเมืองก่อน","Return to town first","请先返回城镇"))
+	)
+	japan_button.name = "GMJapaneseCity"
 	gm_refresh_status()
 	gm_panel.hide()
 
