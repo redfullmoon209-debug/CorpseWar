@@ -1,0 +1,199 @@
+import math, random, json, struct, os, sys, hashlib
+from pathlib import Path
+from collections import defaultdict
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+from scipy.ndimage import gaussian_filter, zoom
+R=random.Random(14729); rng=np.random.default_rng(14729)
+ROOT=Path(__file__).resolve().parents[1]; A=ROOT/'Maps'/'JapaneseCity'; T=A/'Textures'; G=A/'Chunks'; P=A/'Prefabs'
+for p in (T,G,P): p.mkdir(parents=True,exist_ok=True)
+M={}; buckets=defaultdict(lambda:defaultdict(lambda:[[],[],[],[]])); coll=[]; landmarks=[]; counts=defaultdict(int)
+FONT='/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc'
+def noise(n,k):
+ a=rng.random((k,k)).astype('f'); a=zoom(a,n/k,order=1)[:n,:n]; return (a-a.mean())/(a.std()+1e-5)
+def tex(name,col,rough,metal,kind='stone',n=1024):
+ if os.environ.get("REUSE_TEXTURES") and (T/f"{name}_normal.png").exists():
+  M[name]={"texture":name,"rough":rough,"metal":metal,"col":col,"scale":4 if kind in ("stone","road","soil") else 2};return
+ coarse=noise(n,15); medium=noise(n,67); fine=rng.normal(0,1,(n,n)).astype('f'); micro=noise(n,180)
+ field=coarse*0.45+medium*.25+micro*.19+fine*.1
+ h=field.copy(); c=np.array(col,dtype='f')[None,None,:]+field[:,:,None]*np.array([20,19,16])
+ if kind in ('stone','road','metal','wood','soil'):
+  moss=np.clip((coarse+medium*.35-.9)*.38,0,.55); moss*=.8 if kind!='metal' else .2
+  c=c*(1-moss[:,:,None])+np.array([57,70,35])*moss[:,:,None]
+ if kind=='metal':
+  rust=np.clip((coarse+medium*.8-.25)*.55,0,.87); c=c*(1-rust[:,:,None])+np.array([111,58,32])*rust[:,:,None]; h+=rust*.7
+ if kind=='wood':
+  lines=np.sin(np.arange(n)[None,:]*.15+coarse*.4)*.22; h+=lines; c+=lines[:,:,None]*35
+ if kind in ('road','stone'):
+  cracks=Image.new('L',(n,n)); d=ImageDraw.Draw(cracks)
+  for _ in range(30 if kind=='road' else 12):
+   x,y=R.randrange(n),R.randrange(n); ang=R.uniform(0,6.28); pts=[(x,y)]
+   for j in range(R.randint(5,19)):
+    ang+=R.uniform(-.65,.65); l=R.uniform(n*.012,n*.06); x+=math.cos(ang)*l; y+=math.sin(ang)*l; pts.append((x,y))
+   d.line(pts,fill=R.randrange(130,240),width=R.randint(1,4)*max(1,n//1024))
+   if len(pts)>6:
+    x,y=pts[len(pts)//2]; d.line([(x,y),(x+R.uniform(-60,60),y+R.uniform(-60,60)),(x+R.uniform(-120,120),y+R.uniform(-120,120))],fill=110,width=2)
+  cr=np.asarray(cracks,dtype='f')/255; c-=cr[:,:,None]*45; h-=cr*1.7
+ if kind=='glass': c+=np.sin(np.arange(n)[None,:]/n*math.pi*4)[:,:,None]*10
+ if kind=='leaf': c+=np.sin(np.arange(n)[:,None]/n*math.pi*8)[:,:,None]*8
+ Image.fromarray(np.uint8(np.clip(c,0,255))).save(T/f'{name}_base.jpg',quality=91,subsampling=0)
+ dy,dx=np.gradient(gaussian_filter(h,.7)); normal=np.stack([-dx*.65,-dy*.65,np.ones_like(dx)],-1); normal/=np.linalg.norm(normal,axis=-1,keepdims=True)
+ Image.fromarray(np.uint8(np.clip((normal*.5+.5)*255,0,255))).save(T/f'{name}_normal.png')
+ r=np.clip(rough+field*.075,.05,1); me=np.clip(metal+field*.025,0,1); ao=np.clip(.94+field*.065,.65,1)
+ Image.fromarray(np.uint8(np.stack([ao,r,me],-1)*255)).save(T/f'{name}_orm.jpg',quality=91,subsampling=0)
+ M[name]={'texture':name,'rough':rough,'metal':metal,'col':col,'scale':4 if kind in ('stone','road','soil') else 2}
+def solid(name,col,rough=.8,metal=0,em=None,alpha=None): M[name]={'col':col,'rough':rough,'metal':metal,'em':em,'alpha':alpha,'scale':1}
+for args in [('asphalt',(65,66,63),.68,0,'road',2048),('concrete',(145,142,128),.87,0,'stone',2048),('dark_concrete',(92,95,87),.91,0,'stone',1024),('sidewalk',(144,140,127),.9,0,'stone',1024),('rust',(112,91,71),.75,.68,'metal',1024),('steel',(125,133,127),.55,.75,'metal',1024),('soil',(77,70,43),.96,0,'soil',1024),('bark',(86,72,49),.95,0,'wood',1024),('wood',(114,84,55),.85,0,'wood',1024),('glass',(68,91,94),.25,.25,'glass',1024),('paint_red',(126,48,36),.75,.2,'metal',1024),('paint_cream',(177,172,142),.78,.15,'metal',1024),('paint_blue',(64,92,99),.73,.2,'metal',1024),('leaf',(72,94,39),.93,0,'leaf',1024),('leaf_light',(117,133,58),.92,0,'leaf',1024),('leaf_dark',(42,69,34),.95,0,'leaf',1024),('petal',(180,124,139),.88,0,'leaf',1024),('roadpaint',(189,185,157),.85,0,'stone',1024)]: tex(*args)
+solid('black',(25,27,25)); solid('tire',(34,32,29)); solid('window_void',(19,24,23)); solid('warm_glass',(126,95,54),.45,.1,em=[.18,.08,.02]); solid('lantern',(170,58,33),.5,0,em=[.38,.065,.015]); solid('water',(50,84,78),.23,.22); solid('puddle',(48,58,57),.13,.2); solid('yellow',(185,144,46)); solid('wire',(30,30,27),.65,.45); solid('white',(195,190,168))
+# Unique fictional storefront and station signage; no real corporate logos.
+for name,words,bg,fg in [('station','中央駅',(40,49,41),(226,225,193)),('mall','東都 109',(112,46,43),(228,217,185)),('konbini','コンビニ',(42,89,64),(236,228,192)),('ramen','らーめん',(133,51,35),(237,213,158)),('yokocho','中央横丁',(99,48,34),(233,218,175)),('karaoke','カラオケ',(111,45,55),(229,215,182)),('book','書店',(62,79,81),(231,222,183)),('park','緑ヶ丘公園',(59,71,44),(220,219,182)),('exit','首都高  出口',(35,73,57),(231,226,192)),('game','GAME',(96,54,46),(226,202,149)),('stop','止まれ',(145,141,126),(219,213,189)),('cafe','喫茶店',(83,62,40),(228,209,165)),('pharmacy','薬局',(71,83,47),(227,223,186)),('hotel','ホテル',(52,67,76),(231,220,193))]:
+ im=Image.new('RGB',(768,256),bg); d=ImageDraw.Draw(im); f=ImageFont.truetype(FONT,112 if len(words)<6 else 83,index=0); bb=d.textbbox((0,0),words,font=f); d.rounded_rectangle((9,9,759,247),radius=10,outline=fg,width=5); d.text(((768-(bb[2]-bb[0]))/2,(256-(bb[3]-bb[1]))/2-bb[1]),words,font=f,fill=fg)
+ for _ in range(3500):
+  x,y=R.randrange(768),R.randrange(256); v=R.randint(45,130); d.line((x,y,x+R.randint(1,8),y+R.randint(0,5)),fill=(v,int(v*.92),int(v*.72)),width=1)
+ im.save(T/f'sign_{name}.jpg',quality=92); M['sign_'+name]={'sign':name,'col':(255,255,255),'rough':.82,'metal':0,'scale':1}
+
+def chunk(x,z): return f'C{min(4,max(0,int((x+250)//100)))}_{min(4,max(0,int((z+250)//100)))}'
+def face(pts,mat,key,uv=None):
+ a,b,c=pts[:3]; ux=b[0]-a[0];uy=b[1]-a[1];uz=b[2]-a[2]; vx=c[0]-a[0];vy=c[1]-a[1];vz=c[2]-a[2]
+ nx=uy*vz-uz*vy;ny=uz*vx-ux*vz;nz=ux*vy-uy*vx; L=math.sqrt(nx*nx+ny*ny+nz*nz)
+ if L<1e-8:return
+ nx/=L;ny/=L;nz/=L; data=buckets[key][mat]; base=len(data[0]);data[0].extend(pts);data[1].extend([(nx,ny,nz)]*len(pts))
+ if uv is None:
+  L=math.sqrt(ux*ux+uy*uy+uz*uz);ux/=L;uy/=L;uz/=L;vx=ny*uz-nz*uy;vy=nz*ux-nx*uz;vz=nx*uy-ny*ux;sc=M[mat]['scale'];uv=[((p[0]*ux+p[1]*uy+p[2]*uz)/sc,(p[0]*vx+p[1]*vy+p[2]*vz)/sc) for p in pts]
+ data[2].extend(uv);data[3].extend([base+i for j in range(1,len(pts)-1) for i in (0,j,j+1)])
+
+def box(x,y,z,w,h,d,mat,key=None,rot=0,collision=False):
+ if min(w,h,d)<=0:return
+ key=key or chunk(x,z); a=w/2;b=h/2;c=d/2; co=math.cos(rot);si=math.sin(rot)
+ p=[(x+X*co+Z*si,y+Y,z-X*si+Z*co) for X,Y,Z in [(-a,-b,-c),(a,-b,-c),(a,b,-c),(-a,b,-c),(-a,-b,c),(a,-b,c),(a,b,c),(-a,b,c)]]
+ for inds in [(0,3,2,1),(4,5,6,7),(0,4,7,3),(1,2,6,5),(3,7,6,2),(0,1,5,4)]:face([p[i] for i in inds],mat,key)
+ if collision: coll.append((x,y,z,w,h,d,rot))
+ counts['boxes']+=1
+
+def beam(a,b,r,mat,key=None,sides=7,r2=None):
+ a=np.array(a,dtype=float); b=np.array(b,dtype=float); v=b-a; L=np.linalg.norm(v)
+ if L<1e-5:return
+ v/=L; ref=np.array([0,1,0]) if abs(v[1])<.92 else np.array([1,0,0]); u=np.cross(ref,v);u/=np.linalg.norm(u); q=np.cross(v,u); r2=r if r2 is None else r2
+ key=key or chunk((a[0]+b[0])/2,(a[2]+b[2])/2); ring=[u*math.cos(i*math.tau/sides)+q*math.sin(i*math.tau/sides) for i in range(sides)]; p=[(a+r*t).tolist() for t in ring]; s=[(b+r2*t).tolist() for t in ring]
+ for i in range(sides): j=(i+1)%sides;face([p[i],p[j],s[j],s[i]],mat,key)
+ face(p[::-1],mat,key);face(s,mat,key)
+
+def sign(x,y,z,w,h,name,side=1,key=None):
+ key=key or chunk(x,z); box(x,y,z,w+.15,h+.12,.16,'rust',key); zz=z+side*.085
+ pts=[(x-w/2,y-h/2,zz),(x+w/2,y-h/2,zz),(x+w/2,y+h/2,zz),(x-w/2,y+h/2,zz)]
+ if side<0:pts=pts[::-1]
+ face(pts,'sign_'+name,key,[(0,1),(1,1),(1,0),(0,0)] if side>0 else [(0,0),(1,0),(1,1),(0,1)])
+
+def shrub(x,y,z,s=1,key=None,pink=False):
+ key=key or chunk(x,z)
+ # irregular faceted foliage clusters with varied silhouette and texture
+ for j in range(5):
+  xx=x+R.uniform(-.65,.65)*s; zz=z+R.uniform(-.65,.65)*s; yy=y+R.uniform(.28,.85)*s; rr=s*R.uniform(.35,.7); m='petal' if pink else R.choice(['leaf','leaf_light','leaf_dark']); n=7
+  top=(xx,yy+rr*.78,zz); bot=(xx,yy-rr*.57,zz); ring=[(xx+math.cos(i*math.tau/n)*rr*R.uniform(.8,1.15),yy+R.uniform(-.18,.18)*rr,zz+math.sin(i*math.tau/n)*rr*R.uniform(.8,1.15)) for i in range(n)]
+  for i in range(n):
+   j=(i+1)%n;face([ring[j],ring[i],top],m,key);face([ring[i],ring[j],bot],m,key)
+
+def grass(x,y,z,s=1,key=None):
+ key=key or chunk(x,z)
+ for j in range(5):
+  a=R.uniform(0,math.tau); xx=x+R.uniform(-.25,.25)*s;zz=z+R.uniform(-.25,.25)*s; h=R.uniform(.25,.9)*s; w=.055*s; dx=math.cos(a)*w;dz=math.sin(a)*w; tip=(xx+math.sin(a)*h*.35,y+h,zz+math.cos(a)*h*.35)
+  face([(xx-dx,y,zz-dz),(xx+dx,y,zz+dz),tip],R.choice(['leaf','leaf_light','leaf_dark']),key)
+
+def tree(x,y,z,h=8,key=None,pink=False):
+ key=key or chunk(x,z); tip=(x+R.uniform(-.5,.5),y+h*.76,z+R.uniform(-.5,.5)); beam((x,y,z),tip,h*.055,'bark',key,9,h*.018)
+ for k in range(5):
+  a=R.uniform(0,6.28); yy=y+h*R.uniform(.42,.66); end=(x+math.cos(a)*h*.28,y+h*R.uniform(.71,.95),z+math.sin(a)*h*.28); beam((x,yy,z),end,h*.018,'bark',key,5,h*.006); shrub(*end,h*.30,key,pink)
+ shrub(*tip,h*.35,key,pink);counts['trees']+=1
+
+def ac(x,y,z,key,side):
+ box(x,y,z,1.05,.68,.40,'paint_cream',key); zz=z+side*.215;beam((x, y, zz),(x,y,zz+side*.06),.25,'dark_concrete',key,12)
+ for k in range(5):box(x,y-.22+k*.11,zz+side*.072,.46,.025,.025,'steel',key)
+ box(x-.41,y-.47,z,.08,.30,.12,'rust',key);box(x+.41,y-.47,z,.08,.30,.12,'rust',key)
+
+def building(x,z,w,d,floors,style='office',front=1,label=None):
+ key=chunk(x,z); h=floors*3.6+1; top=h; c='concrete' if R.random()<.7 else 'dark_concrete'; counts['buildings']+=1
+ # solid interior core inset, facade columns/slabs with recessed glazing
+ box(x,h/2,z,w-.9,h,d-.9,'dark_concrete',key,collision=True)
+ for fl in range(floors+1):
+  yy=.25+fl*3.6; box(x,yy,z,w+.15,.33,d+.15,c,key)
+ for side in (-1,1):
+  zz=z+side*d/2; cols=max(2,int(w/3.2)); step=w/cols
+  for k in range(cols+1):box(x-w/2+k*step,h/2,zz,.32,h,.42,c,key)
+  for fl in range(floors):
+   yy=1.85+fl*3.6
+   for k in range(cols):
+    xx=x-w/2+(k+.5)*step; broken=R.random()<.18; mat='window_void' if broken else ('warm_glass' if fl==0 and R.random()<.4 else 'glass');
+    box(xx,yy,zz-side*.09,step-.48,2.56,.12,mat,key)
+    box(xx,yy-1.36,zz,step-.33,.24,.31,c,key);box(xx,yy+1.35,zz,step-.33,.24,.31,c,key)
+    if not broken:box(xx,yy,zz+side*.01,.065,2.6,.12,'steel',key)
+    else:
+     # jagged remaining glazing at edges of missing panel
+     q=step*.40; zz2=zz+side*.02; pts=[(xx-q,yy-1.2,zz2),(xx+q*.2,yy-1.2,zz2),(xx-q*.35,yy-.25,zz2),(xx-q,yy+.5,zz2)];face(pts if side>0 else pts[::-1],'glass',key)
+    if fl>0 and R.random()<.14:ac(xx+.55,yy-.99,zz+side*.38,key,side)
+    if R.random()<.035:shrub(xx,yy-1.4,zz+side*.25,.65,key)
+  if style in ('shop','alley','mall','station') and side==front:
+   box(x,3.45,zz+side*.55,w-.5,.32,1.9,'steel',key);box(x,3.25,zz+side*1.38,w-.8,.36,.15,'paint_red' if style=='alley' else 'paint_cream',key)
+   sign(x,4.36,zz+side*.36,min(w*.75,12),1.32,label or R.choice(['konbini','ramen','book','cafe','pharmacy']),side,key)
+   for j in range(2):box(x+(-1 if j==0 else 1)*w*.35,1.2,zz+side*.5,.09,2.4,.09,'steel',key)
+ for side in (-1,1):
+  xx=x+side*w/2; cols=max(2,int(d/3.5)); step=d/cols
+  for fl in range(floors):
+   yy=1.9+fl*3.6
+   for k in range(cols):
+    zz=z-d/2+(k+.5)*step; box(xx-side*.08,yy,zz,.12,2.45,step-.65,R.choice(['glass','glass','window_void','dark_concrete']),key); box(xx,yy,zz-step*.5,.35,3.55,.32,c,key);box(xx,yy-1.3,zz,.25,.24,step-.3,c,key)
+ # parapets, roof membrane, rooftop service structures
+ box(x,top+.02,z,w,.25,d,'dark_concrete',key)
+ for side in (-1,1):box(x,top+.57,z+side*d/2,w,.9,.25,c,key);box(x+side*w/2,top+.57,z,.25,.9,d,c,key)
+ box(x-w*.24,top+1.3,z-d*.23,min(w*.31,5),2.5,min(d*.30,5),c,key);box(x-w*.24,top+2.65,z-d*.23,min(w*.35,5.5),.25,min(d*.34,5.5),'steel',key)
+ for j in range(max(1,int(w/10))):
+  xx=x+R.uniform(-w*.33,w*.33);zz=z+R.uniform(-d*.33,d*.33); box(xx,top+.7,zz,1.8,1.1,1.4,'steel',key); box(xx,top+1.29,zz,1.65,.08,1.25,'rust',key)
+  for k in range(4):box(xx,top+.6+k*.15,zz+.72,1.35,.04,.06,'dark_concrete',key)
+ if R.random()<.55:
+  xx=x+w*.26; zz=z-d*.26; beam((xx,top,zz),(xx,top+4.6,zz),.09,'rust',key);beam((xx-1.4,top+3.8,zz),(xx+1.4,top+3.8,zz),.045,'steel',key)
+ if R.random()<.68:
+  for j in range(R.randint(2,5)):
+   xx=x+R.uniform(-w*.45,w*.45);zz=z+front*(d/2+.12); yy=top-R.uniform(0,2); length=R.uniform(1.5,min(top,8)); beam((xx,yy,zz),(xx+R.uniform(-.4,.4),yy-length,zz),.055,'bark',key,5)
+   for k in range(int(length*1.3)):shrub(xx+R.uniform(-.3,.3),yy-k*.72,zz,.32,key)
+ return h
+
+R.seed(14729)
+# Surface map, canal cutout and continuous ground. Each floor tile covers only its region.
+for ix in range(5):
+ for iz in range(5):
+  xa=-250+ix*100; xb=xa+100; za=-250+iz*100;zb=za+100
+  for a,b in [(xa,min(xb,132)),(max(xa,158),xb)]:
+   if b>a:box((a+b)/2,-.50,(za+zb)/2,b-a,1,100,'asphalt',f'C{ix}_{iz}',collision=True)
+box(145,-5.35,0,26,1,500,'dark_concrete','Canal',collision=True)
+box(145,-3.9,0,21.7,.16,500,'water','Canal')
+for s in (-1,1):
+ x=145+s*12.4;box(x,-2.4,0,1.2,4.8,500,'concrete','Canal',collision=True);box(x,.21,0,1.65,.42,500,'dark_concrete','Canal')
+ for z in range(-246,250,6):
+  if min(abs(z-v) for v in [-175,-80,0,85,175])<13:continue
+  box(x,.65,z,.15,1.1,.15,'rust');
+  if z+6<250 and min(abs(z+6-v) for v in [-175,-80,0,85,175])>=13:beam((x,1.12,z),(x,1.12,z+6),.06,'rust')
+  if R.random()<.46:shrub(x-s*.32,-.55,z,.9)
+for z in [-175,-80,0,85,175]:
+ box(145,.1,z,27,.3,19,'asphalt',collision=True)
+ for s in [-1,1]:
+  box(145,.3,z+s*9,27,.45,.6,'concrete');
+  for x in range(132,159,3):box(x,.95,z+s*9,.12,1.1,.12,'rust')
+  beam((132,1.45,z+s*9),(158,1.45,z+s*9),.075,'steel')
+ # bridge deck girders
+ for s in [-1,1]:box(145,-.45,z+s*5.5,27,.8,.8,'dark_concrete')
+# roads and markings, no center stripes through intersection
+xs=[-180,-90,0,90,185]; zs=[-175,-80,0,85,175]
+for x in xs:
+ for z in range(-240,241,10):
+  if min(abs(z-v) for v in zs)>15:box(x,.012,z,.16,.022,4.5,'roadpaint')
+for z in zs:
+ for x in range(-240,241,10):
+  if 130<x<160:continue
+  if min(abs(x-v) for v in xs)>15:box(x,.012,z,4.5,.022,.16,'roadpaint')
+for x in xs:
+ for z in zs:
+  for s in [-1,1]:
+   for k in range(-5,6):
+    box(x+k*1.6,.024,z+s*11,1.05,.028,3.7,'roadpaint');box(x+s*11,.024,z+k*1.6,3.7,.028,1.05,'roadpaint')
+# blocks: sidewalks with curb edge and diverse setbacks
+xblocks=[(-248,-192),(-168,-102),(-78,-12),(12,78),(102,130),(160,173),(197,248)]
+zblocks=[(-248,-187),(-163,-92),(-68,-12),(12,73),(97,163),(187,248)]
