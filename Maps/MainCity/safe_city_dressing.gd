@@ -166,37 +166,122 @@ func _warning_strip(parent: Node3D,x: float,y: float,z: float,side: float) -> vo
 	for i in range(4):
 		_box(parent,Vector3(x-0.60+float(i)*0.40,y,z+side*0.055),Vector3(0.14,0.36,0.04),"hazard",0.42)
 
+# Low-poly but genuinely three-dimensional, chipped quarantine barrier.
+func _wall_quad(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,d: Vector3) -> void:
+	for v in [a,b,c,a,c,d]:
+		st.add_vertex(v)
+
+func _wall_mesh(n: Node3D,st: SurfaceTool,key: String) -> void:
+	st.generate_normals()
+	var m:=MeshInstance3D.new()
+	m.mesh=st.commit()
+	m.material_override=mats[key]
+	n.add_child(m)
+
+func _wall_rod(st: SurfaceTool,a: Vector3,b: Vector3,r: float,tip: float) -> void:
+	var delta:=b-a
+	if delta.length_squared()<0.000001:
+		return
+	var axis:=delta.normalized()
+	var ref_axis:=Vector3.UP if absf(axis.y)<0.9 else Vector3.RIGHT
+	var u:=axis.cross(ref_axis).normalized()
+	var v:=axis.cross(u).normalized()
+	for k in range(4):
+		var angle:=TAU*float(k)/4.0
+		var next_angle:=TAU*float(k+1)/4.0
+		var d0:=u*cos(angle)+v*sin(angle)
+		var d1:=u*cos(next_angle)+v*sin(next_angle)
+		_wall_quad(st,a+d0*r,a+d1*r,b+d1*tip,b+d0*tip)
+
 func _wall_span(p: Vector2,q: Vector2,idx: int) -> void:
 	var center: Vector2=(p+q)*0.5
 	var v: Vector2=q-p
 	var n:=_site(architecture,"FortificationSpan_%03d"%idx,center.x,center.y,atan2(-v.y,v.x))
 	var span:=v.length()+0.12
-	# Heavy battered foundation, layered concrete and replaceable armor skin.
-	_profile(n,Vector3.ZERO,span,PackedVector2Array([Vector2(-0.20,-1.80),Vector2(0.85,-1.80),Vector2(1.45,-1.18),Vector2(5.7,-0.88),Vector2(5.7,0.88),Vector2(1.45,1.18),Vector2(0.85,1.80),Vector2(-0.20,1.80)]),"concrete")
-	_box(n,Vector3(0,0.28,0),Vector3(span,0.55,3.76),"foundation")
-	_box(n,Vector3(0,5.85,0),Vector3(span,0.33,2.27),"steel")
-	_box(n,Vector3(0,6.13,0),Vector3(span,0.22,2.02),"foundation")
-	var columns:=maxi(2,roundi(span/2.45))
-	var panel_width:=span/float(columns)
-	for i in range(columns):
-		var x: float=-span*0.5+(float(i)+0.5)*panel_width
-		for side in [-1.0,1.0]:
-			_box(n,Vector3(x,3.48,side*0.99),Vector3(panel_width-0.13,3.38,0.18),"armor")
-			_box(n,Vector3(x,1.47,side*1.20),Vector3(panel_width-0.09,0.23,0.30),"steel")
-			_box(n,Vector3(x,5.25,side*1.05),Vector3(panel_width-0.10,0.13,0.30),"steel")
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=12017+idx*71
+	var damaged:=idx%4==1 or idx%7==3
+	# Continuous structural core, broad concrete faces and a flared chipped footing.
+	_profile(n,Vector3.ZERO,span,PackedVector2Array([Vector2(-0.20,-1.65),Vector2(0.82,-1.65),Vector2(1.35,-1.14),Vector2(1.35,1.14),Vector2(0.82,1.65),Vector2(-0.20,1.65)]),"wall_concrete")
+	var cuts:=maxi(6,ceili(span/0.62))
+	var tops:=PackedFloat32Array()
+	var depths:=PackedFloat32Array()
+	for i in range(cuts+1):
+		var t:=float(i)/float(cuts)
+		var dip:=maxf(0.0,1.0-absf(t-0.53)*3.5) if damaged else 0.0
+		tops.append(5.68-rng.randf_range(0.0,0.27)-dip*1.55 if i>0 and i<cuts else 5.68)
+		depths.append(rng.randf_range(0.91,1.04) if i>0 and i<cuts else 1.0)
+	var core:=SurfaceTool.new()
+	core.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(cuts):
+		var x0: float=-span*0.5+span*float(i)/float(cuts)
+		var x1: float=-span*0.5+span*float(i+1)/float(cuts)
+		var h0: float=tops[i]
+		var h1: float=tops[i+1]
+		var z0: float=depths[i]
+		var z1: float=depths[i+1]
+		_wall_quad(core,Vector3(x0,1.25,1.14),Vector3(x0,h0,z0),Vector3(x1,h1,z1),Vector3(x1,1.25,1.14))
+		_wall_quad(core,Vector3(x1,1.25,-1.14),Vector3(x1,h1,-z1),Vector3(x0,h0,-z0),Vector3(x0,1.25,-1.14))
+		_wall_quad(core,Vector3(x0,h0,-z0),Vector3(x1,h1,-z1),Vector3(x1,h1,z1),Vector3(x0,h0,z0))
+		if i==0:
+			_wall_quad(core,Vector3(x0,1.25,-1.14),Vector3(x0,h0,-z0),Vector3(x0,h0,z0),Vector3(x0,1.25,1.14))
+		if i==cuts-1:
+			_wall_quad(core,Vector3(x1,1.25,1.14),Vector3(x1,h1,z1),Vector3(x1,h1,-z1),Vector3(x1,1.25,-1.14))
+	_wall_mesh(n,core,"wall_concrete")
+	var rods:=SurfaceTool.new()
+	rods.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Bolted patch plates leave the majority of the concrete visible.
+	for face in [-1.0,1.0]:
+		_box(n,Vector3(0,0.40,face*1.66),Vector3(span,0.76,0.045),"wall_stripe")
+		for k in range(2):
+			var x: float=span*(-0.32+float(k)*0.64)+rng.randf_range(-0.10,0.10)
+			var w:=minf(1.15,span*0.20)
+			var h:=rng.randf_range(0.85,1.40)
+			var y:=4.65 if k==0 else 3.40
+			_box(n,Vector3(x,y,face*1.14),Vector3(w,h,0.16),"wall_patch",rng.randf_range(-0.06,0.06))
 			for end in [-1.0,1.0]:
-				_box(n,Vector3(x+end*(panel_width*0.5-0.22),4.96,side*1.12),Vector3(0.13,0.13,0.10),"bolt")
-			# Segmented protective parapets with shadow breaks.
-			_box(n,Vector3(x,6.58,side*0.77),Vector3(panel_width-0.21,0.72,0.45),"armor")
-	# Angled vertical support at the module join.
-	for side in [-1.0,1.0]:
-		_profile(n,Vector3(-span*0.5+0.25,0,0),0.74,PackedVector2Array([Vector2(0,-2.02),Vector2(1.35,-2.02),Vector2(5.65,-1.20),Vector2(5.65,1.20),Vector2(1.35,2.02),Vector2(0,2.02)]),"foundation")
-		break
-	if idx%4==0:
-		for side in [-1.0,1.0]:
-			_warning_strip(n,0,2.12,side*1.11,side)
-			_box(n,Vector3(0,4.65,side*1.19),Vector3(0.86,0.35,0.35),"dark")
-			_box(n,Vector3(0,4.65,side*1.38),Vector3(0.68,0.20,0.10),"lamp")
+				for vert in [-1.0,1.0]:
+					var bolt_pos:=Vector3(x+end*(w*0.5-0.12),y+vert*(h*0.5-0.12),face*1.24)
+					_wall_rod(rods,bolt_pos,bolt_pos+Vector3(0,0,face*0.09),0.075,0.065)
+		for edge in [-1.0,1.0]:
+			_box(n,Vector3(edge*(span*0.5-0.35),2.2,face*1.15),Vector3(0.70,0.24,0.16),"wall_patch")
+	# Exposed, bent reinforcement follows the irregular damaged crown.
+	for i in range(cuts+1):
+		var x: float=-span*0.5+span*float(i)/float(cuts)
+		var y: float=tops[i]
+		var h:=rng.randf_range(0.38,0.75)
+		if damaged and y<5.1:
+			h=5.7-y
+		var start:=Vector3(x,y-0.18,0.34)
+		var knee:=Vector3(x+rng.randf_range(-0.09,0.09),y+h*0.7,0.34)
+		_wall_rod(rods,start,knee,0.035,0.035)
+		_wall_rod(rods,knee,knee+Vector3(rng.randf_range(-0.18,0.18),h*0.3,0.08),0.035,0.024)
+	# Rusted steel pickets with tapered tips, plus a lightweight concertina silhouette.
+	var posts:=maxi(3,ceili(span/1.25))
+	for i in range(posts):
+		var x: float=-span*0.5+(float(i)+0.5)*span/float(posts)
+		var foot:=Vector3(x,5.48,0)
+		var shoulder:=Vector3(x+rng.randf_range(-0.13,0.13),6.96+rng.randf_range(-0.12,0.18),0)
+		if damaged:
+			foot.y=4.0
+		_wall_rod(rods,foot,shoulder,0.105,0.09)
+		_wall_rod(rods,shoulder,shoulder+Vector3(0.04,0.34,0),0.09,0.003)
+	var turns:=maxi(3,ceili(span/0.90))
+	var steps:=turns*10
+	for i in range(steps):
+		var t0:=float(i)/float(steps)
+		var t1:=float(i+1)/float(steps)
+		var a0:=TAU*float(turns)*t0
+		var a1:=TAU*float(turns)*t1
+		var pa:=Vector3(-span*0.5+span*t0,6.42+cos(a0)*0.48,sin(a0)*0.48)
+		var pb:=Vector3(-span*0.5+span*t1,6.42+cos(a1)*0.48,sin(a1)*0.48)
+		_wall_rod(rods,pa,pb,0.022,0.022)
+		if i%4==0:
+			_wall_rod(rods,pa-Vector3(0.04,0.06,0.03),pa+Vector3(0.04,0.06,0.03),0.019,0.007)
+	for y in [6.10,6.72]:
+		_wall_rod(rods,Vector3(-span*0.5,y,0.15),Vector3(span*0.5,y,0.15),0.025,0.025)
+	_wall_mesh(n,rods,"wall_rust")
+	# Keep the original collision envelope and gate clearance; damaged tops are cosmetic.
 	_solid(n,Vector3(0,3.1,0),Vector3(span,6.2,3.15))
 	_finish_module(n)
 
@@ -245,6 +330,12 @@ func _perimeter() -> void:
 	_wall_material("foundation",Color("#575f5e"),0.10,0.88)
 	_wall_material("armor",Color("#4b555a"),0.58,0.66)
 	_wall_material("steel",Color("#313a3e"),0.72,0.55)
+	_wall_material("wall_concrete",Color("#777970"),0.0,0.94)
+	(mats["wall_concrete"] as ShaderMaterial).set_shader_parameter("wall_detail",1.0)
+	_wall_material("wall_stripe",Color("#a58a39"),0.0,0.94)
+	(mats["wall_stripe"] as ShaderMaterial).set_shader_parameter("stripe_band",1.0)
+	_wall_material("wall_patch",Color("#57504a"),0.62,0.83)
+	_wall_material("wall_rust",Color("#594438"),0.55,0.88)
 	_material("bolt",Color("#a2a29b"),0.75,0.52)
 	_material("hazard",Color("#a99550"),0.1,0.82)
 	for i in range(96):
