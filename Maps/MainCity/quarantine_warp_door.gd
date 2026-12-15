@@ -137,7 +137,7 @@ func _batch(key: String) -> SurfaceTool:
 	return batches[key]
 
 func _block(p: Vector3,size: Vector3,key: String,angle: float=0.0) -> void:
-	_batch(key).append_from(box,0,Transform3D(Basis(Vector3.BACK,angle).scaled_local(size),p))
+	_batch(key).append_from(box,0,Transform3D((Basis(Vector3.BACK,angle) * Basis.from_scale(size)),p))
 
 func _cylinder(p: Vector3,r: float,h: float,key: String,front: bool,stretch: float=1.0) -> void:
 	var mesh:=CylinderMesh.new()
