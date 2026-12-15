@@ -5,3 +5,9 @@
 - Source geometry formulas and original uploaded models remain intact; previous independently editable nodes are preserved in the approval commit above. The stone surface retains its original texture. Neutral city_tint, forest_tint, horizon_tint shader parameters allow later recolor without changing geometry.
 - Legacy GM combat field remains separate; shop travel remains paused until services are placed. Add future decoration in separate nodes without modifying locked ground.
 - Static node/draw-call counts are reduced; triangle count remains unchanged. Browser frame rate and actual visual parity still require live testing.
+
+## Safe city architecture — editable owner review
+- Separate scene layer `SafeCityDressingReview`: north five preview portal frames; east weapon/armor/potion/crafting shop buildings; west enlarged market with storage, hall, trade warehouse and stalls; south guild hall, lounge and benches; perimeter wall openings, lanterns and uploaded stone accents.
+- Building exteriors are newly generated procedural geometry, not imported commercial buildings. Portal inserts are visual placeholders only. No NPCs, mobs or functional portal/services added. Central spawn disk and four main spokes are kept open.
+- Uploaded CommonTree, flowering bush and fern assets remain in IndependentVegetation, with original leaf materials available for later wind. Effects and portal inserts remain separately editable. Forest and distant horizon are unchanged.
+- Structure geometry remains unmerged until user approval; physical shapes plus movement constraints protect building footprints. No permanent modification of locked terrain. Later merge static architecture by material, preserving independent vegetation/effects and source layout.

@@ -52,6 +52,18 @@ func verify():
 		push_error("Merged walking collision changed")
 		quit(1)
 		return
+	var dressing: Node3D = scene.main_city_dressing
+	if not is_instance_valid(dressing) or dressing.get_node("EditableStaticArchitecture").get_child_count()<60 or dressing.get_node("IndependentVegetation").get_child_count()<10:
+		push_error("Safe city architecture or independent vegetation missing")
+		quit(1)
+		return
+	var clear: Vector3=dressing.constrain_walk(Vector3(0,0,-15),Vector3.ZERO)
+	var blocked: Vector3=dressing.constrain_walk(Vector3(50,3,-17),Vector3(50,3,-8))
+	if clear.distance_to(Vector3(0,0,-15))>0.1 or blocked.distance_to(Vector3(50,3,-17))<1.0:
+		push_error("City plaza clearance or building wall collision invalid")
+		quit(1)
+		return
+	print("PASS: independent static city dressing, vegetation, open plaza, structure collision")
 	print("PASS: main city default spawn, lowered plaza, west market, locked merged meshes, bounds, empty main city")
 	scene.free()
 	quit(0)

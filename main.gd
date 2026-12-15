@@ -4,6 +4,8 @@ var ui: Control
 var world: Node3D
 var field_map: Node3D
 var main_city_ground: Node3D
+var main_city_dressing: Node3D
+const MAIN_CITY_DRESSING = preload("res://Maps/MainCity/safe_city_dressing.gd")
 var legacy_field_fixture := false
 const MAIN_CITY = preload("res://Maps/MainCity/main_city_ground.gd")
 var training_map: Node3D
@@ -2853,6 +2855,7 @@ func gameplay():
 	field_environment = null
 	field_map = null
 	main_city_ground = null
+	main_city_dressing = null
 	training_map = null
 	field_mobs = []
 	field_allies = []
@@ -2962,6 +2965,10 @@ func gameplay():
 		main_city_ground = MAIN_CITY.new()
 		main_city_ground.name = "MainCityGroundLocked"
 		world.add_child(main_city_ground)
+		main_city_dressing=MAIN_CITY_DRESSING.new()
+		main_city_dressing.name="SafeCityDressingReview"
+		main_city_dressing.ground=main_city_ground
+		world.add_child(main_city_dressing)
 		env.environment = main_city_ground.call("make_environment")
 		sun.light_color = Color("#b7c6d2")
 		sun.light_energy = 0.55
@@ -8560,6 +8567,8 @@ func _process(delta):
 		var city_jump := 0.0
 		if motion_duration > 0.0:
 			city_jump = sin(clampf(motion_elapsed/motion_duration,0.0,1.0)*PI)*motion_height
+		if is_instance_valid(main_city_dressing):
+			player.position=main_city_dressing.call("constrain_walk",player.position,old_walk_pos)
 		player.position = main_city_ground.call("walk_position",player.position,old_walk_pos,city_jump)
 	avatar_update_animation(delta,axis.length())
 	knob.position = Vector2(46,46)+filtered_move_axis*44
@@ -8582,6 +8591,8 @@ func update_camera(delta: float = 0.0):
 		camera.global_position = safe_position
 	elif not in_training_map and is_instance_valid(main_city_ground):
 		camera.global_position = main_city_ground.call("camera_end",rig.global_position,camera.global_position)
+		if is_instance_valid(main_city_dressing):
+			camera.global_position=main_city_dressing.call("camera_end",rig.global_position,camera.global_position)
 	camera.look_at(rig.global_position)
 
 # Reflow independent logical panels into two vertical regions, preserving control signals.
