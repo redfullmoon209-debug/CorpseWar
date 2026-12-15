@@ -24,8 +24,8 @@ func install(city: Node3D) -> void:
 		locations.append(c.transform)
 		var half := Vector3(1.12,1.13,size.z*0.5+0.18)
 		var box := c.transform * AABB(-half,half*2.0)
-		box.position.y = 0.17
-		box.size.y = 1.84
+		box.position.y = -0.035
+		box.size.y = 2.12
 		_register_box(box)
 		collision.remove_child(c)
 		c.queue_free()
@@ -54,7 +54,7 @@ func _register_box(b: AABB) -> void:
 
 func _old_triangle(a: Vector3,b: Vector3,c: Vector3) -> bool:
 	var center := (a+b+c)/3.0
-	if center.y<0.18 or center.y>2.1:
+	if center.y<0.035 or center.y>2.1:
 		return false
 	var k := Vector2i(floori(center.x/CELL),floori(center.z/CELL))
 	for idx in grid.get(k,[]):
@@ -266,8 +266,8 @@ func _make_vehicle(kind: int) -> ArrayMesh:
 		_quad(body,Vector3(x0,y0,roof_start),Vector3(x1,y1,roof_start),Vector3(x1,y1,roof_end),Vector3(x0,y0,roof_end))
 	for side in [-1.0,1.0]:
 		var n:=7 if bus else (3 if van else 2)
-		var x:=side*w*0.91
-		var roof_x:=side*roof_w
+		var x: float = float(side)*w*0.91
+		var roof_x: float = float(side)*roof_w
 		# Front and back pillars follow windshield rake.
 		_quad(body,Vector3(x,belt,front_glass),Vector3(x,belt,front_glass-0.11),Vector3(roof_x,edge_y,roof_end-0.11),Vector3(roof_x,edge_y,roof_end))
 		_quad(body,Vector3(x,belt,back_glass+0.11),Vector3(x,belt,back_glass),Vector3(roof_x,edge_y,roof_start),Vector3(roof_x,edge_y,roof_start+0.11))
@@ -290,7 +290,7 @@ func _make_vehicle(kind: int) -> ArrayMesh:
 			_wheel(Vector3(side*(w-0.09),r,z),side,r,0.20 if not bus else 0.28,8 if kind==1 else 6)
 	# Front and rear fascia, recessed grille, separate bumper, lenses and plate.
 	for end in [-1.0,1.0]:
-		var zz:=end*l
+		var zz: float = float(end)*l
 		var ew:=_half_width(zz,l,w)*0.94
 		var top:=_belt(zz,l,belt,bus,van)
 		_quad(body,Vector3(-ew,sill,zz),Vector3(ew,sill,zz),Vector3(ew,top,zz),Vector3(-ew,top,zz))
