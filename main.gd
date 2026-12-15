@@ -7616,7 +7616,21 @@ func create_gm_ui():
 	fixed_button(gm_panel,"+1,000,000",Vector2(194,364),Vector2(176,43),func(): gm_add_gold(1000000))
 	fixed_button(gm_panel,tr3("ทดสอบตาย","Test death","测试死亡"),Vector2(12,419),Vector2(174,52),gm_test_death)
 	fixed_button(gm_panel,tr3("ทดสอบ Dash","Test Dash","测试闪避"),Vector2(194,419),Vector2(176,52),gm_cycle_dash_level)
-	fixed_button(gm_panel,tr3("จำลองคนขอเทรด","Test incoming trade","测试收到交易请求"),Vector2(12,478),Vector2(358,48),gm_test_incoming_trade)
+	var trade_test := fixed_button(gm_panel,tr3("ทดสอบเทรด","Test trade","测试交易"),Vector2(12,478),Vector2(174,48),gm_test_incoming_trade)
+	trade_test.add_theme_font_size_override("font_size",16)
+	var boss_map_button := fixed_button(gm_panel,tr3("ลานบอส","Boss arena","首领场地"),Vector2(194,478),Vector2(176,48),func():
+		if in_tiger_dungeon:
+			if switch_training_map(false):
+				gm_panel.hide()
+		elif not in_training_map:
+			if switch_training_map(true,false,false,false,true):
+				gm_panel.hide()
+		else:
+			combat_message(tr3("กลับเมืองก่อน","Return to town first","请先返回城镇"))
+	)
+	boss_map_button.name="GMTigerDungeon"
+	boss_map_button.add_theme_font_size_override("font_size",16)
+	boss_map_button.add_theme_stylebox_override("normal",flat(Color("#73572f")))
 	var test_male := fixed_button(gm_panel,tr3("ทดสอบชาย","Test male","测试男性"),Vector2(12,530),Vector2(174,48),func(): gm_test_gender(0))
 	test_male.name="GMTestMale"
 	test_male.add_theme_stylebox_override("normal",flat(Color("#a83a40")))
