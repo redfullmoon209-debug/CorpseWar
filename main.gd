@@ -7162,8 +7162,8 @@ func dash_speed_duration() -> float:
 func run_speed_bonus() -> float:
 	return capped_stat("SPEED",maxf(support_value("SPEED")+equipment_stat("SPEED"),DASH_SPEED_PERCENT if dash_speed_remaining>0.0 else 0.0))
 
-func movement_input() -> Vector2:
-	var axis := filtered_move_axis
+func movement_input(smoothed: bool = false) -> Vector2:
+	var axis := filtered_move_axis if smoothed else move_axis
 	axis += Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
 	if axis.length()>0.05 and tracker_focus:
 		set_tracker_focus(false)
@@ -8494,7 +8494,7 @@ func _process(delta):
 	mob_combat_tick(delta)
 	if player_dead:
 		return
-	var axis := Vector2.ZERO if bag.visible or hud_menu_open() or (is_instance_valid(target_shop) and target_shop.visible) or (is_instance_valid(target_whisper) and target_whisper.visible) else movement_input()
+	var axis := Vector2.ZERO if bag.visible or hud_menu_open() or (is_instance_valid(target_shop) and target_shop.visible) or (is_instance_valid(target_whisper) and target_whisper.visible) else movement_input(true)
 	if is_instance_valid(follow_player) and float(follow_player.get_meta("hp",0.0))<=0.0:
 		follow_player = null
 	if axis.length()>0.05:
