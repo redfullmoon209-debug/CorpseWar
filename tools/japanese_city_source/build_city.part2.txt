@@ -1,0 +1,265 @@
+for xa0,xb0 in xblocks:
+ for za,zb in zblocks:
+  xa,xb=xa0,xb0
+  cx=(xa+xb)/2;cz=(za+zb)/2; w=xb-xa;d=zb-za
+  # open station plaza, park land and pedestrian spaces
+  box(cx,.09,cz,w,.18,d,'sidewalk',collision=True)
+  for s in [-1,1]:box(cx,.16,cz+s*(d/2-.14),w,.22,.28,'concrete');box(cx+s*(w/2-.14),.16,cz,.28,.22,d,'concrete')
+  if (xa,za) in [(-78,-68),(12,-68),(12,12),(-78,12)]:continue
+  if xa in (12,102) and za in (-248,-163):continue
+  xa=max(xa,-226);xb=min(xb,226);za=max(za,-226);zb=min(zb,226);w=xb-xa;d=zb-za
+  if w<18 or d<18:continue
+  nx=2 if w>45 else 1; nz=2 if d>46 else 1
+  for i in range(nx):
+   for j in range(nz):
+    bw=w/nx-R.uniform(7,10);bd=d/nz-R.uniform(7,10);xx=xa+(i+.5)*w/nx;zz=za+(j+.5)*d/nz
+    # keep occasional open pocket lots
+    if R.random()<.08:
+     for k in range(4):tree(xx+R.uniform(-bw*.32,bw*.32),.18,zz+R.uniform(-bd*.32,bd*.32),R.uniform(5,9))
+     continue
+    if bw<7 or bd<7:continue
+    isalley=xa<0 and za>=97; floors=R.randint(2,4) if isalley else R.randint(3,8); building(xx,zz,bw,bd,floors,'alley' if isalley else 'shop' if R.random()<.52 else 'office',1 if j==0 else -1)
+# Central station landmark, commercial anchors and open walkable plaza
+building(-47,-46,51,31,4,'station',1,'station');landmarks.append(('Central Station',-47,-46))
+building(47,-48,43,28,7,'mall',1,'mall');landmarks.append(('East Commercial Tower',47,-48))
+building(-50,51,39,25,3,'shop',-1,'konbini');building(52,49,34,25,3,'shop',-1,'ramen')
+# Station projecting entrance, multi-level facade canopy and steps
+box(-47,3.2,-25,41,.55,9,'steel');box(-47,3.55,-25,41,.18,9,'glass')
+for x in [-65,-53,-41,-29]:box(x,1.6,-21,.5,3.2,.5,'concrete')
+for i in range(4):box(-47,.06+i*.10,-21-i*.55,32,.12+i*.10,.63,'concrete')
+# Skywalk connecting station and commercial complex: deck, structure, glazed walls
+box(0,8.1,-49,52,.6,5,'concrete',collision=True);box(0,11.5,-49,52,.35,5.3,'steel')
+for x in range(-23,24,3):
+ for s in [-1,1]:box(x,9.9,-49+s*2.45,.14,3.1,.14,'steel');box(x+.75,9.9,-49+s*2.45,1.3,2.55,.08,'glass')
+for x in [-18,18]:box(x,4,-49,.8,8,.8,'concrete',collision=True)
+# exterior stair flights lead to elevated deck, realistic risers and handrails
+for i in range(40):
+ x=-19; y=.15+i*.207; z=-31-i*.39;box(x,y/2,z,2.6,y,.40,'steel',collision=True)
+beam((-20.3,1,-31),(-20.3,9.2,-46.2),.06,'rust');beam((-17.7,1,-31),(-17.7,9.2,-46.2),.06,'rust')
+# Park: raised lawn terraces, paths, torii, benches and cherry trees
+for cx,cz,w,d,h in [(45,-215,57,55,1.0),(45,-130,57,58,.55),(116,-215,24,55,.7),(116,-130,24,58,.5)]:
+ box(cx,h/2,cz,w,h,d,'soil',collision=True)
+ for s in [-1,1]:box(cx,h*.5,cz+s*d/2,w,.85,.32,'dark_concrete')
+ for i in range(4):box(cx,.12+i*h/4,cz+d/2+.6-i*.45,9,h/4,.48,'concrete',collision=True)
+ for j in range(14):tree(cx+R.uniform(-w*.43,w*.43),h,cz+R.uniform(-d*.42,d*.42),R.uniform(5,10),pink=R.random()<.25)
+ for j in range(120):grass(cx+R.uniform(-w*.48,w*.48),h,cz+R.uniform(-d*.48,d*.48),R.uniform(.7,1.3))
+ box(cx,h+.04,cz,3,.08,d-3,'sidewalk');box(cx,h+.04,cz,w-3,.08,2.5,'sidewalk')
+landmarks.append(('Overgrown Park',45,-215))
+# torii gate at park entry
+for x in [41,49]:beam((x,1,-190),(x,6,-190),.28,'paint_red',sides=12);box(x,1.22,-190,.85,.44,.85,'dark_concrete')
+box(45,5.7,-190,11,.53,.75,'paint_red');box(45,6.1,-190,12,.26,.9,'black');box(45,4.6,-190,9.3,.4,.5,'paint_red');sign(45,5.18,-189.5,1.5,.65,'park')
+# perimeter raised highway fragments, girders, exposed broken rebar; clear center routes
+for axis,offset in [('x',-238),('z',-238),('x',238),('z',238)]:
+ for a,b in [(-245,-198),(-184,-115),(-106,-35),(32,100),(119,181),(203,246)]:
+  if axis=='x' and 130<a<160:continue
+  mid=(a+b)/2; L=b-a; xx=mid if axis=='x' else offset;zz=offset if axis=='x' else mid; w=L if axis=='x' else 10; d=10 if axis=='x' else L
+  # avoid crossing the canal, keep the western segment and east end separate
+  if axis=='x' and a<158 and b>132:continue
+  box(xx,10.0,zz,w,1.2,d,'concrete');box(xx,10.68,zz,w,.16,d,'asphalt')
+  for off in [a+6,b-6]:
+   x=off if axis=='x' else offset;z=offset if axis=='x' else off;box(x,4.75,z,2.4,9.5,2.4,'concrete',collision=True);box(x,9.1,z,4.5,1,4.5,'dark_concrete')
+  for s in [-1,1]:
+   for t in np.arange(a+1,b-1,3):
+    x=t if axis=='x' else offset+s*4.6;z=offset+s*4.6 if axis=='x' else t;box(x,11.0,z,.12,.9,.12,'rust')
+   aa=(a,11.4,offset+s*4.6) if axis=='x' else (offset+s*4.6,11.4,a);bb=(b,11.4,offset+s*4.6) if axis=='x' else (offset+s*4.6,11.4,b);beam(aa,bb,.06,'rust')
+  for end,sgn in [(a,-1),(b,1)]:
+   for j in range(8):
+    cross=R.uniform(-4,4);x=end if axis=='x' else offset+cross;z=offset+cross if axis=='x' else end; e=(x+sgn*R.uniform(.5,2.5),10-R.uniform(.1,1.7),z) if axis=='x' else (x,10-R.uniform(.1,1.7),z+sgn*R.uniform(.5,2.5));beam((x,9.7,z),e,.055,'rust')
+  if R.random()<.6:shrub(xx,10.8,zz,1.4)
+# physical edge barricades, avoid open map holes
+for s in [-1,1]:
+ box(s*249,1,0,1.2,2,498,'dark_concrete',collision=True);box(0,1,s*249,498,2,1.2,'dark_concrete',collision=True)
+# street furniture, utility wiring and vehicles
+
+def lamp(x,z):
+ key=chunk(x,z);beam((x,.18,z),(x,6.4,z),.10,'steel',key,9);beam((x,6.2,z),(x+1.5,6.2,z),.07,'steel',key);box(x+1.55,6.12,z,.63,.18,.3,'black',key);box(x+1.55,6.02,z,.48,.045,.24,'warm_glass',key)
+def pole(x,z):
+ key=chunk(x,z);beam((x,.18,z),(x,8.5,z),.17,'dark_concrete',key,10,.12);box(x,7.7,z,2.6,.15,.18,'rust',key)
+ for dx in [-1,0,1]:beam((x+dx,7.75,z),(x+dx,8.04,z),.09,'steel',key,6)
+def vending(x,z,side=1):
+ key=chunk(x,z);box(x,1.15,z,1.08,1.94,.78,'paint_red',key,collision=True);box(x,1.47,z+side*.4,.87,.82,.045,'glass',key)
+ for i in range(4):
+  for j in range(6):box(x-.34+j*.135,1.15+i*.18,z+side*.43,.075,.115,.035,R.choice(['white','yellow','paint_blue','paint_cream']),key)
+ box(x,.48,z+side*.42,.65,.22,.07,'black',key);box(x+.34,.85,z+side*.43,.11,.24,.06,'steel',key)
+def car(x,z,ang=0,van=False,key=None):
+ key=key or chunk(x,z);col=R.choice(['paint_cream','paint_blue','paint_red','steel']);L=4.5 if van else 4.1; W=1.83; co=math.cos(ang);si=math.sin(ang)
+ def b(lx,y,lz,w,h,d,m):box(x+lx*co+lz*si,y,z-lx*si+lz*co,w,h,d,m,key,ang)
+ def tr(lx,y,lz):return (x+lx*co+lz*si,y,z-lx*si+lz*co)
+ b(0,.67,0,W,.62,L,col); b(0,.46,0,W+.06,.19,L-.3,'rust');b(0,1.25,-.3,W-.18,.62 if not van else 1.15,L*.57 if not van else L*.78,col)
+ # windshield/rear window angled surfaces, roof, side windows and wheel detail
+ for s in [-1,1]:
+  zz=s*(1.15 if not van else 1.62); zz2=s*(.82 if not van else 1.45); pts=[tr(-.76,.99,zz),tr(.76,.99,zz),tr(.76,1.55 if not van else 1.88,zz2),tr(-.76,1.55 if not van else 1.88,zz2)];face(pts if s>0 else pts[::-1],'glass',key)
+  b(0,.55,s*(L/2+.03),1.7,.18,.13,'steel');b(-.61,.78,s*(L/2+.035),.42,.22,.07,'white' if s>0 else 'paint_red');b(.61,.78,s*(L/2+.035),.42,.22,.07,'white' if s>0 else 'paint_red')
+  for lz in [-.62,.45]:b(s*.84,1.28 if not van else 1.53,lz,.04,.38 if not van else .68,.87,'glass')
+  for lz in [-1.28,1.28]:
+   a=tr(s*.78,.38,lz);e=tr(s*1.02,.38,lz);beam(a,e,.37,'tire',key,16);beam(e,tr(s*1.05,.38,lz),.20,'rust',key,12)
+ b(0,.78,L*.26,1.55,.07,.75,col);b(0,.63,L/2+.05,.4,.12,.05,'white');coll.append((x,.75,z,W,1.5,L,ang));counts['vehicles']+=1
+ if R.random()<.45:grass(x+.75,.02,z+.5,1,key)
+def bike(x,z,key=None):
+ key=key or chunk(x,z)
+ for q in [-.68,.68]:
+  for i in range(16):a=i*math.tau/16;b=(i+1)*math.tau/16;beam((x+.33*math.cos(a)+q,.34+.33*math.sin(a),z),(x+.33*math.cos(b)+q,.34+.33*math.sin(b),z),.027,'tire',key,5)
+ a=(x-.68,.34,z);b=(x+.68,.34,z);c=(x-.15,.85,z);d=(x+.3,.83,z);e=(x,.38,z)
+ for p,q in [(a,c),(c,d),(d,e),(e,a),(e,c),(d,b)]:beam(p,q,.035,'rust',key,5)
+ box(x-.17,.91,z,.25,.06,.13,'black',key);beam((x+.3,.85,z),(x+.44,1.01,z),.025,'steel',key);beam((x+.44,1.01,z-.21),(x+.44,1.01,z+.21),.025,'steel',key)
+for x in xs:
+ for s in [-1,1]:
+  xx=x+s*13
+  if 131<xx<159 or abs(xx)>245:continue
+  for z in range(-230,235,29):
+   if min(abs(z-v) for v in zs)<16:continue
+   lamp(xx,z)
+   if R.random()<.55:tree(xx,.15,z+4,R.uniform(4.5,7.5))
+   if R.random()<.40:car(x+s*5.5,z+R.uniform(-4,4),0,R.random()<.28)
+for z in zs:
+ for s in [-1,1]:
+  zz=z+s*13; pts=[]
+  for x in range(-229,246,27):
+   if min(abs(x-v) for v in xs)<15 or 130<x<160:
+    pts=[];continue
+   pole(x,zz)
+   if pts and x-pts[-1]<30:
+    p=pts[-1]
+    for dx in [-.8,0,.8]:
+     prev=(p+dx,8,zz)
+     for j in range(1,7):
+      t=j/6; nxt=(p+dx+(x-p)*t,8-1.25*4*t*(1-t),zz);beam(prev,nxt,.025,'wire',sides=5);prev=nxt
+   pts.append(x)
+   if R.random()<.5:vending(x,zz+1.4,s)
+   if R.random()<.35:bike(x+2,zz)
+   if R.random()<.45:car(x, z+s*5.5,math.pi/2,R.random()<.2)
+# Laneways, lantern strings and gate
+sign(-130,4.1,175+14,8,1.3,'yokocho');
+for x in [-134,-126]:box(x,2.0,189,.35,4,.35,'rust')
+for z in range(194,240,6):
+ beam((-141,4.1,z),(-128,4.1,z),.025,'wire')
+ for x in [-139,-130]:
+  beam((x,4.1,z),(x,3.55,z),.025,'wire');beam((x,3.18,z),(x,3.57,z),.26,'lantern',sides=12);box(x,3.6,z,.18,.07,.18,'black')
+for x in [-141,-128]:
+ for z in range(194,240,12):beam((x,.18,z),(x,4.1,z),.09,'rust')
+landmarks.append(('Yokocho',-130,189))
+# Weathering, puddles, weeds, rubble and utility covers along clear streets.
+for _ in range(2600):
+ x=R.uniform(-244,244);z=R.uniform(-244,244)
+ if 130<x<160:continue
+ dx=min(abs(x-v) for v in xs); dz=min(abs(z-v) for v in zs)
+ if 9.5<dx<12.5 or 9.5<dz<12.5:grass(x,.025,z,R.uniform(.5,1.5))
+ if (dx<9 or dz<9) and R.random()<.12:
+  key=chunk(x,z); r=R.uniform(.35,1.65);n=9;pts=[(x+math.cos(i*math.tau/n)*r*R.uniform(.7,1.25),.018,z+math.sin(i*math.tau/n)*r*R.uniform(.35,.85)) for i in reversed(range(n))];face(pts,'puddle',key)
+ if (dx<10 or dz<10) and R.random()<.08:
+  box(x,.12,z,R.uniform(.15,.8),R.uniform(.10,.3),R.uniform(.12,.6),'dark_concrete',rot=R.uniform(0,math.tau))
+for x in xs:
+ for z in zs:
+  beam((x+4,.015,z+5),(x+4,.033,z+5),.48,'rust',sides=18)
+# boundary rubble, placed within map extent
+for _ in range(220):
+ s=R.choice([-1,1]); axis=R.choice([0,1]); a=R.uniform(-245,245);b=s*R.uniform(242,247);x,z=(a,b) if axis==0 else (b,a)
+ if 130<x<160:continue
+ h=R.uniform(.15,1.1);box(x,h/2,z,R.uniform(.4,2.4),h,R.uniform(.4,2.4),'concrete',rot=R.uniform(0,6.28));grass(x,.1,z,1.1)
+print("Geometry generated",len(buckets),dict(counts),flush=True)
+# Reusable standalone modular prop meshes, not instanced in map twice.
+# Build in local coordinates after city generation; collision proxies excluded from main scene.
+map_coll=list(coll); map_keys=list(buckets); map_counts=dict(counts)
+for label,fn in [('CompactCar',lambda:car(0,0,0,False,'Prefab_CompactCar')),('Van',lambda:car(0,0,0,True,'Prefab_Van')),('Tree',lambda:tree(0,0,0,7,'Prefab_Tree')),('CherryTree',lambda:tree(0,0,0,7,'Prefab_CherryTree',True)),('Bicycle',lambda:bike(0,0,'Prefab_Bicycle'))]:fn()
+# Export glTF 2.0 binary buffers with shared external PBR image files. Meshes use per-material batches.
+def export(key,out):
+ mats=[]; images=[]; textures=[]; mat_indices={}; view=[]; access=[]; data=bytearray(); primitives=[]; mn=[];mx=[]; triangles=0
+ def texture(uri):
+  if uri in images:return images.index(uri)
+  i=len(images);images.append(uri);textures.append({'source':i,'sampler':0});return i
+ def accessor(array,typ,target):
+  a=np.ascontiguousarray(array); off=len(data);data.extend(a.tobytes());data.extend(b'\0'*((-len(data))%4)); vi=len(view);view.append({'buffer':0,'byteOffset':off,'byteLength':a.nbytes,'target':target}); ac={'bufferView':vi,'componentType':5125 if a.dtype==np.dtype('uint32') else 5126,'count':len(a),'type':typ};
+  if typ=='VEC3' and target==34962:ac.update({'min':a.min(0).tolist(),'max':a.max(0).tolist()})
+  ai=len(access);access.append(ac);return ai
+ for name,parts in sorted(buckets[key].items()):
+  pos,nor,uv,idx=parts
+  if not idx:continue
+  a=np.array(pos,dtype='<f4'); n=np.array(nor,dtype='<f4'); t=np.array(uv,dtype='<f4'); i=np.array(idx,dtype='<u4'); assert np.isfinite(a).all() and np.isfinite(n).all() and i.max()<len(a)
+  mn.append(a.min(0));mx.append(a.max(0));triangles+=len(i)//3
+  m=M[name]; pbr={'baseColorFactor':[v/255 for v in m['col']]+[1],'roughnessFactor':m['rough'],'metallicFactor':m['metal']}; mat={'name':name,'pbrMetallicRoughness':pbr,'doubleSided':name in ('leaf','leaf_light','leaf_dark','petal','glass','wire')}
+  if 'texture' in m:
+   nme=m['texture'];pbr.update({'baseColorFactor':[1,1,1,1],'baseColorTexture':{'index':texture('../Textures/'+nme+'_base.jpg')},'metallicRoughnessTexture':{'index':texture('../Textures/'+nme+'_orm.jpg')},'roughnessFactor':1,'metallicFactor':1});mat['normalTexture']={'index':texture('../Textures/'+nme+'_normal.png'),'scale':.8};mat['occlusionTexture']={'index':texture('../Textures/'+nme+'_orm.jpg'),'strength':.65}
+  if 'sign' in m:pbr['baseColorTexture']={'index':texture('../Textures/sign_'+m['sign']+'.jpg')}
+  if m.get('em'):mat['emissiveFactor']=m['em']
+  mi=len(mats);mats.append(mat)
+  primitives.append({'attributes':{'POSITION':accessor(a,'VEC3',34962),'NORMAL':accessor(n,'VEC3',34962),'TEXCOORD_0':accessor(t,'VEC2',34962)},'indices':accessor(i,'SCALAR',34963),'material':mi,'mode':4})
+ if not primitives:return None
+ out.with_suffix('.bin').write_bytes(data); doc={'asset':{'version':'2.0','generator':'Cross Studio / JapaneseCity deterministic environment builder'},'scene':0,'scenes':[{'nodes':[0]}],'nodes':[{'name':key,'mesh':0}],'meshes':[{'name':key,'primitives':primitives}],'materials':mats,'images':[{'uri':x} for x in images],'textures':textures,'samplers':[{'magFilter':9729,'minFilter':9987,'wrapS':10497,'wrapT':10497}],'buffers':[{'uri':out.with_suffix('.bin').name,'byteLength':len(data)}],'bufferViews':view,'accessors':access};out.write_text(json.dumps(doc,separators=(',',':')),encoding='utf-8')
+ return {'file':str(out.relative_to(A)),'triangles':triangles,'materials':len(mats),'min':np.min(mn,axis=0).tolist(),'max':np.max(mx,axis=0).tolist(),'bytes':len(data)}
+manifest=[]
+for key in sorted(buckets):
+ out=(P if key.startswith('Prefab_') else G)/(key+'.gltf'); item=export(key,out)
+ if item:manifest.append(item)
+# Native Godot scene, collision and optional cinematic atmosphere, no camera/control scripts.
+map_items=[i for i in manifest if i['file'].startswith('Chunks/')]; lines=[];resources=[];nodes=[];idx=1
+for i in map_items:
+ name=Path(i['file']).stem;resources.append(f'[ext_resource type="PackedScene" path="res://Maps/JapaneseCity/{i["file"]}" id="{idx}"]'); nodes.append(f'[node name="{name}" parent="Geometry" instance=ExtResource("{idx}")]');idx+=1
+# shape resources deduplicated by exact dimensions
+shapes={}; cnodes=[]
+for k,(x,y,z,w,h,d,rot) in enumerate(map_coll):
+ size=tuple(round(v,5) for v in (w,h,d)); sid=shapes.get(size)
+ if sid is None:
+  sid=f'Box_{len(shapes)+1}';shapes[size]=sid
+ cnodes.append(f'[node name="Shape_{k+1:04d}" type="CollisionShape3D" parent="Collision"]\nposition = Vector3({x:.5f}, {y:.5f}, {z:.5f})\nrotation = Vector3(0, {rot:.7f}, 0)\nshape = SubResource("{sid}")')
+subs=[f'[sub_resource type="BoxShape3D" id="{sid}"]\nsize = Vector3({w}, {h}, {d})' for (w,h,d),sid in shapes.items()]
+subs+=['''[sub_resource type="ProceduralSkyMaterial" id="SkyMaterial"]
+sky_top_color = Color(0.24, 0.31, 0.36, 1)
+sky_horizon_color = Color(0.63, 0.65, 0.58, 1)
+ground_bottom_color = Color(0.17, 0.19, 0.16, 1)
+ground_horizon_color = Color(0.53, 0.56, 0.50, 1)
+sun_angle_max = 12.0
+
+[sub_resource type="Sky" id="Sky"]
+sky_material = SubResource("SkyMaterial")
+
+[sub_resource type="Environment" id="CityEnvironment"]
+background_mode = 2
+sky = SubResource("Sky")
+ambient_light_source = 3
+ambient_light_color = Color(0.67, 0.73, 0.75, 1)
+ambient_light_energy = 0.62
+reflected_light_source = 2
+tonemap_mode = 2
+ssao_enabled = true
+ssao_radius = 2.5
+ssao_intensity = 1.5
+glow_enabled = true
+glow_intensity = 0.25
+fog_enabled = true
+fog_light_color = Color(0.62, 0.66, 0.61, 1)
+fog_density = 0.0019
+volumetric_fog_enabled = true
+volumetric_fog_density = 0.012
+volumetric_fog_albedo = Color(0.66, 0.70, 0.66, 1)
+volumetric_fog_length = 110.0
+adjustment_enabled = true
+adjustment_brightness = 0.98
+adjustment_contrast = 1.08
+adjustment_saturation = 0.88''']
+header=f'[gd_scene load_steps={1+len(resources)+len(shapes)+3} format=3]'
+root='''[node name="JapaneseCity500" type="Node3D"]
+
+[node name="Geometry" type="Node3D" parent="."]'''
+light='''[node name="Atmosphere" type="Node3D" parent="."]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="Atmosphere"]
+environment = SubResource("CityEnvironment")
+
+[node name="LateAfternoonSun" type="DirectionalLight3D" parent="Atmosphere"]
+rotation_degrees = Vector3(-42, -36, 0)
+light_color = Color(1, 0.91, 0.76, 1)
+light_energy = 1.5
+shadow_enabled = true
+directional_shadow_max_distance = 180.0'''
+# Warm local lighting near station and commercial areas, lights limited to a few prominent spaces
+for j,(x,y,z) in enumerate([(-47,3,-22),(47,4,-31),(-50,3,35),(52,3,35),(-130,3.7,195),(-130,3.7,213),(-130,3.7,231)]):light+=f'\n\n[node name="WarmAccent{j+1}" type="OmniLight3D" parent="Atmosphere"]\nposition = Vector3({x}, {y}, {z})\nlight_color = Color(1, 0.57, 0.28, 1)\nlight_energy = 1.2\nomni_range = 8.0'
+# Optional drifting dust in the desktop scene. A small opaque mesh avoids alpha sorting costs.
+dust_subs=['[sub_resource type="StandardMaterial3D" id="DustMaterial"]\nalbedo_color = Color(0.73, 0.72, 0.59, 0.35)\ntransparency = 1\nshading_mode = 0', '[sub_resource type="SphereMesh" id="DustMesh"]\nmaterial = SubResource("DustMaterial")\nradius = 0.035\nheight = 0.07\nradial_segments = 4\nrings = 2']
+dust='[node name="DriftingDust" type="CPUParticles3D" parent="Atmosphere"]\nposition = Vector3(0, 5, 0)\namount = 60\nlifetime = 8.0\npreprocess = 8.0\nmesh = SubResource("DustMesh")\nemission_shape = 3\nemission_box_extents = Vector3(28, 4, 28)\ndirection = Vector3(1, 0.15, 0.2)\nspread = 35.0\ngravity = Vector3(0, 0, 0)\ninitial_velocity_min = 0.15\ninitial_velocity_max = 0.5'
+# Landmark markers are inert, useful to game integration.
+markers='[node name="Landmarks" type="Node3D" parent="."]'
+for name,x,z in [('Crossroads',0,0)]+landmarks+[('CanalBridge',145,0)]:markers+=f'\n\n[node name="{name.replace(" ","")}" type="Marker3D" parent="Landmarks"]\nposition = Vector3({x}, 0.3, {z})'
+scene='\n\n'.join([header,*resources,*subs,root,*nodes,'[node name="Collision" type="StaticBody3D" parent="."]\ncollision_layer = 1\ncollision_mask = 0',*cnodes,light,markers])+'\n';desktop=scene.replace(header,f'[gd_scene load_steps={3+len(resources)+len(shapes)+3} format=3]',1).replace(root,'\n\n'.join(dust_subs)+'\n\n'+root,1).replace(markers,dust+'\n\n'+markers,1);(A/'JapaneseCity500.tscn').write_text(desktop)
+# Lightweight profile: native scene with no volumetric fog, no SSAO or bloom, no additional scripts.
+compat=scene.replace('ssao_enabled = true','ssao_enabled = false').replace('glow_enabled = true','glow_enabled = false').replace('volumetric_fog_enabled = true','volumetric_fog_enabled = false');(A/'JapaneseCity500_Web.tscn').write_text(compat.replace('name="JapaneseCity500"','name="JapaneseCity500Web"',1))
+report={'map_size':[500,500],'coordinate_range':[-250,250],'seed':14729,'scene':'Maps/JapaneseCity/JapaneseCity500.tscn','map_meshes':map_items,'prefabs':[i for i in manifest if i['file'].startswith('Prefabs/')],'triangles':sum(i['triangles'] for i in map_items),'collision_shapes':len(map_coll),'counts':map_counts,'landmarks':landmarks,'texture_files':len(list(T.iterdir())),'limitations':['Procedural geometry and synthesized textures; not hand-sculpted AAA production assets.','Godot runtime and GPU profiling not available in the generation environment.','Buildings are predominantly exterior shells with solid collision cores; no complete interiors.']};(A/'manifest.json').write_text(json.dumps(report,indent=2));print(json.dumps({k:v for k,v in report.items() if k not in ['map_meshes','prefabs']},indent=2))
