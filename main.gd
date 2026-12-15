@@ -8382,8 +8382,8 @@ func _input(event):
 		else:
 			if not touches.has(event.index):
 				return
-			var is_move := event.index == move_id
-			var is_tap := not is_move and move_id == -1 and not mouse_move_active and target_touch_start.has(event.index) and event.position.distance_to(target_touch_start[event.index]) <= 12.0
+			var is_move: bool = event.index == move_id
+			var is_tap: bool = not is_move and move_id == -1 and not mouse_move_active and target_touch_start.has(event.index) and event.position.distance_to(target_touch_start[event.index]) <= 12.0
 			target_touch_start.erase(event.index)
 			touches.erase(event.index)
 			if is_move:
