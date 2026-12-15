@@ -17,11 +17,7 @@ func install(owner_node: Node3D) -> void:
 	vine_material=ShaderMaterial.new()
 	vine_material.shader=VINE_SHADER
 	_towers_and_checkpoints()
-	_market()
-	_services()
-	_north_and_south()
-	_catwalk()
-	_wrecks()
+	# Keep only defensive structures inside the safe zone.
 	_skyline()
 
 func _site(title: String,x: float,z: float,yaw: float=0.0) -> Node3D:

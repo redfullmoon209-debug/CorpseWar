@@ -26,7 +26,6 @@ func _ready() -> void:
 	add_child(effects)
 	_make_materials()
 	_perimeter()
-	_plants()
 	var kit= SURVIVOR_KIT.new()
 	kit.install(self)
 
@@ -277,14 +276,8 @@ func _plants() -> void:
 		rock.scale=Vector3.ONE*0.45
 		n.add_child(rock)
 
-func elevated_walk_offset(pos: Vector3) -> float:
-	# Separate accessible deck overlay; terrain, spawn and collision stay locked.
-	if absf(pos.x-46.0)>1.36:
-		return 0.0
-	var dz:=absf(pos.z+20.0)
-	if dz>10.0:
-		return 0.0
-	return 1.2 if dz<=6.0 else 1.2*(10.0-dz)/4.0
+func elevated_walk_offset(_pos: Vector3) -> float:
+	return 0.0
 
 func _blocked(pos: Vector3) -> bool:
 	for s in solids:

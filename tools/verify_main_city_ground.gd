@@ -53,8 +53,8 @@ func verify():
 		quit(1)
 		return
 	var dressing: Node3D = scene.main_city_dressing
-	if not is_instance_valid(dressing) or dressing.get_node("EditableStaticArchitecture").get_child_count()<60 or dressing.get_node("IndependentVegetation").get_child_count()<10:
-		push_error("Safe city architecture or independent vegetation missing")
+	if not is_instance_valid(dressing) or dressing.get_node("EditableStaticArchitecture").get_child_count()<60 or dressing.get_node("IndependentVegetation").get_child_count()!=0:
+		push_error("Safe city fortifications missing or vegetation still present")
 		quit(1)
 		return
 	var clear: Vector3=dressing.constrain_walk(Vector3(0,0,-15),Vector3.ZERO)
@@ -67,6 +67,10 @@ func verify():
 		quit(1)
 		return
 	var arch: Node3D=dressing.get_node("EditableStaticArchitecture")
+	if arch.get_child_count()!=96:
+		push_error("Unexpected non-defensive architecture")
+		quit(1)
+		return
 	var gate_count:=0
 	var wall_count:=0
 	var tower_count:=0
@@ -84,7 +88,7 @@ func verify():
 			push_error("Rejected building geometry still present")
 			quit(1)
 			return
-	if gate_count!=4 or wall_count!=80 or tower_count!=8 or shelter_count!=4:
+	if gate_count!=4 or wall_count!=80 or tower_count!=8 or shelter_count!=0:
 		push_error("Fortification perimeter incomplete")
 		quit(1)
 		return
@@ -92,11 +96,11 @@ func verify():
 	var ramp: float=dressing.elevated_walk_offset(Vector3(46,3,-12))
 	var west: Vector3=dressing.constrain_walk(Vector3(-100,3,0),Vector3(-36,3,0))
 	var distant: Node3D=dressing.get_node_or_null("IndependentForbiddenUrbanSilhouettes")
-	if absf(deck-1.2)>0.01 or absf(ramp-0.6)>0.01 or absf(west.x+100.0)>0.1 or distant==null or distant.get_child_count()!=22:
-		push_error("Survivor catwalk, market road or forbidden skyline invalid")
+	if absf(deck)>0.01 or absf(ramp)>0.01 or absf(west.x+100.0)>0.1 or distant==null or distant.get_child_count()!=22:
+		push_error("Removed catwalk offset, open road or forbidden skyline invalid")
 		quit(1)
 		return
-	print("PASS: survivor modular structures, open west market road, accessible deck ramps and separate distant skyline")
+	print("PASS: fortifications only, no vegetation, open west road and separate distant skyline")
 	print("PASS: main city default spawn, lowered plaza, west market, locked merged meshes, bounds, empty main city")
 	scene.free()
 	quit(0)
