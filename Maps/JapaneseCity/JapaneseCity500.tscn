@@ -1,4 +1,6 @@
-[gd_scene load_steps=178 format=3]
+[gd_scene load_steps=179 format=3]
+
+[ext_resource type="Script" path="res://Maps/JapaneseCity/city_visual_polish.gd" id="VisualPolish"]
 
 [ext_resource type="PackedScene" path="res://Maps/JapaneseCity/Chunks/C0_0.gltf" id="1"]
 
@@ -491,11 +493,11 @@ size = Vector3(1.83, 1.5, 4.5)
 size = Vector3(1.08, 1.94, 0.78)
 
 [sub_resource type="ProceduralSkyMaterial" id="SkyMaterial"]
-sky_top_color = Color(0.24, 0.31, 0.36, 1)
-sky_horizon_color = Color(0.63, 0.65, 0.58, 1)
+sky_top_color = Color(0.25, 0.39, 0.51, 1)
+sky_horizon_color = Color(0.77, 0.76, 0.68, 1)
 ground_bottom_color = Color(0.17, 0.19, 0.16, 1)
-ground_horizon_color = Color(0.53, 0.56, 0.50, 1)
-sun_angle_max = 12.0
+ground_horizon_color = Color(0.58, 0.61, 0.57, 1)
+sun_angle_max = 8.0
 
 [sub_resource type="Sky" id="Sky"]
 sky_material = SubResource("SkyMaterial")
@@ -505,8 +507,8 @@ background_mode = 2
 sky = SubResource("Sky")
 ambient_light_source = 3
 ambient_light_color = Color(0.67, 0.73, 0.75, 1)
-ambient_light_energy = 0.62
-reflected_light_source = 2
+ambient_light_energy = 0.72
+reflected_light_source = 1
 tonemap_mode = 2
 ssao_enabled = true
 ssao_radius = 2.5
@@ -514,16 +516,16 @@ ssao_intensity = 1.5
 glow_enabled = true
 glow_intensity = 0.25
 fog_enabled = true
-fog_light_color = Color(0.62, 0.66, 0.61, 1)
-fog_density = 0.0019
+fog_light_color = Color(0.68, 0.73, 0.76, 1)
+fog_density = 0.0027
 volumetric_fog_enabled = true
 volumetric_fog_density = 0.012
 volumetric_fog_albedo = Color(0.66, 0.70, 0.66, 1)
 volumetric_fog_length = 110.0
 adjustment_enabled = true
-adjustment_brightness = 0.98
-adjustment_contrast = 1.08
-adjustment_saturation = 0.88
+adjustment_brightness = 1.01
+adjustment_contrast = 1.12
+adjustment_saturation = 0.96
 
 [sub_resource type="StandardMaterial3D" id="DustMaterial"]
 albedo_color = Color(0.73, 0.72, 0.59, 0.35)
@@ -538,6 +540,7 @@ radial_segments = 4
 rings = 2
 
 [node name="JapaneseCity500" type="Node3D"]
+script = ExtResource("VisualPolish")
 
 [node name="Geometry" type="Node3D" parent="."]
 
@@ -2643,9 +2646,9 @@ shape = SubResource("Box_144")
 environment = SubResource("CityEnvironment")
 
 [node name="LateAfternoonSun" type="DirectionalLight3D" parent="Atmosphere"]
-rotation_degrees = Vector3(-42, -36, 0)
-light_color = Color(1, 0.91, 0.76, 1)
-light_energy = 1.5
+rotation_degrees = Vector3(-32, -54, 0)
+light_color = Color(1, 0.88, 0.72, 1)
+light_energy = 1.38
 shadow_enabled = true
 directional_shadow_max_distance = 180.0
 

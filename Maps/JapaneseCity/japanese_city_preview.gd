@@ -5,16 +5,31 @@ const CITY = preload("res://Maps/JapaneseCity/JapaneseCity500_Web.tscn")
 var bounds: Array[AABB] = []
 var city: Node3D
 var city_environment: Environment
+var field_sun: DirectionalLight3D
+var original_sun_rotation: Vector3
+var original_sun_color: Color
+var original_sun_energy: float
 func _ready() -> void:
 	city = CITY.instantiate()
 	var env := city.get_node("Atmosphere/WorldEnvironment") as WorldEnvironment
 	city_environment = env.environment
 	env.get_parent().remove_child(env)
 	env.free()
-	var sun := city.get_node_or_null("Atmosphere/LateAfternoonSun")
+	var sun := city.get_node_or_null("Atmosphere/LateAfternoonSun") as DirectionalLight3D
 	if sun != null:
-		sun.get_parent().remove_child(sun)
-		sun.free()
+		for child in get_parent().get_parent().get_children():
+			if child is DirectionalLight3D:
+				field_sun = child as DirectionalLight3D
+				original_sun_rotation = field_sun.rotation_degrees
+				original_sun_color = field_sun.light_color
+				original_sun_energy = field_sun.light_energy
+				field_sun.rotation_degrees = sun.rotation_degrees
+				field_sun.light_color = sun.light_color
+				field_sun.light_energy = sun.light_energy
+				break
+		if is_instance_valid(field_sun):
+			sun.get_parent().remove_child(sun)
+			sun.free()
 	add_child(city)
 	for child in city.get_node("Collision").get_children():
 		var collider := child as CollisionShape3D
@@ -27,8 +42,21 @@ func _ready() -> void:
 func make_environment() -> Environment:
 	return city_environment
 
-func set_quality(_quality: int) -> void:
-	pass
+func set_quality(quality: int) -> void:
+	if is_instance_valid(field_sun):
+		field_sun.shadow_enabled = quality >= 1
+		field_sun.directional_shadow_max_distance = 110.0 if quality == 1 else 165.0
+	if is_instance_valid(city):
+		for child in city.get_children():
+			if child is MultiMeshInstance3D:
+				child.visible = quality > 0
+
+func _exit_tree() -> void:
+	if is_instance_valid(field_sun):
+		field_sun.rotation_degrees = original_sun_rotation
+		field_sun.light_color = original_sun_color
+		field_sun.light_energy = original_sun_energy
+		field_sun.directional_shadow_max_distance = 80.0
 
 func floor_y(x: float, z: float) -> float:
 	var y := _floor_at(x,z,0.0)
