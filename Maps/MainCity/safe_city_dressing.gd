@@ -32,12 +32,10 @@ func _ready() -> void:
 	fence.name="MapEdgeFence"
 	fence.ground=ground
 	add_child(fence)
-	var portal = preload("res://Maps/MainCity/quarantine_warp_door.gd").new()
-	portal.name="NorthWarpDoor"
-	portal.caption="SKILL TRAINING / WARP"
-	portal.position=Vector3(0,float(ground.call("floor_y",0,-45)),-45)
-	add_child(portal)
-	_solid(portal,Vector3(0,2.2,0),Vector3(6.1,4.4,1.0))
+	var shops = preload("res://Maps/MainCity/survivor_shops.gd").new()
+	shops.name="SurvivorServiceStalls"
+	shops.host=self
+	add_child(shops)
 
 func _material(key: String, color: Color, metal: float=0.0, rough: float=0.9, glow: bool=false) -> void:
 	var mat:=StandardMaterial3D.new()

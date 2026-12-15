@@ -3103,11 +3103,13 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 			sign.pixel_size = 0.014
 			sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			world.add_child(sign)
-			var return_door = preload("res://Maps/MainCity/quarantine_warp_door.gd").new()
-			return_door.name="ReturnWarpDoor"
-			return_door.caption=tr3("กลับเมือง","RETURN TO TOWN","返回城镇")
-			return_door.position=TRAINING_CITY_PORTAL
-			world.add_child(return_door)
+			mesh(world,Vector3(3,0.18,3),TRAINING_CITY_PORTAL,Color("#58bcaf"))
+			var portal_sign := Label3D.new()
+			portal_sign.text=tr3("จุดเชื่อมกลับเมือง","Town portal","城镇传送门")
+			portal_sign.position=TRAINING_CITY_PORTAL+Vector3(0,2.0,0)
+			portal_sign.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+			portal_sign.font_size=36
+			world.add_child(portal_sign)
 		world = old_world
 		player.position = Vector3(0,0,8) if frontier else Vector3(0,0,2)
 		if (frontier or japanese) and is_instance_valid(leveling_preview):
@@ -6828,36 +6830,8 @@ func ground_point_at(pos: Vector2) -> Variant:
 		return null
 	return Vector3(clampf(ground.x,-map_walk_limit(),map_walk_limit()),0,clampf(ground.z,-map_walk_limit(),map_walk_limit()))
 
-func try_quarantine_door(pos: Vector2) -> bool:
-	if not active or not is_instance_valid(camera) or not is_instance_valid(player):
-		return false
-	var door: Node3D=null
-	if not in_training_map and is_instance_valid(main_city_dressing):
-		door=main_city_dressing.get_node_or_null("NorthWarpDoor") as Node3D
-	elif in_training_map and not in_leveling_preview and not in_obsidian_arena and is_instance_valid(training_map):
-		door=training_map.get_node_or_null("ReturnWarpDoor") as Node3D
-	if not is_instance_valid(door):
-		return false
-	var center:=door.global_position+Vector3.UP*2.0
-	if camera.is_position_behind(center):
-		return false
-	var screen:=camera.unproject_position(center)
-	var edge:=camera.unproject_position(center+Vector3(2.5,0,0))
-	var radius:=clampf(screen.distance_to(edge),32.0,160.0)
-	if screen.distance_to(pos)>radius:
-		return false
-	if player.global_position.distance_to(door.global_position)>5.0:
-		return false
-	if recent_combat>0.0:
-		combat_message(tr3("ต้องพ้นการต่อสู้ก่อนวาร์ป","Leave combat before warping","脱战后传送"))
-		return true
-	switch_training_map(not in_training_map)
-	return true
-
 func click_world(pos: Vector2, mouse: bool):
 	if target_ui_at(pos):
-		return
-	if try_quarantine_door(pos):
 		return
 	var merchant := pick_city_shop(pos)
 	if merchant>=0:

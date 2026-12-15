@@ -24,6 +24,7 @@ func _ready() -> void:
 	var walk:=MeshInstance3D.new()
 	walk.name="LockedWalkableGround"
 	walk.mesh=assets["walk"]
+	walk.set_surface_override_material(0,_mixed_ground_material())
 	walk.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(walk)
 	var body:=StaticBody3D.new()
@@ -35,12 +36,19 @@ func _ready() -> void:
 	var horizon:=MeshInstance3D.new()
 	horizon.name="LockedForbiddenHorizon"
 	horizon.mesh=assets["horizon"]
+	horizon.set_surface_override_material(0,_mixed_ground_material())
 	horizon.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(horizon)
 
+func _mixed_ground_material() -> ShaderMaterial:
+	var mat:=ShaderMaterial.new()
+	mat.shader=preload("res://Maps/MainCity/terrain_draft.gdshader")
+	mat.set_shader_parameter("japanese_asphalt",preload("res://Maps/JapaneseCity/Textures/asphalt_base.jpg"))
+	mat.set_shader_parameter("japanese_orm",preload("res://Maps/JapaneseCity/Textures/asphalt_orm.jpg"))
+	return mat
+
 func generate_locked_assets() -> Dictionary:
-	terrain_material=ShaderMaterial.new()
-	terrain_material.shader=preload("res://Maps/MainCity/terrain_draft.gdshader")
+	terrain_material=_mixed_ground_material()
 	var ground:=SurfaceTool.new()
 	ground.begin(Mesh.PRIMITIVE_TRIANGLES)
 	ground.set_material(terrain_material)

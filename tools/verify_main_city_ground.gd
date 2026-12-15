@@ -58,9 +58,9 @@ func verify():
 		quit(1)
 		return
 	var fence: Node3D=dressing.get_node_or_null("MapEdgeFence")
-	var warp_door: Node3D=dressing.get_node_or_null("NorthWarpDoor")
-	if fence==null or warp_door==null or fence.find_children("OpenIronFence_*","MeshInstance3D",true,false).size()!=4 or fence.find_children("BoundaryCollision_*","StaticBody3D",true,false).size()!=4:
-		push_error("Map fence or quarantine warp door missing")
+	var shops: Node3D=dressing.get_node_or_null("SurvivorServiceStalls")
+	if fence==null or dressing.has_node("NorthWarpDoor") or shops==null or shops.get_child_count()!=6 or fence.find_children("OpenIronFence_*","MeshInstance3D",true,false).size()!=4 or fence.find_children("BoundaryCollision_*","StaticBody3D",true,false).size()!=4:
+		push_error("Map fence, removal of warp door, or six survivor stalls invalid")
 		quit(1)
 		return
 	var clear: Vector3=dressing.constrain_walk(Vector3(0,0,-15),Vector3.ZERO)
