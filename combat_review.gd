@@ -75,6 +75,23 @@ func review():
 						for settle in 3:
 							await RenderingServer.frame_post_draw
 						root.get_texture().get_image().save_png("/tmp/review/%d-%d-%d.png"%[job,branch,sex])
+				if photo and sex==0:
+					g.avatar_action_job=job
+					g.attack_pose=0.0
+					g.uploaded_clip_key=""
+					g.combat_performance.remaining=0.0
+					g.avatar_update_animation(.05,0,true)
+					var skill=3+(job-1)*28+branch*14+(4 if branch==0 else 6)
+					for frame in range(36):
+						if frame in [1,20]:
+							g.start_combat_performance(skill if frame==1 else -1,job,.57)
+							g.attack_pose=.3
+						g.avatar_update_animation(1.0/24.0,0)
+						g.attack_pose=maxf(0,g.attack_pose-1.0/24.0)
+						await RenderingServer.frame_post_draw
+						var img=root.get_texture().get_image()
+						img.resize(320,280,Image.INTERPOLATE_LANCZOS)
+						img.save_jpg("/tmp/moves/%d%d-%02d.jpg"%[job,branch,frame],.88)
 				print("PASS rig ",sex," job ",job," branch ",branch)
 	g.game_music.stop()
 	await create_timer(.3).timeout

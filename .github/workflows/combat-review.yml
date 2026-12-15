@@ -22,10 +22,30 @@ jobs:
           grep -E 'ERROR|SCRIPT' /tmp/import.log | head -40 || true
       - name: Render the GM session
         run: |
-          mkdir -p /tmp/review
-          LIBGL_ALWAYS_SOFTWARE=1 timeout 150 xvfb-run -a /tmp/godot --audio-driver Dummy --resolution 800x700 --script combat_review.gd 2>&1 | tee /tmp/review/render.log
+          mkdir -p /tmp/review /tmp/moves
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 250 xvfb-run -a /tmp/godot --audio-driver Dummy --resolution 800x700 --script combat_review.gd 2>&1 | tee /tmp/review/render.log
           test "$(ls /tmp/review/*.png | wc -l)" -eq 16
           ! grep -E 'SCRIPT ERROR|Shader compilation failed' /tmp/review/render.log
+      - name: Assemble the eight in-engine motion samples
+        run: |
+          python -m pip install --target /tmp/cw-pillow pillow
+          PYTHONPATH=/tmp/cw-pillow python - <<'PY'
+          from PIL import Image,ImageDraw,ImageFont
+          names=['Greatsword','Twin blades','Blast launcher','Precision rifle','Plasma field staff','Focus beam staff','Energy hammer','Mechanical fists']
+          frames=[]
+          for f in range(36):
+              page=Image.new('RGB',(960,470),'#192028')
+              draw=ImageDraw.Draw(page)
+              for k,name in enumerate(names):
+                  job=k//2+1
+                  side=k%2
+                  x=(k%4)*240
+                  y=(k//4)*235
+                  page.paste(Image.open(f'/tmp/moves/{job}{side}-{f:02}.jpg').resize((240,210),Image.Resampling.LANCZOS),(x,y+24))
+                  draw.text((x+8,y+4),name,fill='#e5e9e9',font=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',14))
+              frames.append(page)
+          frames[0].save('/tmp/review/CorpseWar-Combat-Motion.webp',save_all=True,append_images=frames[1:],duration=65,loop=0,quality=79,method=4)
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
