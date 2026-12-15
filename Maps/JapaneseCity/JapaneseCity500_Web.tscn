@@ -1,4 +1,6 @@
-[gd_scene load_steps=177 format=3]
+[gd_scene load_steps=178 format=3]
+
+[ext_resource type="Shader" path="res://Maps/JapaneseCity/city_overcast_sky.gdshader" id="OvercastSky"]
 
 [ext_resource type="Script" path="res://Maps/JapaneseCity/city_visual_polish.gd" id="VisualPolish"]
 
@@ -492,12 +494,8 @@ size = Vector3(1.83, 1.5, 4.5)
 [sub_resource type="BoxShape3D" id="Box_146"]
 size = Vector3(1.08, 1.94, 0.78)
 
-[sub_resource type="ProceduralSkyMaterial" id="SkyMaterial"]
-sky_top_color = Color(0.25, 0.39, 0.51, 1)
-sky_horizon_color = Color(0.77, 0.76, 0.68, 1)
-ground_bottom_color = Color(0.17, 0.19, 0.16, 1)
-ground_horizon_color = Color(0.58, 0.61, 0.57, 1)
-sun_angle_max = 8.0
+[sub_resource type="ShaderMaterial" id="SkyMaterial"]
+shader = ExtResource("OvercastSky")
 
 [sub_resource type="Sky" id="Sky"]
 sky_material = SubResource("SkyMaterial")
@@ -505,10 +503,11 @@ sky_material = SubResource("SkyMaterial")
 [sub_resource type="Environment" id="CityEnvironment"]
 background_mode = 2
 sky = SubResource("Sky")
-ambient_light_source = 3
-ambient_light_color = Color(0.67, 0.73, 0.75, 1)
-ambient_light_energy = 0.72
-reflected_light_source = 1
+ambient_light_source = 2
+ambient_light_color = Color(0.64, 0.73, 0.82, 1)
+ambient_light_energy = 0.78
+ambient_light_sky_contribution = 0.22
+reflected_light_source = 2
 tonemap_mode = 2
 ssao_enabled = false
 ssao_radius = 2.5
@@ -516,16 +515,19 @@ ssao_intensity = 1.5
 glow_enabled = false
 glow_intensity = 0.25
 fog_enabled = true
-fog_light_color = Color(0.68, 0.73, 0.76, 1)
-fog_density = 0.0027
+fog_light_color = Color(0.49, 0.57, 0.63, 1)
+fog_density = 0.0075
+fog_height = 2.0
+fog_height_density = 0.035
+fog_sky_affect = 0.24
 volumetric_fog_enabled = false
-volumetric_fog_density = 0.012
-volumetric_fog_albedo = Color(0.66, 0.70, 0.66, 1)
+volumetric_fog_density = 0.016
+volumetric_fog_albedo = Color(0.57, 0.65, 0.72, 1)
 volumetric_fog_length = 110.0
 adjustment_enabled = true
-adjustment_brightness = 1.01
-adjustment_contrast = 1.12
-adjustment_saturation = 0.96
+adjustment_brightness = 0.90
+adjustment_contrast = 1.13
+adjustment_saturation = 0.68
 
 [node name="JapaneseCity500Web" type="Node3D"]
 script = ExtResource("VisualPolish")
@@ -2634,52 +2636,52 @@ shape = SubResource("Box_144")
 environment = SubResource("CityEnvironment")
 
 [node name="LateAfternoonSun" type="DirectionalLight3D" parent="Atmosphere"]
-rotation_degrees = Vector3(-32, -54, 0)
-light_color = Color(1, 0.88, 0.72, 1)
-light_energy = 1.38
+rotation_degrees = Vector3(-56, -54, 0)
+light_color = Color(0.73, 0.82, 0.93, 1)
+light_energy = 0.38
 shadow_enabled = true
 directional_shadow_max_distance = 180.0
 
 [node name="WarmAccent1" type="OmniLight3D" parent="Atmosphere"]
 position = Vector3(-47, 3, -22)
-light_color = Color(1, 0.57, 0.28, 1)
-light_energy = 1.2
+light_color = Color(0.89, 0.46, 0.25, 1)
+light_energy = 0.24
 omni_range = 8.0
 
 [node name="WarmAccent2" type="OmniLight3D" parent="Atmosphere"]
 position = Vector3(47, 4, -31)
-light_color = Color(1, 0.57, 0.28, 1)
-light_energy = 1.2
+light_color = Color(0.89, 0.46, 0.25, 1)
+light_energy = 0.24
 omni_range = 8.0
 
 [node name="WarmAccent3" type="OmniLight3D" parent="Atmosphere"]
 position = Vector3(-50, 3, 35)
-light_color = Color(1, 0.57, 0.28, 1)
-light_energy = 1.2
+light_color = Color(0.89, 0.46, 0.25, 1)
+light_energy = 0.24
 omni_range = 8.0
 
 [node name="WarmAccent4" type="OmniLight3D" parent="Atmosphere"]
 position = Vector3(52, 3, 35)
-light_color = Color(1, 0.57, 0.28, 1)
-light_energy = 1.2
+light_color = Color(0.89, 0.46, 0.25, 1)
+light_energy = 0.24
 omni_range = 8.0
 
 [node name="WarmAccent5" type="OmniLight3D" parent="Atmosphere"]
 position = Vector3(-130, 3.7, 195)
-light_color = Color(1, 0.57, 0.28, 1)
-light_energy = 1.2
+light_color = Color(0.89, 0.46, 0.25, 1)
+light_energy = 0.24
 omni_range = 8.0
 
 [node name="WarmAccent6" type="OmniLight3D" parent="Atmosphere"]
 position = Vector3(-130, 3.7, 213)
-light_color = Color(1, 0.57, 0.28, 1)
-light_energy = 1.2
+light_color = Color(0.89, 0.46, 0.25, 1)
+light_energy = 0.24
 omni_range = 8.0
 
 [node name="WarmAccent7" type="OmniLight3D" parent="Atmosphere"]
 position = Vector3(-130, 3.7, 231)
-light_color = Color(1, 0.57, 0.28, 1)
-light_energy = 1.2
+light_color = Color(0.89, 0.46, 0.25, 1)
+light_energy = 0.24
 omni_range = 8.0
 
 [node name="Landmarks" type="Node3D" parent="."]

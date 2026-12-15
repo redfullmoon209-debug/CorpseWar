@@ -1,6 +1,7 @@
 extends Node3D
 # Visual-only environment upgrade. No gameplay, collision, camera or NPCs.
 const WEATHER = preload("res://Maps/JapaneseCity/city_weathered_surface.gdshader")
+const STREET = preload("res://Maps/JapaneseCity/StreetDetails/street_story.gd")
 var material_cache: Dictionary = {}
 
 func _ready() -> void:
@@ -8,6 +9,9 @@ func _ready() -> void:
 	if geometry != null:
 		_polish_geometry(geometry)
 	_add_roadside_grass()
+	var street := STREET.new()
+	street.name = "StreetStory"
+	add_child(street)
 
 func _polish_geometry(node: Node) -> void:
 	if node is MeshInstance3D:
@@ -18,6 +22,10 @@ func _polish_geometry(node: Node) -> void:
 				if original == null:
 					continue
 				var key := original.resource_name.to_lower()
+				if original.albedo_texture != null:
+					var filename := original.albedo_texture.resource_path.get_file().get_basename()
+					if filename.ends_with("_base"):
+						key = filename.trim_suffix("_base")
 				var kind := -1
 				if key == "asphalt":
 					kind = 0
@@ -35,17 +43,23 @@ func _polish_geometry(node: Node) -> void:
 						material.set_shader_parameter("orm_tex",original.roughness_texture)
 						material_cache[key] = material
 					instance.set_surface_override_material(index,material_cache[key])
-				elif key in ["puddle","water","warm_glass","lantern"]:
+				elif key in ["puddle","water","warm_glass","lantern","leaf","leaf_light","leaf_dark","paint_cream","paint_blue","paint_red","roadpaint","rust","steel"]:
 					if not material_cache.has(key):
 						var polished := original.duplicate() as StandardMaterial3D
 						if key in ["puddle","water"]:
 							polished.metallic = 0.0
 							polished.roughness = 0.11 if key == "puddle" else 0.20
 							polished.metallic_specular = 0.62
-						else:
+						elif key in ["warm_glass","lantern"]:
 							polished.emission_enabled = true
 							polished.emission = Color(1.0,0.43,0.15)
-							polished.emission_energy_multiplier = 0.65 if key == "warm_glass" else 1.15
+							polished.emission_energy_multiplier = 0.10 if key == "warm_glass" else 0.32
+						elif key.begins_with("leaf"):
+							polished.albedo_color = Color(0.66,0.76,0.70)
+						elif key == "roadpaint":
+							polished.albedo_color = Color(0.75,0.77,0.78)
+						else:
+							polished.albedo_color = Color(0.75,0.78,0.80)
 						material_cache[key] = polished
 					instance.set_surface_override_material(index,material_cache[key])
 	for child in node.get_children():

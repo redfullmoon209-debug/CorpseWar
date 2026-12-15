@@ -45,7 +45,7 @@ func make_environment() -> Environment:
 func set_quality(quality: int) -> void:
 	if is_instance_valid(field_sun):
 		field_sun.shadow_enabled = quality >= 1
-		field_sun.directional_shadow_max_distance = 110.0 if quality == 1 else 165.0
+		field_sun.directional_shadow_max_distance = 90.0 if quality == 1 else 140.0
 	if is_instance_valid(city):
 		for child in city.get_children():
 			if child is MultiMeshInstance3D:

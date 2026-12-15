@@ -18,6 +18,23 @@ float noise2(vec2 p) {
     return mix(mix(hash21(i),hash21(i+vec2(1.,0.)),f.x),
         mix(hash21(i+vec2(0.,1.)),hash21(i+vec2(1.,1.)),f.x),f.y);
 }
+// Irregular Voronoi fracture network in world metres. No repeating road tile grid.
+float fracture(vec2 p) {
+    vec2 cell=floor(p), f=fract(p);
+    float first=9.0, second=9.0;
+    for (int y=-1;y<=1;y++) {
+        for (int x=-1;x<=1;x++) {
+            vec2 g=vec2(float(x),float(y));
+            vec2 id=cell+g;
+            vec2 off=vec2(hash21(id),hash21(id+17.3))*0.78+0.11;
+            vec2 delta=g+off-f;
+            float dist=dot(delta,delta);
+            if(dist<first) { second=first; first=dist; }
+            else { second=min(second,dist); }
+        }
+    }
+    return 1.0-smoothstep(0.009,0.035,second-first);
+}
 void vertex() {
     world_pos = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz;
     world_n = normalize(MODEL_NORMAL_MATRIX * NORMAL);
@@ -39,10 +56,14 @@ void fragment() {
     float normal_depth = 1.1;
     if (surface_kind == 0) {
         // Wet tire tracks and irregular damp patches: dielectric, never metallic tar.
-        float wet = smoothstep(0.43,0.77,large*0.72+medium*0.28)*horizontal;
+        float wet = smoothstep(0.31,0.70,large*0.72+medium*0.28)*horizontal;
         float aggregate = smoothstep(0.23,0.77,micro);
-        base *= mix(1.15,0.63,wet) * mix(0.80,1.22,aggregate);
-        rough = mix(clamp(rough,0.59,0.96),0.19,wet);
+        float crack = fracture(p*0.82+vec2(noise2(p*1.9),noise2(p*2.1+18.0))*0.16);
+        crack *= smoothstep(0.26,0.50,noise2(p*0.12))*horizontal;
+        base *= mix(1.06,0.52,wet)*mix(0.78,1.20,aggregate)*mix(1.0,0.24,crack);
+        base *= vec3(0.83,0.92,1.0);
+        ao *= mix(1.0,0.52,crack);
+        rough = mix(clamp(rough,0.59,0.96),0.085,wet);
         normal_depth = mix(1.25,0.62,wet);
         ao *= mix(0.94,1.0,medium);
     } else if (surface_kind == 1) {
@@ -52,10 +73,11 @@ void fragment() {
         stain *= 1.0-horizontal;
         float moss = smoothstep(0.53,0.83,large*0.6+medium*0.4);
         moss *= mix(0.85,1.0-smoothstep(0.1,3.8,max(world_pos.y,0.0)),1.0-horizontal);
-        base *= mix(1.12,0.60,stain)*mix(0.89,1.12,micro);
-        base = mix(base,vec3(0.075,0.108,0.035),moss*0.58);
+        base *= mix(0.92,0.39,stain)*mix(0.89,1.12,micro);
+        base = mix(base,vec3(0.045,0.069,0.041),moss*0.65);
         rough = clamp(rough+medium*0.08,0.62,0.98);
-        normal_depth = 1.35;
+        normal_depth = 1.45;
+        base *= vec3(0.83,0.92,1.0);
         ao *= mix(1.0,0.80,stain);
     } else {
         // Dirty glazing, streaked rain residue and reflected sky highlights.
@@ -64,6 +86,16 @@ void fragment() {
         rough = mix(0.16,0.64,dirt);
         metal = 0.14;
         normal_depth = 0.30;
+        // Selected existing glass panels receive irregular dark fracture masks.
+        // The original mesh already contains physical missing-pane geometry.
+        vec2 panel = facade / vec2(3.2,3.6);
+        vec2 local = fract(panel);
+        float chance = hash21(floor(panel));
+        float hole = smoothstep(0.40,0.56,noise2(facade*2.2)*0.32+0.70*(1.0-length((local-0.5)*vec2(1.25,1.0))));
+        hole *= step(0.83,chance)*(1.0-horizontal);
+        base = mix(base,vec3(0.012,0.018,0.022),hole*0.90);
+        rough = mix(rough,0.96,hole);
+        metal *= 1.0-hole;
     }
     ALBEDO = max(base,vec3(0.0));
     ROUGHNESS = rough;

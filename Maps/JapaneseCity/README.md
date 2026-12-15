@@ -14,3 +14,6 @@ The source generator is in `tools/japanese_city_source/build_city.py`. To regene
 
 ## Production limitations
 This is real modular 3D geometry, not a static image or final certified AAA asset. Procedural models and textures still require visual polish. Interiors are mainly solid exterior cores, collision is approximate, and there is no navigation mesh or streaming/LOD system. Web performance and interactive movement require separate testing. The desktop scene enables effects not supported by Compatibility. This import does not change the default game scene or create a new map-entry menu.
+
+## Reference-matching overcast pass
+The overcast sky shader, height fog, cool low-energy lighting, rain-weathering shader and junction street dressing are applied to both scenes. The street module adds a stationary damaged bus, four traffic signals, barriers, guardrails, storefront bands and debris; new major props have collision proxies. Glass fracture shading supplements original broken-pane meshes, not traversable interiors. Reflections use sky radiance; full scene reflections and volumetric fog require a suitable desktop renderer. No character, NPC, combat, UI or camera changes. Visual parity with the reference and device FPS require interactive validation.
