@@ -58,12 +58,31 @@ func verify():
 		quit(1)
 		return
 	var clear: Vector3=dressing.constrain_walk(Vector3(0,0,-15),Vector3.ZERO)
-	var blocked: Vector3=dressing.constrain_walk(Vector3(50,3,-17),Vector3(50,3,-8))
-	if clear.distance_to(Vector3(0,0,-15))>0.1 or blocked.distance_to(Vector3(50,3,-17))<1.0:
-		push_error("City plaza clearance or building wall collision invalid")
+	var edge: float=city.city_radius(1.0,1.0)-5.0
+	var target:=Vector3(1,0,1).normalized()*edge
+	var blocked: Vector3=dressing.constrain_walk(target, target*0.88)
+	var open_gate: Vector3=dressing.constrain_walk(Vector3(90,3,0),Vector3(55,3,0))
+	if clear.distance_to(Vector3(0,0,-15))>0.1 or blocked.distance_to(target)<1.0 or absf(open_gate.x-90.0)>0.1:
+		push_error("City plaza clearance, wall collision or gate opening invalid")
 		quit(1)
 		return
-	print("PASS: independent static city dressing, vegetation, open plaza, structure collision")
+	var arch: Node3D=dressing.get_node("EditableStaticArchitecture")
+	var gate_count:=0
+	var wall_count:=0
+	for child in arch.get_children():
+		if str(child.name).begins_with("QuarantineGate_"):
+			gate_count+=1
+		if str(child.name).begins_with("FortificationSpan_"):
+			wall_count+=1
+		if str(child.name).contains("Shop") or str(child.name).contains("Hall") or str(child.name).contains("Stall") or str(child.name).contains("PortalFrame"):
+			push_error("Rejected building geometry still present")
+			quit(1)
+			return
+	if gate_count!=4 or wall_count!=80:
+		push_error("Fortification perimeter incomplete")
+		quit(1)
+		return
+	print("PASS: open plaza, 80 fortification modules, four open gates, separate vegetation and no buildings")
 	print("PASS: main city default spawn, lowered plaza, west market, locked merged meshes, bounds, empty main city")
 	scene.free()
 	quit(0)

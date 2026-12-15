@@ -24,10 +24,6 @@ func _ready() -> void:
 	effects.name="IndependentEffectsAndSigns"
 	add_child(effects)
 	_make_materials()
-	_north()
-	_east()
-	_west()
-	_south()
 	_perimeter()
 	_plants()
 
@@ -103,142 +99,159 @@ func _label(parent: Node3D,title: String,pos: Vector3,scale_text: float=0.023) -
 	# World-facing signage, not screen UI.
 	parent.add_child(sign)
 
-func _window(n: Node3D,x: float,y: float,z: float,w: float=1.25,h: float=1.5) -> void:
-	_box(n,Vector3(x,y,z),Vector3(w+0.24,h+0.24,0.18),"dark")
-	_box(n,Vector3(x,y,z+0.11),Vector3(w,h,0.1),"glass")
-	_box(n,Vector3(x,y,z+0.19),Vector3(0.08,h,0.08),"wood")
-	_box(n,Vector3(x,y,z+0.19),Vector3(w,0.08,0.08),"wood")
-	_box(n,Vector3(x,y-h*0.5-0.14,z+0.16),Vector3(w+0.32,0.15,0.42),"trim")
+# Modular quarantine fortification: one editable site per span, separate from terrain.
+func _wall_material(key: String, color: Color, metal: float, rough: float) -> void:
+	var mat:=ShaderMaterial.new()
+	mat.shader=preload("res://Maps/MainCity/fortification.gdshader")
+	mat.set_shader_parameter("base_color",color)
+	mat.set_shader_parameter("metal_amount",metal)
+	mat.set_shader_parameter("roughness_amount",rough)
+	mats[key]=mat
 
-func _house(title: String,x: float,z: float,yaw: float,w: float,depth: float,h: float,roof: String,sign: String) -> Node3D:
-	var n:=_site(architecture,title,x,z,yaw)
-	_box(n,Vector3(0,0.3,0),Vector3(w+0.4,0.6,depth+0.4),"base")
-	_box(n,Vector3(0,h*0.5+0.3,0),Vector3(w,h,depth),"plaster")
-	var rise:=w*0.22
-	var length:=sqrt(pow(w*0.5+0.6,2)+rise*rise)
-	var slope:=atan2(rise,w*0.5+0.6)
-	for side in [-1.0,1.0]:
-		_box(n,Vector3(side*w*0.25,h+0.35+rise*0.5,0),Vector3(length,0.24,depth+1.1),roof,-side*slope)
-		_box(n,Vector3(side*(w*0.5-0.25),h*0.5+0.35,depth*0.5+0.1),Vector3(0.35,h,0.28),"wood")
-		_box(n,Vector3(side*(w*0.5-0.25),h*0.5+0.35,-depth*0.5-0.1),Vector3(0.35,h,0.28),"wood")
-	_box(n,Vector3(0,h+rise+0.25,0),Vector3(0.36,0.25,depth+1.25),"trim")
-	_box(n,Vector3(0,h+0.1,depth*0.5+0.08),Vector3(w,0.33,0.26),"wood")
-	_box(n,Vector3(0,0.45,depth*0.5+0.08),Vector3(w,0.35,0.25),"stone")
-	_box(n,Vector3(0,1.35,depth*0.5+0.12),Vector3(2.2,2.7,0.28),"dark")
-	_box(n,Vector3(0,1.35,depth*0.5+0.28),Vector3(1.76,2.35,0.12),"wood")
-	_box(n,Vector3(0.65,1.3,depth*0.5+0.38),Vector3(0.12,0.22,0.14),"gold")
-	for side in [-1.0,1.0]:
-		_window(n,side*w*0.3,2.15,depth*0.5+0.12)
-		_box(n,Vector3(side*1.65,2.7,depth*0.5+0.28),Vector3(0.22,0.46,0.25),"lamp")
-	if h>4.6:
+func _finish_module(n: Node3D) -> void:
+	# Batch primitive details inside each module only. Keep modules independently movable.
+	var batches: Dictionary={}
+	var remove: Array[Node]=[]
+	for child in n.get_children():
+		if not child is MeshInstance3D:
+			continue
+		var mi:=child as MeshInstance3D
+		var mat:=mi.material_override
+		if not batches.has(mat):
+			var st:=SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			st.set_material(mat)
+			batches[mat]=st
+		var batch: SurfaceTool=batches[mat]
+		batch.append_from(mi.mesh,0,mi.transform)
+		remove.append(mi)
+	var merged:=ArrayMesh.new()
+	for mat in batches:
+		var batch: SurfaceTool=batches[mat]
+		batch.commit(merged)
+	for child in remove:
+		n.remove_child(child)
+		child.free()
+	var mesh:=MeshInstance3D.new()
+	mesh.name="ModuleGeometry"
+	mesh.mesh=merged
+	n.add_child(mesh)
+
+func _profile(parent: Node3D,pos: Vector3,width: float,profile: PackedVector2Array,key: String) -> void:
+	# A beveled, battered cross-section instead of a plain rectangular wall.
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var low: float=-width*0.5
+	var high: float=width*0.5
+	for i in range(profile.size()):
+		var j: int=(i+1)%profile.size()
+		var a: Vector2=profile[i]
+		var b: Vector2=profile[j]
+		for v in [Vector3(low,a.x,a.y),Vector3(high,a.x,a.y),Vector3(high,b.x,b.y),Vector3(low,a.x,a.y),Vector3(high,b.x,b.y),Vector3(low,b.x,b.y)]:
+			st.add_vertex(v)
+	for i in range(1,profile.size()-1):
+		for v in [Vector3(low,profile[0].x,profile[0].y),Vector3(low,profile[i].x,profile[i].y),Vector3(low,profile[i+1].x,profile[i+1].y),Vector3(high,profile[0].x,profile[0].y),Vector3(high,profile[i+1].x,profile[i+1].y),Vector3(high,profile[i].x,profile[i].y)]:
+			st.add_vertex(v)
+	st.generate_normals()
+	var n:=MeshInstance3D.new()
+	n.mesh=st.commit()
+	n.material_override=mats[key]
+	n.position=pos
+	parent.add_child(n)
+
+func _warning_strip(parent: Node3D,x: float,y: float,z: float,side: float) -> void:
+	_box(parent,Vector3(x,y,z),Vector3(1.65,0.34,0.08),"dark")
+	for i in range(4):
+		_box(parent,Vector3(x-0.60+float(i)*0.40,y,z+side*0.055),Vector3(0.14,0.36,0.04),"hazard",0.42)
+
+func _wall_span(p: Vector2,q: Vector2,idx: int) -> void:
+	var center: Vector2=(p+q)*0.5
+	var v: Vector2=q-p
+	var n:=_site(architecture,"FortificationSpan_%03d"%idx,center.x,center.y,atan2(-v.y,v.x))
+	var span:=v.length()+0.12
+	# Heavy battered foundation, layered concrete and replaceable armor skin.
+	_profile(n,Vector3.ZERO,span,PackedVector2Array([Vector2(-0.20,-1.80),Vector2(0.85,-1.80),Vector2(1.45,-1.18),Vector2(5.7,-0.88),Vector2(5.7,0.88),Vector2(1.45,1.18),Vector2(0.85,1.80),Vector2(-0.20,1.80)]),"concrete")
+	_box(n,Vector3(0,0.28,0),Vector3(span,0.55,3.76),"foundation")
+	_box(n,Vector3(0,5.85,0),Vector3(span,0.33,2.27),"steel")
+	_box(n,Vector3(0,6.13,0),Vector3(span,0.22,2.02),"foundation")
+	var columns:=maxi(2,roundi(span/2.45))
+	var panel_width:=span/float(columns)
+	for i in range(columns):
+		var x: float=-span*0.5+(float(i)+0.5)*panel_width
 		for side in [-1.0,1.0]:
-			_window(n,side*w*0.25,h-1.05,depth*0.5+0.12,1.1,1.2)
-	_box(n,Vector3(0,3.25,depth*0.5+0.32),Vector3(minf(w-1.0,5.3),0.85,0.22),"dark")
-	_label(n,sign,Vector3(0,3.25,depth*0.5+0.46),0.016)
-	_box(n,Vector3(0,0.2,depth*0.5+0.6),Vector3(2.9,0.4,1.1),"stone")
-	_solid(n,Vector3(0,h*0.5,0),Vector3(w,h+0.5,depth))
-	return n
-
-func _lamp(x: float,z: float) -> void:
-	var n:=_site(architecture,"Lantern",x,z)
-	_box(n,Vector3(0,0.22,0),Vector3(0.65,0.44,0.65),"stone")
-	_box(n,Vector3(0,1.55,0),Vector3(0.14,2.7,0.14),"dark")
-	_box(n,Vector3(0,3.0,0),Vector3(0.48,0.58,0.48),"lamp")
-	_box(n,Vector3(0,3.34,0),Vector3(0.64,0.14,0.64),"dark")
-
-func _stall(x: float,z: float,yaw: float,roof: String) -> void:
-	var n:=_site(architecture,"MarketStall",x,z,yaw)
-	for xx in [-2.1,2.1]:
-		for zz in [-1.55,1.55]:
-			_box(n,Vector3(xx,1.35,zz),Vector3(0.18,2.7,0.18),"wood")
-	_box(n,Vector3(0,2.86,0),Vector3(4.9,0.15,3.7),roof)
-	_box(n,Vector3(0,2.57,1.82),Vector3(4.9,0.4,0.12),roof)
-	_box(n,Vector3(0,0.66,0.68),Vector3(3.9,1.0,1.0),"wood")
-	_box(n,Vector3(0,1.22,0.68),Vector3(4.1,0.17,1.22),"trim")
-	_solid(n,Vector3(0,0.6,0.68),Vector3(4.0,1.2,1.15))
-	for i in range(3):
-		_box(n,Vector3(-1.4+i*1.25,1.43,0.65),Vector3(0.75,0.3,0.65),"base")
-
-func _portal(x: float,z: float,yaw: float,key: String,title: String) -> void:
-	var n:=_site(architecture,"PortalFrame_"+title,x,z,yaw)
-	_box(n,Vector3(0,0.18,0),Vector3(7.4,0.36,3.4),"stone")
+			_box(n,Vector3(x,3.48,side*0.99),Vector3(panel_width-0.13,3.38,0.18),"armor")
+			_box(n,Vector3(x,1.47,side*1.20),Vector3(panel_width-0.09,0.23,0.30),"steel")
+			_box(n,Vector3(x,5.25,side*1.05),Vector3(panel_width-0.10,0.13,0.30),"steel")
+			for end in [-1.0,1.0]:
+				_box(n,Vector3(x+end*(panel_width*0.5-0.22),4.96,side*1.12),Vector3(0.13,0.13,0.10),"bolt")
+			# Segmented protective parapets with shadow breaks.
+			_box(n,Vector3(x,6.58,side*0.77),Vector3(panel_width-0.21,0.72,0.45),"armor")
+	# Angled vertical support at the module join.
 	for side in [-1.0,1.0]:
-		_box(n,Vector3(side*2.25,2.55,0),Vector3(1.15,5.1,1.45),"base")
-		_box(n,Vector3(side*2.25,0.5,0),Vector3(1.55,1.0,1.8),"trim")
-		_box(n,Vector3(side*2.25,4.72,0),Vector3(1.5,0.38,1.7),"trim")
-		_box(n,Vector3(side*1.64,2.7,0.82),Vector3(0.14,3.65,0.14),key)
-	_box(n,Vector3(0,5.2,0),Vector3(5.8,0.85,1.5),"stone")
-	_box(n,Vector3(0,5.78,0),Vector3(6.3,0.3,1.75),"trim")
-	_label(n,title,Vector3(0,5.18,0.84),0.017)
-	# Separate emissive preview insert; gates are not functional yet.
-	var glow:=_site(effects,"PortalPreview_"+title,x,z,yaw)
-	_box(glow,Vector3(0,2.55,0),Vector3(3.25,4.28,0.14),key)
-	_solid(n,Vector3(0,2.6,0),Vector3(5.7,5.2,1.6))
+		_profile(n,Vector3(-span*0.5+0.25,0,0),0.74,PackedVector2Array([Vector2(0,-2.02),Vector2(1.35,-2.02),Vector2(5.65,-1.20),Vector2(5.65,1.20),Vector2(1.35,2.02),Vector2(0,2.02)]),"foundation")
+		break
+	if idx%4==0:
+		for side in [-1.0,1.0]:
+			_warning_strip(n,0,2.12,side*1.11,side)
+			_box(n,Vector3(0,4.65,side*1.19),Vector3(0.86,0.35,0.35),"dark")
+			_box(n,Vector3(0,4.65,side*1.38),Vector3(0.68,0.20,0.10),"lamp")
+	_solid(n,Vector3(0,3.1,0),Vector3(span,6.2,3.15))
+	_finish_module(n)
 
-func _north() -> void:
-	for i in range(5):
-		var x: float=float(i-2)*10.0
-		var z: float=-59.0+absf(x)*0.18
-		_portal(x,z,atan2(-x,-z),["green","blue","gold","red","purple"][i],["START","DUNGEON","CITY","BOSS","PVP"][i])
+func _gate(p: Vector2,q: Vector2,idx: int) -> void:
+	var center: Vector2=(p+q)*0.5
+	var v: Vector2=q-p
+	var n:=_site(architecture,"QuarantineGate_%d"%idx,center.x,center.y,atan2(-v.y,v.x))
+	var span:=v.length()+0.16
+	var opening:=minf(10.0,span-5.0)
+	var shoulder: float=(span-opening)*0.5
 	for side in [-1.0,1.0]:
-		_lamp(side*9.0,-44.0)
-		_lamp(side*30.0,-43.0)
+		var x: float=side*(opening*0.5+shoulder*0.5)
+		_box(n,Vector3(x,3.6,0),Vector3(shoulder,7.2,3.4),"concrete")
+		_box(n,Vector3(x,0.45,0),Vector3(shoulder+0.18,0.9,4.0),"foundation")
+		_box(n,Vector3(x,7.25,0),Vector3(shoulder+0.28,0.42,3.9),"steel")
+		_box(n,Vector3(side*(opening*0.5+0.32),3.35,0),Vector3(0.62,6.7,3.95),"armor")
+		for face in [-1.0,1.0]:
+			_box(n,Vector3(x,4.25,face*1.77),Vector3(maxf(0.5,shoulder-0.38),3.15,0.26),"armor")
+			_warning_strip(n,x,1.65,face*1.95,face)
+			_box(n,Vector3(side*(opening*0.5+0.36),5.2,face*2.02),Vector3(0.3,1.1,0.17),"lamp")
+		_solid(n,Vector3(x,3.6,0),Vector3(shoulder,7.2,3.4))
+	# Open passage: overhead structure only, no ground-level collider across road.
+	_box(n,Vector3(0,7.0,0),Vector3(opening+0.50,1.55,3.5),"steel")
+	_box(n,Vector3(0,7.88,0),Vector3(span+0.4,0.32,4.0),"foundation")
+	for face in [-1.0,1.0]:
+		_box(n,Vector3(0,7.03,face*1.84),Vector3(5.6,0.80,0.17),"dark")
+		_box(n,Vector3(0,7.51,face*1.91),Vector3(opening-0.5,0.11,0.10),"lamp")
+		var sign:=Label3D.new()
+		sign.text=["EAST  /  01","SOUTH  /  02","WEST  /  03","NORTH  /  04"][idx]
+		sign.font_size=64
+		sign.pixel_size=0.018
+		sign.modulate=Color("#ded6c0")
+		sign.position=Vector3(0,7.03,face*1.96)
+		sign.rotation.y=0.0 if face>0 else PI
+		n.add_child(sign)
+	_finish_module(n)
 
-func _east() -> void:
-	_house("WeaponShop",50,-17,-PI*0.5,10,9,5.2,"roof","WEAPONS")
-	_house("ArmorShop",63,-17,-PI*0.5,10,8,5.0,"redroof","ARMOR")
-	_house("PotionShop",50,17,-PI*0.5,10,9,4.2,"roof","POTIONS")
-	_house("CraftWorkshop",63,17,-PI*0.5,10,8,5.0,"redroof","CRAFT")
-	for z in [-12.0,12.0]:
-		_lamp(40.0,z)
-		_lamp(57.0,z)
-
-func _west() -> void:
-	_house("StorageBank",-43,-17,PI*0.5,10,9,5.2,"roof","STORAGE")
-	_house("MarketHall",-87,-15,PI*0.5,13,10,6.2,"redroof","MARKET")
-	_house("TradeWarehouse",-84,18,PI*0.5,11,10,4.7,"roof","TRADE")
-	for x in [-57.0,-69.0]:
-		for z in [-23.0,-14.0,14.0,23.0]:
-			_stall(x,z,0.0 if z<0 else PI,"canvas" if int(absf(z))%2==0 else "cloth")
-	for x in [-43.0,-59.0,-75.0,-90.0]:
-		_lamp(x,-6.0)
-		_lamp(x,6.0)
-	# Keep the central market apron broad and clear for player gatherings.
-
-func _south() -> void:
-	_house("GuildHall",-18,55,PI,15,11,7.0,"redroof","GUILD")
-	_house("SocialLounge",18,55,PI,11,9,4.8,"roof","LOUNGE")
-	for x in [-10.0,10.0]:
-		_lamp(x,40.0)
-		_lamp(x,66.0)
-	for x in [-25.0,-13.0,13.0,25.0]:
-		var n:=_site(architecture,"Bench",x,38.0)
-		_box(n,Vector3(0,0.62,0),Vector3(2.8,0.18,0.75),"wood")
-		_box(n,Vector3(0,0.35,0),Vector3(2.45,0.55,0.48),"base")
-		_box(n,Vector3(0,1.06,-0.34),Vector3(2.8,0.48,0.15),"wood")
-		_solid(n,Vector3(0,0.55,0),Vector3(2.8,1.1,0.8))
+func _edge_point(index: int) -> Vector2:
+	var a:=TAU*float(index)/96.0
+	var dir:=Vector2(cos(a),sin(a))
+	var radius:=float(ground.call("city_radius",dir.x,dir.y))-5.0
+	return dir*radius
 
 func _perimeter() -> void:
-	# Irregular low fortification following the existing safe-zone edge.
-	# Leave four generous gaps for roads to the forest.
-	for i in range(80):
-		var a:=TAU*float(i)/80.0
-		var next:=TAU*float(i+1)/80.0
-		var mid:=(a+next)*0.5
-		if absf(sin(mid*2.0))<0.22:
+	_wall_material("concrete",Color("#85877f"),0.0,0.94)
+	_wall_material("foundation",Color("#575f5e"),0.10,0.88)
+	_wall_material("armor",Color("#4b555a"),0.58,0.66)
+	_wall_material("steel",Color("#313a3e"),0.72,0.55)
+	_material("bolt",Color("#a2a29b"),0.75,0.52)
+	_material("hazard",Color("#a99550"),0.1,0.82)
+	for i in range(96):
+		var part:=i%24
+		if part<2 or part>=22:
 			continue
-		var r1:=float(ground.call("city_radius",cos(a),sin(a)))-5.0
-		var r2:=float(ground.call("city_radius",cos(next),sin(next)))-5.0
-		var p:=Vector2(cos(a),sin(a))*r1
-		var q:=Vector2(cos(next),sin(next))*r2
-		var center:=(p+q)*0.5
-		var v:=q-p
-		var n:=_site(architecture,"PerimeterWall",center.x,center.y,atan2(-v.y,v.x))
-		var span:=v.length()+0.08
-		_box(n,Vector3(0,1.05,0),Vector3(span,2.1,0.95),"stone")
-		_box(n,Vector3(0,2.16,0),Vector3(span,0.22,1.24),"trim")
-		_box(n,Vector3(0,0.23,0),Vector3(span,0.46,1.2),"base")
-		_solid(n,Vector3(0,1.1,0),Vector3(span,2.2,1.0))
+		_wall_span(_edge_point(i),_edge_point(i+1),i)
+	for i in range(4):
+		_gate(_edge_point(i*24-2),_edge_point(i*24+2),i)
 
 func _plant(scene: PackedScene,title: String,x: float,z: float,scale_value: float,yaw: float) -> void:
 	if not bool(ground.call("is_city",x,z)):
