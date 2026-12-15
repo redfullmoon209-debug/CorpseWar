@@ -183,7 +183,11 @@ func apply(delta:float):
 		var prop:=socket.get_child(0) as Node3D
 		var dir:=axis if ((i==1)==alternate) else Vector3(-handed*.25,.56,.64)
 		var world_dir:Vector3=actor.global_transform.basis*dir
-		var local_dir:Vector3=socket.global_transform.basis.inverse()*world_dir
-		var up:Vector3=socket.global_transform.basis.inverse()*actor.global_transform.basis.y
+		# BoneAttachment3D consumes skeleton changes at the end of the frame.
+		# Use the freshly solved hand for this frame's orientation.
+		var hand_key:="RightHand" if i==0 else "LeftHand"
+		var hand_basis:=rig.global_transform.basis*rig.get_bone_global_pose(int(bones[hand_key])).basis
+		var local_dir:Vector3=hand_basis.inverse()*world_dir
+		var up:Vector3=hand_basis.inverse()*actor.global_transform.basis.y
 		if absf(local_dir.normalized().dot(up.normalized()))<.995:
 			prop.quaternion=Quaternion.IDENTITY.slerp(Basis.looking_at(local_dir,up,true).get_rotation_quaternion(),weight)

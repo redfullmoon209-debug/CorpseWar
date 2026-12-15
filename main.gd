@@ -2556,6 +2556,10 @@ func avatar_play_uploaded(delta: float, strength: float, instant: bool) -> bool:
 	var key := state
 	if key=="leap":
 		key="dash"
+	# Keep the legs grounded during authored upper-body actions. Moving attacks
+	# retain the locomotion clip. The full-body dash and revive keep priority.
+	if state in ["attack","cast"] and combat_performance.remaining>0.0:
+		key="run" if strength>.65 else ("walk" if strength>.05 else "idle")
 	var data := read_uploaded_clip(key)
 	if data.is_empty() and state=="idle":
 		key="idle"
@@ -2570,7 +2574,9 @@ func avatar_play_uploaded(delta: float, strength: float, instant: bool) -> bool:
 	var looping := state in ["idle","walk","run","revive"]
 	var length := maxf(0.01,clip.length)
 	var speed := 1.0
-	if state=="attack" and avatar_action_job<=1:
+	if key in ["idle","walk","run"]:
+		speed=1.0
+	elif state=="attack" and avatar_action_job<=1:
 		# Play the full sword combo at authored speed, not compressed into a 0.3s hit flash.
 		speed=1.0
 	elif state in ["attack","cast"]:

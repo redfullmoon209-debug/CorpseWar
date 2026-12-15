@@ -31,7 +31,7 @@ func review():
 	g.world.add_child(stage)
 	stage.position=g.player.position-Vector3.UP*.055
 	g.player.rotation.y=0
-	g.camera.global_position=g.player.global_position+Vector3(1.6,1.44,2.3)
+	g.camera.global_position=g.player.global_position+Vector3(1.9,1.57,3.1)
 	g.camera.fov=48
 	g.camera.look_at(g.player.global_position+Vector3(0,1.05,0))
 	var photo=DisplayServer.get_name()!="headless"
