@@ -1,0 +1,548 @@
+{
+  "map_size": [
+    500,
+    500
+  ],
+  "coordinate_range": [
+    -250,
+    250
+  ],
+  "seed": 14729,
+  "scene": "Maps/JapaneseCity/JapaneseCity500.tscn",
+  "map_meshes": [
+    {
+      "file": "Chunks/C0_0.gltf",
+      "triangles": 28777,
+      "materials": 25,
+      "min": [
+        -250.0,
+        -1.0,
+        -250.0
+      ],
+      "max": [
+        -138.79515075683594,
+        27.200000762939453,
+        -150.0
+      ],
+      "bytes": 2276300
+    },
+    {
+      "file": "Chunks/C0_1.gltf",
+      "triangles": 59304,
+      "materials": 24,
+      "min": [
+        -250.0,
+        -1.0,
+        -184.0
+      ],
+      "max": [
+        -138.5354766845703,
+        32.57500076293945,
+        -35.0
+      ],
+      "bytes": 4713312
+    },
+    {
+      "file": "Chunks/C0_2.gltf",
+      "triangles": 25827,
+      "materials": 23,
+      "min": [
+        -250.0,
+        -1.0,
+        -249.0
+      ],
+      "max": [
+        -139.43544006347656,
+        20.0,
+        249.0
+      ],
+      "bytes": 2042500
+    },
+    {
+      "file": "Chunks/C0_3.gltf",
+      "triangles": 42462,
+      "materials": 28,
+      "min": [
+        -250.0,
+        -1.0,
+        32.0
+      ],
+      "max": [
+        -139.466064453125,
+        28.975000381469727,
+        163.0
+      ],
+      "bytes": 3307432
+    },
+    {
+      "file": "Chunks/C0_4.gltf",
+      "triangles": 26780,
+      "materials": 25,
+      "min": [
+        -250.0,
+        -1.0,
+        119.0
+      ],
+      "max": [
+        -139.40155029296875,
+        20.0,
+        250.0
+      ],
+      "bytes": 2114320
+    },
+    {
+      "file": "Chunks/C1_0.gltf",
+      "triangles": 35453,
+      "materials": 24,
+      "min": [
+        -184.0,
+        -1.0,
+        -250.0
+      ],
+      "max": [
+        -35.0,
+        34.400001525878906,
+        -150.0
+      ],
+      "bytes": 2801596
+    },
+    {
+      "file": "Chunks/C1_1.gltf",
+      "triangles": 54601,
+      "materials": 26,
+      "min": [
+        -168.0,
+        -1.0,
+        -163.0
+      ],
+      "max": [
+        -48.19926834106445,
+        28.975000381469727,
+        -43.3929557800293
+      ],
+      "bytes": 4436940
+    },
+    {
+      "file": "Chunks/C1_2.gltf",
+      "triangles": 26379,
+      "materials": 24,
+      "min": [
+        -168.0,
+        -1.0,
+        -68.0
+      ],
+      "max": [
+        -48.19926834106445,
+        27.200000762939453,
+        73.0
+      ],
+      "bytes": 2084644
+    },
+    {
+      "file": "Chunks/C1_3.gltf",
+      "triangles": 42729,
+      "materials": 27,
+      "min": [
+        -168.0,
+        -1.0,
+        44.988765716552734
+      ],
+      "max": [
+        -48.19926834106445,
+        34.400001525878906,
+        163.0
+      ],
+      "bytes": 3450316
+    },
+    {
+      "file": "Chunks/C1_4.gltf",
+      "triangles": 25997,
+      "materials": 27,
+      "min": [
+        -184.0,
+        -1.0,
+        146.40023803710938
+      ],
+      "max": [
+        -35.0,
+        18.174999237060547,
+        250.0
+      ],
+      "bytes": 2047484
+    },
+    {
+      "file": "Chunks/C2_0.gltf",
+      "triangles": 23983,
+      "materials": 26,
+      "min": [
+        -249.0,
+        -1.0,
+        -250.0
+      ],
+      "max": [
+        249.0,
+        20.0,
+        -148.18614196777344
+      ],
+      "bytes": 2079380
+    },
+    {
+      "file": "Chunks/C2_1.gltf",
+      "triangles": 38906,
+      "materials": 25,
+      "min": [
+        -78.0,
+        -1.0,
+        -163.0
+      ],
+      "max": [
+        78.0,
+        34.400001525878906,
+        -49.011138916015625
+      ],
+      "bytes": 3143672
+    },
+    {
+      "file": "Chunks/C2_2.gltf",
+      "triangles": 39280,
+      "materials": 25,
+      "min": [
+        -78.0,
+        -1.0,
+        -68.0
+      ],
+      "max": [
+        78.0,
+        28.975000381469727,
+        73.0
+      ],
+      "bytes": 3025408
+    },
+    {
+      "file": "Chunks/C2_3.gltf",
+      "triangles": 38579,
+      "materials": 25,
+      "min": [
+        -78.0,
+        -1.0,
+        37.0
+      ],
+      "max": [
+        78.0,
+        20.0,
+        163.0
+      ],
+      "bytes": 3041092
+    },
+    {
+      "file": "Chunks/C2_4.gltf",
+      "triangles": 27153,
+      "materials": 24,
+      "min": [
+        -249.0,
+        -1.0,
+        147.75
+      ],
+      "max": [
+        249.0,
+        32.57500076293945,
+        250.0
+      ],
+      "bytes": 2136044
+    },
+    {
+      "file": "Chunks/C3_0.gltf",
+      "triangles": 17857,
+      "materials": 24,
+      "min": [
+        32.0,
+        -1.0,
+        -250.0
+      ],
+      "max": [
+        158.5,
+        13.270559310913086,
+        -145.00537109375
+      ],
+      "bytes": 1645484
+    },
+    {
+      "file": "Chunks/C3_1.gltf",
+      "triangles": 29863,
+      "materials": 26,
+      "min": [
+        46.16172790527344,
+        -1.0,
+        -163.0
+      ],
+      "max": [
+        158.5,
+        25.375,
+        -42.45158004760742
+      ],
+      "bytes": 2549556
+    },
+    {
+      "file": "Chunks/C3_2.gltf",
+      "triangles": 26452,
+      "materials": 24,
+      "min": [
+        34.82500076293945,
+        -1.0,
+        -68.0
+      ],
+      "max": [
+        158.5,
+        18.174999237060547,
+        73.0
+      ],
+      "bytes": 2136048
+    },
+    {
+      "file": "Chunks/C3_3.gltf",
+      "triangles": 63430,
+      "materials": 26,
+      "min": [
+        47.75,
+        -1.0,
+        44.97391891479492
+      ],
+      "max": [
+        158.5,
+        34.400001525878906,
+        163.0
+      ],
+      "bytes": 5090632
+    },
+    {
+      "file": "Chunks/C3_4.gltf",
+      "triangles": 29619,
+      "materials": 21,
+      "min": [
+        32.0,
+        -1.0,
+        147.75
+      ],
+      "max": [
+        158.5,
+        28.975000381469727,
+        250.0
+      ],
+      "bytes": 2368644
+    },
+    {
+      "file": "Chunks/C4_0.gltf",
+      "triangles": 22398,
+      "materials": 24,
+      "min": [
+        149.94000244140625,
+        -1.0,
+        -250.0
+      ],
+      "max": [
+        250.0,
+        28.975000381469727,
+        -150.0
+      ],
+      "bytes": 1749288
+    },
+    {
+      "file": "Chunks/C4_1.gltf",
+      "triangles": 37093,
+      "materials": 24,
+      "min": [
+        149.94000244140625,
+        -1.0,
+        -184.0
+      ],
+      "max": [
+        250.0,
+        32.57500076293945,
+        -35.0
+      ],
+      "bytes": 2995804
+    },
+    {
+      "file": "Chunks/C4_2.gltf",
+      "triangles": 24374,
+      "materials": 23,
+      "min": [
+        149.94000244140625,
+        -1.0,
+        -249.0
+      ],
+      "max": [
+        250.0,
+        34.400001525878906,
+        249.0
+      ],
+      "bytes": 1946632
+    },
+    {
+      "file": "Chunks/C4_3.gltf",
+      "triangles": 35058,
+      "materials": 26,
+      "min": [
+        149.94000244140625,
+        -1.0,
+        32.0
+      ],
+      "max": [
+        250.0,
+        34.400001525878906,
+        163.0
+      ],
+      "bytes": 2810136
+    },
+    {
+      "file": "Chunks/C4_4.gltf",
+      "triangles": 18127,
+      "materials": 24,
+      "min": [
+        149.94000244140625,
+        -1.0,
+        119.0
+      ],
+      "max": [
+        250.0,
+        14.574999809265137,
+        250.0
+      ],
+      "bytes": 1440468
+    },
+    {
+      "file": "Chunks/Canal.gltf",
+      "triangles": 72,
+      "materials": 3,
+      "min": [
+        131.77499389648438,
+        -5.849999904632568,
+        -250.0
+      ],
+      "max": [
+        158.22500610351562,
+        0.41999998688697815,
+        250.0
+      ],
+      "bytes": 5472
+    }
+  ],
+  "prefabs": [
+    {
+      "file": "Prefabs/Prefab_Bicycle.gltf",
+      "triangles": 668,
+      "materials": 4,
+      "min": [
+        -1.0351850986480713,
+        -0.015185120515525341,
+        -0.20999999344348907
+      ],
+      "max": [
+        1.0351850986480713,
+        1.034373164176941,
+        0.20999999344348907
+      ],
+      "bytes": 47952
+    },
+    {
+      "file": "Prefabs/Prefab_CherryTree.gltf",
+      "triangles": 532,
+      "materials": 2,
+      "min": [
+        -4.169842720031738,
+        -0.03459601476788521,
+        -3.95613694190979
+      ],
+      "max": [
+        3.9063913822174072,
+        9.278786659240723,
+        4.301375389099121
+      ],
+      "bytes": 53232
+    },
+    {
+      "file": "Prefabs/Prefab_CompactCar.gltf",
+      "triangles": 600,
+      "materials": 7,
+      "min": [
+        -1.0499999523162842,
+        0.009999999776482582,
+        -2.1449999809265137
+      ],
+      "max": [
+        1.0499999523162842,
+        1.559999942779541,
+        2.1449999809265137
+      ],
+      "bytes": 40480
+    },
+    {
+      "file": "Prefabs/Prefab_Tree.gltf",
+      "triangles": 532,
+      "materials": 4,
+      "min": [
+        -3.7584362030029297,
+        -0.027876732870936394,
+        -4.425154685974121
+      ],
+      "max": [
+        2.824127674102783,
+        8.825220108032227,
+        4.807601451873779
+      ],
+      "bytes": 53232
+    },
+    {
+      "file": "Prefabs/Prefab_Van.gltf",
+      "triangles": 600,
+      "materials": 6,
+      "min": [
+        -1.0499999523162842,
+        0.009999999776482582,
+        -2.3450000286102295
+      ],
+      "max": [
+        1.0499999523162842,
+        1.8799999952316284,
+        2.3450000286102295
+      ],
+      "bytes": 40480
+    }
+  ],
+  "triangles": 840553,
+  "collision_shapes": 408,
+  "counts": {
+    "boxes": 43631,
+    "buildings": 64,
+    "trees": 143,
+    "vehicles": 104
+  },
+  "landmarks": [
+    [
+      "Central Station",
+      -47,
+      -46
+    ],
+    [
+      "East Commercial Tower",
+      47,
+      -48
+    ],
+    [
+      "Overgrown Park",
+      45,
+      -215
+    ],
+    [
+      "Yokocho",
+      -130,
+      189
+    ]
+  ],
+  "texture_files": 68,
+  "limitations": [
+    "Procedural geometry and synthesized textures; not hand-sculpted AAA production assets.",
+    "Godot runtime and GPU profiling not available in the generation environment.",
+    "Buildings are predominantly exterior shells with solid collision cores; no complete interiors."
+  ]
+}
