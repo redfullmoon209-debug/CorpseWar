@@ -1,7 +1,7 @@
-# Main City ground draft — awaiting owner approval
-- 500 x 500 m playable map; continuous terrain, 100 editable 50 m tiles and 2 m grid, no buildings, trees, NPC models or mobs yet.
-- Center plaza 20 m radius at 0 m; uniform random spawn disk of radius 18 m on login and returning from training, facing north. Raised districts +3 m with smooth ramps. West market lobe expands by 31 m compared with the 72 m base radius.
-- Uses original uploaded RockPath_Square_Wide and RockPath_Round_Wide models; each stone tile stays independently editable and shares the imported mesh. Ground-only draft; no permanent merge yet.
-- Forbidden distant terrain extends to 750 m from center, no individual collisions. Play clamp +/-249 m.
-- Main city is default, GM legacy field is a separate test entry to preserve old combat/shop regression coverage. NPC shop travel is paused in ground draft; existing systems remain in legacy field.
-- Owner approval required before consolidating ground, locking layout, adding buildings/trees/props or baking final meshes. Visual quality and actual device performance require interactive review.
+# Main City ground — OWNER APPROVED AND LOCKED
+- Approved source layout: commit b5fd63ef2e3653ae4adcdd1d481584e188f1dd22. No height, shape, extent, tile position, safe zone, or spawn changes without explicit owner authorization.
+- 500 x 500 m playable area, plaza radius 20 m and random spawn radius 18 m, districts +3 m, extended west market, horizon 1,500 x 1,500 m. No NPCs, buildings, trees, or mobs added at this stage.
+- Release CI runs tools/bake_main_city_ground.gd after asset import, saving compressed .res resources: a single walkable ArrayMesh (terrain + original stone surface), a single continuous terrain collision, and a separate single noncolliding horizon ArrayMesh. Runtime uses those prebaked resources. Source/editor fallback generates identical meshes if files are absent.
+- Source geometry formulas and original uploaded models remain intact; previous independently editable nodes are preserved in the approval commit above. The stone surface retains its original texture. Neutral city_tint, forest_tint, horizon_tint shader parameters allow later recolor without changing geometry.
+- Legacy GM combat field remains separate; shop travel remains paused until services are placed. Add future decoration in separate nodes without modifying locked ground.
+- Static node/draw-call counts are reduced; triangle count remains unchanged. Browser frame rate and actual visual parity still require live testing.

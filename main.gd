@@ -2960,7 +2960,7 @@ func gameplay():
 		spawn_mob(Vector3(12,0,27),0,1.0)
 	else:
 		main_city_ground = MAIN_CITY.new()
-		main_city_ground.name = "MainCityGroundDraft"
+		main_city_ground.name = "MainCityGroundLocked"
 		world.add_child(main_city_ground)
 		env.environment = main_city_ground.call("make_environment")
 		sun.light_color = Color("#b7c6d2")
@@ -3871,7 +3871,7 @@ func draw_hud_menu():
 
 func draw_hud_world_map():
 	if not in_training_map and is_instance_valid(main_city_ground):
-		label_at(hud_menu_content,tr3("เมืองหลัก · 500 × 500 · แบบร่างพื้น\nเหนือ: วาร์ป · ตะวันออก: ร้านค้า\nตะวันตก: ตลาด · ใต้: กิลด์","Main city · 500 × 500 · ground draft\nNorth: portals · East: shops\nWest: market · South: guild","主城 · 500 × 500 · 地形草稿"),Vector2(16,76),Vector2(688,115))
+		label_at(hud_menu_content,tr3("เมืองหลัก · 500 × 500 · พื้นเมืองอนุมัติแล้ว\nเหนือ: วาร์ป · ตะวันออก: ร้านค้า\nตะวันตก: ตลาด · ใต้: กิลด์","Main city · 500 × 500 · locked ground\nNorth: portals · East: shops\nWest: market · South: guild","主城 · 500 × 500 · 地形已锁定"),Vector2(16,76),Vector2(688,115))
 		return
 	if in_japanese_city:
 		label_at(hud_menu_content,tr3("เมืองญี่ปุ่นร้าง · 500 × 500 · สำรวจ GM","Japanese City · 500 × 500 · GM exploration","日本废城 · 500 × 500 · GM探索"),Vector2(16,76),Vector2(688,55))
@@ -9156,7 +9156,7 @@ func use_storage_access() -> bool:
 
 func city_travel(id: int, warp: bool):
 	if is_instance_valid(main_city_ground):
-		combat_message(tr3("พื้นที่ร่างเมืองหลัก ยังไม่วางร้านค้า","Main city ground draft: shops not placed","主城地形草稿：商店未放置"))
+		combat_message(tr3("เมืองหลักยังไม่วางร้านค้า","Main city locked ground: shops not placed","主城地形已锁定：商店未放置"))
 		return
 	if not active or id<0 or id>=CITY_POS.size() or player_dead or trade_active or trade_request_seconds>0.0:
 		return

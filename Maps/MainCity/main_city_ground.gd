@@ -1,5 +1,8 @@
 extends Node3D
-# Editable ground-only draft. Keep source path tiles independent until owner approves.
+# Owner-approved terrain footprint. Geometry and spawn radius locked; materials may be recolored.
+const WALK_MESH_PATH := "res://Maps/MainCity/LockedWalkableGround.res"
+const COLLISION_PATH := "res://Maps/MainCity/LockedWalkableCollision.res"
+const HORIZON_PATH := "res://Maps/MainCity/LockedForbiddenHorizon.res"
 const PLAY_LIMIT := 249.0
 const SPAWN_RADIUS := 18.0
 const PATH_SQUARE = preload("res://AssetUploads/MainCity/RockPath_Square_Wide.gltf")
@@ -10,10 +13,61 @@ var rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	rng.randomize()
-	terrain_material = ShaderMaterial.new()
-	terrain_material.shader = preload("res://Maps/MainCity/terrain_draft.gdshader")
-	_build_ground()
-	_build_paths()
+	var assets: Dictionary = {}
+	if ResourceLoader.exists(WALK_MESH_PATH) and ResourceLoader.exists(COLLISION_PATH) and ResourceLoader.exists(HORIZON_PATH):
+		assets={"walk":load(WALK_MESH_PATH),"collision":load(COLLISION_PATH),"horizon":load(HORIZON_PATH)}
+		set_meta("prebaked_ground",true)
+	else:
+		# Editor/source checkout fallback; release builds bake before export.
+		assets=generate_locked_assets()
+		set_meta("prebaked_ground",false)
+	var walk:=MeshInstance3D.new()
+	walk.name="LockedWalkableGround"
+	walk.mesh=assets["walk"]
+	walk.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(walk)
+	var body:=StaticBody3D.new()
+	body.name="WalkableCollision"
+	walk.add_child(body)
+	var collider:=CollisionShape3D.new()
+	collider.shape=assets["collision"]
+	body.add_child(collider)
+	var horizon:=MeshInstance3D.new()
+	horizon.name="LockedForbiddenHorizon"
+	horizon.mesh=assets["horizon"]
+	horizon.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(horizon)
+
+func generate_locked_assets() -> Dictionary:
+	terrain_material=ShaderMaterial.new()
+	terrain_material.shader=preload("res://Maps/MainCity/terrain_draft.gdshader")
+	var ground:=SurfaceTool.new()
+	ground.begin(Mesh.PRIMITIVE_TRIANGLES)
+	ground.set_material(terrain_material)
+	for z in range(-250,250,50):
+		for x in range(-250,250,50):
+			ground.append_from(_tile_mesh(float(x),float(z),50.0,2.0),0,Transform3D.IDENTITY)
+	var walk:=ground.commit()
+	# The original continuous terrain alone is the walking collider; stone relief
+	# stays decorative, exactly as in the approved draft.
+	var collision:=walk.create_trimesh_shape()
+	var stones:=SurfaceTool.new()
+	stones.begin(Mesh.PRIMITIVE_TRIANGLES)
+	stone_meshes[0]=_extract_mesh(PATH_SQUARE)
+	stone_meshes[1]=_extract_mesh(PATH_ROUND)
+	var source: Mesh=stone_meshes[0]
+	stones.set_material(source.surface_get_material(0))
+	_build_paths(stones)
+	stones.commit(walk)
+	var backdrop:=SurfaceTool.new()
+	backdrop.begin(Mesh.PRIMITIVE_TRIANGLES)
+	backdrop.set_material(terrain_material)
+	for z in range(-750,750,250):
+		for x in range(-750,750,250):
+			if x>=-250 and x<250 and z>=-250 and z<250:
+				continue
+			backdrop.append_from(_tile_mesh(float(x),float(z),250.0,10.0,true),0,Transform3D.IDENTITY)
+	return {"walk":walk,"collision":collision,"horizon":backdrop.commit()}
 
 func city_radius(x: float,z: float) -> float:
 	# An expanded west lobe accommodates a market twice the other districts.
@@ -127,7 +181,7 @@ func _ground_color(x: float,z: float) -> Color:
 	c=c.lerp(Color("#837b68"),(1.0-smoothstep(3.5,6.5,road))*(1.0-city)*0.8)
 	return c
 
-func _tile(parent: Node3D,x0: float,z0: float,size: float,step: float,far: bool=false) -> void:
+func _tile_mesh(x0: float,z0: float,size: float,step: float,far: bool=false) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_material(terrain_material)
@@ -142,30 +196,7 @@ func _tile(parent: Node3D,x0: float,z0: float,size: float,step: float,far: bool=
 				st.add_vertex(Vector3(p.x,_raw_height(p.x,p.y),p.y))
 	st.index()
 	st.generate_normals()
-	var node:=MeshInstance3D.new()
-	node.name="Ground_%d_%d"%[roundi(x0),roundi(z0)]
-	node.mesh=st.commit()
-	node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(node)
-	if not far:
-		node.create_trimesh_collision()
-
-func _build_ground() -> void:
-	var walk := Node3D.new()
-	walk.name="EditableWalkableGround"
-	add_child(walk)
-	for z in range(-250,250,50):
-		for x in range(-250,250,50):
-			_tile(walk,float(x),float(z),50.0,2.0)
-	var horizon:=Node3D.new()
-	horizon.name="ForbiddenMountainHorizon"
-	add_child(horizon)
-	# 500 m playable square surrounded by a 1.5 km terrain-only horizon.
-	for z in range(-750,750,250):
-		for x in range(-750,750,250):
-			if x>=-250 and x<250 and z>=-250 and z<250:
-				continue
-			_tile(horizon,float(x),float(z),250.0,10.0,true)
+	return st.commit()
 
 func _extract_mesh(scene: PackedScene) -> Mesh:
 	var sample := scene.instantiate()
@@ -179,31 +210,20 @@ func _extract_mesh(scene: PackedScene) -> Mesh:
 	sample.free()
 	return m
 
-func _path(parent: Node3D,kind: int,x: float,z: float,angle: float,scale_size: float) -> void:
+func _path(stones: SurfaceTool,kind: int,x: float,z: float,angle: float,scale_size: float) -> void:
 	var mesh: Mesh=stone_meshes.get(kind)
-	if mesh==null:
-		return
-	var tile:=MeshInstance3D.new()
-	tile.name="Stone_%04d"%parent.get_child_count()
-	tile.mesh=mesh
 	var normal:=Vector3(floor_y(x-0.8,z)-floor_y(x+0.8,z),1.6,floor_y(x,z-0.8)-floor_y(x,z+0.8)).normalized()
 	var forward:=Vector3(sin(angle),0,cos(angle))
 	var right:=normal.cross(forward).normalized()
 	forward=right.cross(normal).normalized()
-	tile.transform=Transform3D(Basis(right*scale_size,normal*0.28,forward*scale_size),Vector3(x,floor_y(x,z)+0.016,z))
-	tile.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(tile)
+	var placement:=Transform3D(Basis(right*scale_size,normal*0.28,forward*scale_size),Vector3(x,floor_y(x,z)+0.016,z))
+	stones.append_from(mesh,0,placement)
 
-func _build_paths() -> void:
-	stone_meshes[0]=_extract_mesh(PATH_SQUARE)
-	stone_meshes[1]=_extract_mesh(PATH_ROUND)
-	var paths:=Node3D.new()
-	paths.name="EditableUploadedRockPaths"
-	add_child(paths)
-	# Independent original uploaded tiles on the plaza ring and four spokes.
+func _build_paths(stones: SurfaceTool) -> void:
+	# Approved original tile placements, merged into one textured surface.
 	for i in range(40):
 		var a:=TAU*float(i)/40.0
-		_path(paths,1,cos(a)*17.0,sin(a)*17.0,-a,1.42)
+		_path(stones,1,cos(a)*17.0,sin(a)*17.0,-a,1.42)
 	for dir in [Vector2(0,-1),Vector2(1,0),Vector2(-1,0),Vector2(0,1)]:
 		var direction: Vector2=dir
 		var side:=Vector2(-direction.y,direction.x)
@@ -211,8 +231,8 @@ func _build_paths() -> void:
 			var p:=direction*(21.0+float(i)*3.1)
 			for lane in [-1.0,1.0]:
 				var q:=p+side*float(lane)*1.5
-				_path(paths,0,q.x,q.y,atan2(direction.x,direction.y),1.5)
+				_path(stones,0,q.x,q.y,atan2(direction.x,direction.y),1.5)
 	# West market perimeter, wider than the remaining three reserved pads.
 	for iz in range(-5,6):
 		for ix in [-1,1]:
-			_path(paths,0,-65.0+float(ix)*16.0,float(iz)*3.1,0.0,1.5)
+			_path(stones,0,-65.0+float(ix)*16.0,float(iz)*3.1,0.0,1.5)

@@ -75,6 +75,10 @@ jobs:
           release="v${GITHUB_RUN_NUMBER}"
           mkdir -p "build/$release"
           godot --headless --editor --import --path .
+          godot --headless --path . --script tools/bake_main_city_ground.gd > /tmp/corpsewar-city-bake.log 2>&1 || { cat /tmp/corpsewar-city-bake.log; exit 1; }
+          cat /tmp/corpsewar-city-bake.log
+          grep -q 'PASS: prebaked locked walkable terrain' /tmp/corpsewar-city-bake.log
+          if grep -Eq 'SCRIPT ERROR|Parse Error|Compilation failed|Failed to load script' /tmp/corpsewar-city-bake.log; then exit 1; fi
           printf '\n[gui]\ntheme/custom_font="res://fonts/ui_font.tres"\n' >> project.godot
           godot --headless --path . --script verify_fonts.gd
           godot --headless --path . --check-only --script main.gd > /tmp/corpsewar-compile.log 2>&1 || { cat /tmp/corpsewar-compile.log; exit 1; }

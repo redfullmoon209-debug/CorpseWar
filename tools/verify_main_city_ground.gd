@@ -28,10 +28,30 @@ func verify():
 		push_error("Boundary or sanctuary footprint invalid")
 		quit(1)
 		return
-	if city.get_node("EditableUploadedRockPaths").get_child_count()<150:
-		push_error("Uploaded rock path tiles missing")
+	var walk := city.get_node_or_null("LockedWalkableGround") as MeshInstance3D
+	var horizon := city.get_node_or_null("LockedForbiddenHorizon") as MeshInstance3D
+	if walk==null or horizon==null or walk.mesh==null or horizon.mesh==null or not bool(city.get_meta("prebaked_ground",false)):
+		push_error("Locked prebaked meshes missing")
 		quit(1)
 		return
-	print("PASS: main city default spawn, lowered plaza, west market, uploaded tiles, bounds, empty draft")
+	if walk.mesh.get_surface_count()!=2 or horizon.mesh.get_surface_count()!=1 or city.get_child_count()!=2:
+		push_error("Ground merge did not consolidate to two mesh nodes")
+		quit(1)
+		return
+	if walk.mesh.surface_get_array_index_len(0)!=375000 or walk.mesh.surface_get_array_index_len(1)<900000 or absf(walk.mesh.get_aabb().size.x-500.0)>0.01 or absf(horizon.mesh.get_aabb().size.x-1500.0)>0.01:
+		push_error("Locked geometry count or extent changed")
+		quit(1)
+		return
+	var body := walk.get_node_or_null("WalkableCollision") as StaticBody3D
+	if body==null or body.get_child_count()!=1 or not (body.get_child(0) as CollisionShape3D).shape is ConcavePolygonShape3D or horizon.get_child_count()!=0:
+		push_error("Walkable collision or forbidden horizon invalid")
+		quit(1)
+		return
+	var collision := (body.get_child(0) as CollisionShape3D).shape as ConcavePolygonShape3D
+	if collision.get_faces().size()!=375000:
+		push_error("Merged walking collision changed")
+		quit(1)
+		return
+	print("PASS: main city default spawn, lowered plaza, west market, locked merged meshes, bounds, empty main city")
 	scene.free()
 	quit(0)
