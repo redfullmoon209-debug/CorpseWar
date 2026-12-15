@@ -22,17 +22,38 @@ func begin(profession:int,path:int,record:Dictionary,span:float):
 	if str(record.get("role","")).begins_with("buff"):
 		action="break" if str(record.get("support_key",""))=="BOSS BREAK" else "signal"
 
-func joint(game, idx:int)->Vector3:
-	return game.player.to_local(game.avatar_skeleton.to_global(game.avatar_skeleton.get_bone_global_pose(idx).origin))
+var actor:Node3D
+var rig:Skeleton3D
+var bones:Dictionary
 
-func solve_arm(game,side:String,offset:Vector3,pole:Vector3,weight:float,absolute:bool=false):
+func bind(model:Node3D,skeleton:Skeleton3D,mapping:Dictionary):
+	actor=model
+	rig=skeleton
+	bones=mapping
+	remaining=0.0
+
+func aim(parent:String,child:String,direction:Vector3):
+	var i:=int(bones[parent])
+	var pose:=rig.get_bone_global_pose(i)
+	var src:=rig.get_bone_global_pose(bones[child]).origin-pose.origin
+	var dst:=rig.global_transform.basis.inverse()*(actor.global_transform.basis*direction)
+	if minf(src.length_squared(),dst.length_squared())<.00000001:
+		return
+	var orientation:=pose.basis.orthonormalized().get_rotation_quaternion()
+	var turn:=Quaternion(src.normalized(),dst.normalized())
+	rig.set_bone_pose_rotation(i,(rig.get_bone_pose_rotation(i)*orientation.inverse()*turn*orientation).normalized())
+
+func joint(idx:int)->Vector3:
+	return actor.to_local(rig.to_global(rig.get_bone_global_pose(idx).origin))
+
+func solve_arm(side:String,offset:Vector3,pole:Vector3,weight:float,absolute:bool=false):
 	var names:Array=[side+"Arm",side+"ForeArm",side+"Hand"]
 	for key in names:
-		if not game.avatar_bones.has(key):
+		if not bones.has(key):
 			return
-	var a:=joint(game,game.avatar_bones[names[0]])
-	var b:=joint(game,game.avatar_bones[names[1]])
-	var c:=joint(game,game.avatar_bones[names[2]])
+	var a:=joint(bones[names[0]])
+	var b:=joint(bones[names[1]])
+	var c:=joint(bones[names[2]])
 	var upper:=a.distance_to(b)
 	var lower:=b.distance_to(c)
 	if minf(upper,lower)<.0001:
@@ -43,20 +64,20 @@ func solve_arm(game,side:String,offset:Vector3,pole:Vector3,weight:float,absolut
 	var along:=(upper*upper-lower*lower+reach*reach)/(2.0*reach)
 	var plane:=pole-axis*pole.dot(axis)
 	var elbow:=axis*along+plane.normalized()*sqrt(maxf(0.0,upper*upper-along*along))
-	game.avatar_aim_bone(names[0],names[1],elbow)
-	game.avatar_aim_bone(names[1],names[2],axis*reach-elbow)
+	aim(names[0],names[1],elbow)
+	aim(names[1],names[2],axis*reach-elbow)
 
-func apply(game,delta:float):
+func apply(delta:float):
 	if remaining<=0:
 		return
-	if game.player_dead or game.revive_remaining>0 or game.uploaded_rise_left>0 or game.has_control("stun"):
+	if not is_instance_valid(actor) or not is_instance_valid(rig):
 		remaining=0
 		return
-	var phase:=1.0-remaining/duration
 	remaining=maxf(0,remaining-delta)
-	if not game.avatar_bones.has("RightArm") or not game.avatar_bones.has("LeftArm"):
+	var phase:=1.0-remaining/duration
+	if not bones.has("RightArm") or not bones.has("LeftArm"):
 		return
-	var sign_x:=signf(joint(game,game.avatar_bones["RightArm"]).x-joint(game,game.avatar_bones["LeftArm"]).x)
+	var sign_x:=signf(joint(bones["RightArm"]).x-joint(bones["LeftArm"]).x)
 	if is_zero_approx(sign_x):
 		sign_x=1
 	var guard:=Vector3(.13,-.30,.53)
@@ -129,12 +150,20 @@ func apply(game,delta:float):
 	var hit:=smoothstep(.10,.42,phase)
 	var recover:=smoothstep(.52,1.0,phase)
 	var weight:=maxf(.42,smoothstep(0,.12,phase))*(1.0-recover)
+	# Turn the chest into the strike with a smaller follow-through on precision shots.
+	if bones.has("Spine2"):
+		var spine:=int(bones.Spine2)
+		var base:=rig.get_bone_global_pose(spine).basis.orthonormalized()
+		var twist_axis:=base.inverse()*(rig.global_transform.basis.inverse()*actor.global_transform.basis.y)
+		var wind:=.09 if job==2 else (.31 if wide else .20)
+		var twist:=lerpf(-wind,wind*1.15,hit)*handed*weight
+		rig.set_bone_pose_rotation(spine,(rig.get_bone_pose_rotation(spine)*Quaternion(twist_axis.normalized(),twist)).normalized())
 	var swing:=cock.lerp(impact,hit).lerp(guard,recover)
 	swing.x*=handed
-	solve_arm(game,active_side,swing,Vector3(handed,-.8,-.25),weight)
+	solve_arm(active_side,swing,Vector3(handed,-.8,-.25),weight)
 	var axis:=tip_a.lerp(tip_b,hit).normalized()
 	axis.x*=handed
-	var lead_hand:=joint(game,game.avatar_bones[active_side+"Hand"])
+	var lead_hand:=joint(bones[active_side+"Hand"])
 	var off:=Vector3(-.16,-.19,.48)
 	if job==3:
 		off=Vector3(-.42,.35,.47).lerp(Vector3(-.12,.09,.73),hit)
@@ -144,17 +173,17 @@ func apply(game,delta:float):
 	if brace:
 		var grip_distance:=.27 if job==2 else -.15
 		var grip:=lead_hand+axis*grip_distance
-		solve_arm(game,idle_side,grip,Vector3(-handed,-.9,-.20),weight,true)
+		solve_arm(idle_side,grip,Vector3(-handed,-.9,-.20),weight,true)
 	else:
-		solve_arm(game,idle_side,off,Vector3(-handed,-.72,-.18),weight)
+		solve_arm(idle_side,off,Vector3(-handed,-.72,-.18),weight)
 	for i in range(2):
-		var socket=game.avatar_skeleton.get_node_or_null("ImportedWeaponSocket"+str(i))
+		var socket=rig.get_node_or_null("ImportedWeaponSocket"+str(i))
 		if not socket or not socket.get_child_count():
 			continue
 		var prop:=socket.get_child(0) as Node3D
 		var dir:=axis if ((i==1)==alternate) else Vector3(-handed*.25,.56,.64)
-		var world_dir:Vector3=game.player.global_transform.basis*dir
+		var world_dir:Vector3=actor.global_transform.basis*dir
 		var local_dir:Vector3=socket.global_transform.basis.inverse()*world_dir
-		var up:Vector3=socket.global_transform.basis.inverse()*game.player.global_transform.basis.y
+		var up:Vector3=socket.global_transform.basis.inverse()*actor.global_transform.basis.y
 		if absf(local_dir.normalized().dot(up.normalized()))<.995:
 			prop.quaternion=Quaternion.IDENTITY.slerp(Basis.looking_at(local_dir,up,true).get_rotation_quaternion(),weight)

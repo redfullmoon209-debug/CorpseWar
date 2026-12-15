@@ -9,9 +9,30 @@ func review():
 	g.gameplay()
 	g.set_process(false)
 	g.ui.hide()
+	g.field_map.hide()
 	g.player.position=Vector3(3,0,28)
+	var env=Environment.new()
+	env.background_mode=Environment.BG_COLOR
+	env.background_color=Color("#30373c")
+	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color=Color.WHITE
+	env.ambient_light_energy=.65
+	for node in g.world.get_children():
+		if node is WorldEnvironment:node.environment=env
+	var stage=MeshInstance3D.new()
+	var base=CylinderMesh.new()
+	base.top_radius=1.35
+	base.bottom_radius=1.30
+	base.height=.09
+	var mat=StandardMaterial3D.new()
+	mat.albedo_color=Color("#3e4651")
+	base.material=mat
+	stage.mesh=base
+	g.world.add_child(stage)
+	stage.position=g.player.position-Vector3.UP*.055
 	g.player.rotation.y=0
-	g.camera.global_position=g.player.global_position+Vector3(2.5,1.65,2.75)
+	g.camera.global_position=g.player.global_position+Vector3(1.6,1.44,2.3)
+	g.camera.fov=48
 	g.camera.look_at(g.player.global_position+Vector3(0,1.05,0))
 	var photo=DisplayServer.get_name()!="headless"
 	for sex in range(2):
@@ -43,7 +64,6 @@ func review():
 				assert("RightArm" in names and "LeftHand" in names)
 				for variant in range(7):
 					var id=3+(job-1)*28+branch*14+variant
-					g.resolve_combat_hit(g.combat_mobs[-1],1.0,.01,id) if g.is_live_mob(g.combat_mobs[-1]) else g.start_combat_performance(id,job,.48)
 					g.start_combat_performance(id,job,.48)
 					g.attack_pose=.3
 					g.avatar_action_job=job
@@ -52,7 +72,8 @@ func review():
 					assert(g.combat_performance.action==g.combat_performance.ACTIONS[variant])
 					assert(g.avatar_skeleton.get_bone_global_pose(g.avatar_bones["RightHand"]).is_finite())
 					if photo and variant==1:
-						await RenderingServer.frame_post_draw
+						for settle in 3:
+							await RenderingServer.frame_post_draw
 						root.get_texture().get_image().save_png("/tmp/review/%d-%d-%d.png"%[job,branch,sex])
 				print("PASS rig ",sex," job ",job," branch ",branch)
 	g.game_music.stop()

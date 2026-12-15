@@ -1020,6 +1020,8 @@ func update_preview_motion(state: Dictionary, delta: float, instant: bool=false)
 		rig.set_bone_pose_rotation(bone,previous.slerp(goal,blend))
 	# No root motion in UI previews; keep the model centered.
 	rig.force_update_all_bone_transforms()
+	if state.has("combat_pose"):
+		state.combat_pose.apply(delta)
 
 func fit_profile_camera():
 	if not is_instance_valid(profile_camera):
@@ -2549,7 +2551,7 @@ func avatar_play_uploaded(delta: float, strength: float, instant: bool) -> bool:
 		state="revive"
 	elif has_control("stun"):
 		state="idle"
-	elif attack_pose>0.0 or (strength<=0.05 and uploaded_clip_key=="attack" and uploaded_attack_remaining()):
+	elif attack_pose>0.0 or combat_performance.remaining>0.0 or (avatar_action_job<=1 and strength<=0.05 and uploaded_clip_key=="attack" and uploaded_attack_remaining()):
 		state="cast" if avatar_action_job==3 or avatar_action_job==4 else "attack"
 	var key := state
 	if key=="leap":
@@ -2652,6 +2654,8 @@ func avatar_bind_rig():
 			uploaded_hip_index=i
 			uploaded_hip_rest=avatar_skeleton.get_bone_pose_position(i)
 
+	combat_performance.bind(player,avatar_skeleton,avatar_bones)
+
 func avatar_aim_bone(name_value: String, child_name: String, direction: Vector3):
 	if not avatar_bones.has(name_value) or not avatar_bones.has(child_name) or direction.length_squared()<0.00001:
 		return
@@ -2682,9 +2686,11 @@ func start_combat_performance(id:int, job:int, span:float):
 func avatar_update_animation(delta: float, move_strength: float, instant: bool = false):
 	if not is_instance_valid(avatar_skeleton) or not is_instance_valid(player):
 		return
+	if player_dead or revive_remaining>0 or uploaded_rise_left>0 or has_control("stun"):
+		combat_performance.remaining=0
 	avatar_clock+=delta
 	if avatar_play_uploaded(delta,move_strength,instant):
-		combat_performance.apply(self,delta)
+		combat_performance.apply(delta)
 		return
 	if uploaded_hip_index>=0:
 		avatar_skeleton.set_bone_pose_position(uploaded_hip_index,uploaded_hip_rest)
@@ -2786,7 +2792,7 @@ func avatar_update_animation(delta: float, move_strength: float, instant: bool =
 		var old: Quaternion=previous[bone]
 		avatar_skeleton.set_bone_pose_rotation(int(bone),old.slerp(goal,blend))
 	avatar_skeleton.force_update_all_bone_transforms()
-	combat_performance.apply(self,delta)
+	combat_performance.apply(delta)
 
 func set_model_test_mode(mode: int) -> bool:
 	if not is_instance_valid(player) or mode!=1:
@@ -5023,6 +5029,40 @@ func draw_dash_details():
 		skill_label(bag_content,mark+str(i+1)+" · Lv."+str(DASH_LEVELS[i])+" · "+str(DASH_DISTANCES[i])+" m · "+str(DASH_SPEED_TIMES[i])+" s",Vector2(34,436+i*21),Vector2(423,21),13)
 	skill_label(bag_content,tr3("เพิ่มขั้นตามเลเวลเท่านั้น ไม่ใช้ SP/PP","Auto-rank by character level; no SP/PP","随角色等级提升，不消耗SP/PP"),Vector2(34,549),Vector2(423,28),15)
 
+func prepare_demo_weapon(item:Dictionary):
+	var rig:=inventory_preview_motion.get("rig") as Skeleton3D
+	if not is_instance_valid(rig):
+		return
+	var branch:=maxi(0,int(item.branch))
+	var job:=int(item.job)
+	var pose=preload("res://combat_choreography.gd").new()
+	var joints:Dictionary={}
+	for i in range(rig.get_bone_count()):
+		var key:=animation_bone_key(str(rig.get_bone_name(i)))
+		if key=="spine2": joints["Spine2"]=i
+		for suffix in ["Arm","ForeArm","Hand"]:
+			for side in ["Left","Right"]:
+				if key==(side+suffix).to_lower():
+					joints[side+suffix]=i
+	for old in rig.find_children("ImportedWeaponSocket*","BoneAttachment3D",false,false):
+		rig.remove_child(old)
+		old.queue_free()
+	for side in range(2 if branch==1 and job in [1,4] else 1):
+		var hand:=-1 if not joints.has("RightHand") else int(joints.get("LeftHand" if side==1 else "RightHand",-1))
+		if hand<0: continue
+		var socket:=BoneAttachment3D.new()
+		socket.name="ImportedWeaponSocket"+str(side)
+		rig.add_child(socket)
+		socket.bone_name=rig.get_bone_name(hand)
+		socket.transform=rig.get_bone_global_pose(hand)
+		var prop=preload("res://combat_armory.gd").instance(job,branch,weapon_tier(character_level))
+		socket.add_child(prop)
+		var scale_factor:Vector3=(inventory_model.global_transform.affine_inverse()*socket.global_transform).basis.get_scale().abs()
+		prop.scale=Vector3.ONE/scale_factor
+	pose.bind(inventory_model,rig,joints)
+	pose.begin(job,branch,item,.70)
+	inventory_preview_motion["combat_pose"]=pose
+
 func play_skill_demo():
 	if skill_selected<0 or not is_instance_valid(inventory_model):
 		return
@@ -5037,6 +5077,7 @@ func play_skill_demo():
 	var aoe := float(item["radius"])>0.0
 	if skill_group(str(item["role"]))!=0:
 		return
+	prepare_demo_weapon(item)
 	var uses_clip := preview_action(inventory_preview_motion,"dash" if item.has("mobility") else ("cast" if skill_job in [3,4] else "attack"))
 	inventory_model.rotation = Vector3(0,0,0)
 	inventory_model.position = Vector3.ZERO
@@ -10819,6 +10860,10 @@ func normal_equipment_data(item: String) -> Dictionary:
 			stats.merge(phase_armor_stats(lv,str(stats["slot"]),int(special["rank"]),int(special["plus"])),true)
 		else:
 			stats.merge(gear_budget_stats(lv,job,c,int(special["rank"]),int(special["plus"])),true)
+			if c==0:
+				var key:="CHEM_ATK" if job==3 else "ATK"
+				var floor_power:=float(WEAPON_TIER_ATTACK[weapon_tier(lv)-1])*gear_quality_bonus(int(special.rank),int(special.plus),0)
+				stats[key]=maxf(float(stats.get(key,0.0)),floor_power)
 		return stats
 	var weapon := normal_weapon_data(item)
 	if not weapon.is_empty():
@@ -11151,7 +11196,7 @@ func special_data(name: String) -> Dictionary:
 	var rank := int(bits[3])
 	var plus := int(bits[4])
 	var category := 0 if TEST_WEAPONS.has(base) else 1 if not normal_armor_data(base).is_empty() else 2 if base in ["Normal Lv."+str(lv)+" Ring","Normal Lv."+str(lv)+" Necklace","Normal Lv."+str(lv)+" Bracelet"] else -1
-	if category<0 or lv<1 or lv>OPEN_LEVEL_CAP or (category!=1 and (lv<10 or lv%10!=0)) or rank<1 or rank>5 or plus<0 or plus>(15 if category==0 else 10) or name!=special_name(base,lv,rank,plus):
+	if category<0 or lv<1 or lv>OPEN_LEVEL_CAP or (category!=1 and (lv<10 or (lv%10!=0 and not (category==0 and lv in WEAPON_TIER_LEVELS)))) or rank<1 or rank>5 or plus<0 or plus>(15 if category==0 else 10) or name!=special_name(base,lv,rank,plus):
 		return {}
 	if category==1 and int(normal_armor_data(base)["level"])!=lv:
 		return {}
@@ -11188,6 +11233,8 @@ func forge_drop(mob: Node3D, lv: int):
 	if lv>=10 and randf()<(0.08 if boss else 0.018 if elite else 0.003):
 		var old_level := clampi(floori(float(lv)/10.0)*10,10,OPEN_LEVEL_CAP)
 		var base := str(TEST_WEAPONS.keys().pick_random()) if randf()<0.5 else "Normal Lv."+str(old_level)+" "+str(ACCESSORY_PARTS.pick_random())
+		if TEST_WEAPONS.has(base):
+			old_level=int(WEAPON_TIER_LEVELS[mini(weapon_tier(lv),RELEASE_WEAPON_TIERS)-1])
 		add_item_count(bag_items,special_name(base,old_level,1,0),1)
 	if randf()<(0.5 if boss else 0.15 if elite else 0.02):
 		add_item_count(bag_items,FORGE_TYPES[randi_range(0,2)]+" stone",1)

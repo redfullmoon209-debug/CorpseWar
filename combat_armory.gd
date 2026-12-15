@@ -80,11 +80,22 @@ func construct(job:int, path:int, tier:int)->ArrayMesh:
 		for j in petals:
 			var angle:=TAU*j/petals
 			var radial:=Vector2(cos(angle),sin(angle))
-			for k in range(6):
-				var t:=float(k)/5.0
-				var r:=.045+sin(t*PI*.86)*(.136 if path==0 else .078)
-				var width:=lerpf(.042,.012,t)
-				band(radial.x*r,radial.y*r,crown-.12+t*.30,width,width,.085,STEEL if k<4 else tone)
+			var prior:=PackedVector3Array()
+			var tangent:=Vector3(-radial.y,radial.x,0)
+			var outward:=Vector3(radial.x,radial.y,0)
+			for k in range(9):
+				var t:=float(k)/8.0
+				var r:=.046+sin(t*PI*.83)*(.16 if path==0 else .08)
+				var center:=outward*r+Vector3(0,0,crown-.15+t*(.37 if path==0 else .49))
+				var width:=lerpf(.039,.004,t)
+				var ring:=PackedVector3Array([center+tangent*width,center+outward*width*.65,center-tangent*width,center-outward*width*.65])
+				if not prior.is_empty():
+					for face in range(4):
+						var n:=(face+1)%4
+						var enamel:=tone if face==2 else STEEL
+						facet(prior[face],ring[face],ring[n],enamel)
+						facet(prior[face],ring[n],prior[n],enamel)
+				prior=ring
 		profile(Vector2.ZERO,[Vector3(.008,.008,crown-.04),Vector3(.071,.071,crown+.09),Vector3(.008,.008,crown+.29)],6,tone.lightened(.23))
 	elif path==0:
 		band(0,0,.28,.053,.053,.53,IRON)
