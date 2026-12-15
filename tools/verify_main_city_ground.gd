@@ -69,20 +69,34 @@ func verify():
 	var arch: Node3D=dressing.get_node("EditableStaticArchitecture")
 	var gate_count:=0
 	var wall_count:=0
+	var tower_count:=0
+	var shelter_count:=0
 	for child in arch.get_children():
 		if str(child.name).begins_with("QuarantineGate_"):
 			gate_count+=1
 		if str(child.name).begins_with("FortificationSpan_"):
 			wall_count+=1
+		if str(child.name).begins_with("SurvivorWatchtower_"):
+			tower_count+=1
+		if str(child.name).begins_with("SalvageMarketShelter_"):
+			shelter_count+=1
 		if str(child.name).contains("Shop") or str(child.name).contains("Hall") or str(child.name).contains("Stall") or str(child.name).contains("PortalFrame"):
 			push_error("Rejected building geometry still present")
 			quit(1)
 			return
-	if gate_count!=4 or wall_count!=80:
+	if gate_count!=4 or wall_count!=80 or tower_count!=8 or shelter_count!=4:
 		push_error("Fortification perimeter incomplete")
 		quit(1)
 		return
-	print("PASS: open plaza, 80 fortification modules, four open gates, separate vegetation and no buildings")
+	var deck: float=dressing.elevated_walk_offset(Vector3(46,3,-20))
+	var ramp: float=dressing.elevated_walk_offset(Vector3(46,3,-12))
+	var west: Vector3=dressing.constrain_walk(Vector3(-100,3,0),Vector3(-36,3,0))
+	var distant: Node3D=dressing.get_node_or_null("IndependentForbiddenUrbanSilhouettes")
+	if absf(deck-1.2)>0.01 or absf(ramp-0.6)>0.01 or absf(west.x+100.0)>0.1 or distant==null or distant.get_child_count()!=22:
+		push_error("Survivor catwalk, market road or forbidden skyline invalid")
+		quit(1)
+		return
+	print("PASS: survivor modular structures, open west market road, accessible deck ramps and separate distant skyline")
 	print("PASS: main city default spawn, lowered plaza, west market, locked merged meshes, bounds, empty main city")
 	scene.free()
 	quit(0)

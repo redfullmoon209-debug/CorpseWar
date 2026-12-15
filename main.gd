@@ -8570,6 +8570,8 @@ func _process(delta):
 		if is_instance_valid(main_city_dressing):
 			player.position=main_city_dressing.call("constrain_walk",player.position,old_walk_pos)
 		player.position = main_city_ground.call("walk_position",player.position,old_walk_pos,city_jump)
+		if is_instance_valid(main_city_dressing):
+			player.position.y+=float(main_city_dressing.call("elevated_walk_offset",player.position))
 	avatar_update_animation(delta,axis.length())
 	knob.position = Vector2(46,46)+filtered_move_axis*44
 	update_camera(delta)

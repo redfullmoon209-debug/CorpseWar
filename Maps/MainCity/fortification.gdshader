@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 uniform vec4 base_color : source_color = vec4(0.5,0.5,0.5,1.0);
+uniform vec4 seasonal_tint : source_color=vec4(1.0);
+uniform float wetness=0.0;
 uniform float metal_amount=0.0;
 uniform float roughness_amount=0.85;
 varying vec3 world_pos;
@@ -16,7 +18,7 @@ void fragment(){
  vec3 c=base_color.rgb*mix(0.73,1.18,broad)*mix(0.82,1.13,grit);
  c=mix(c,c*vec3(0.61,0.65,0.57),stain*0.47);
  c=mix(c,vec3(0.25,0.15,0.085),metal_amount*stain*0.18);
- ALBEDO=c;
+ ALBEDO=c*seasonal_tint.rgb*mix(1.0,0.75,wetness);
  METALLIC=metal_amount;
- ROUGHNESS=clamp(roughness_amount+(grit-0.5)*0.14,0.25,1.0);
+ ROUGHNESS=clamp(roughness_amount+(grit-0.5)*0.14-wetness*0.25,0.25,1.0);
 }

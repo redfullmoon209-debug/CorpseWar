@@ -1,5 +1,6 @@
 extends Node3D
 # Owner review stage: never merge this layer into the locked terrain.
+const SURVIVOR_KIT = preload("res://Maps/MainCity/survivor_structure_kit.gd")
 const TREE_A = preload("res://AssetUploads/MainCity/CommonTree_1.gltf")
 const TREE_B = preload("res://AssetUploads/MainCity/CommonTree_3.gltf")
 const BUSH = preload("res://AssetUploads/MainCity/Bush_Common_Flowers.gltf")
@@ -26,6 +27,8 @@ func _ready() -> void:
 	_make_materials()
 	_perimeter()
 	_plants()
+	var kit= SURVIVOR_KIT.new()
+	kit.install(self)
 
 func _material(key: String, color: Color, metal: float=0.0, rough: float=0.9, glow: bool=false) -> void:
 	var mat:=StandardMaterial3D.new()
@@ -273,6 +276,15 @@ func _plants() -> void:
 		var rock:=ROCK.instantiate() as Node3D
 		rock.scale=Vector3.ONE*0.45
 		n.add_child(rock)
+
+func elevated_walk_offset(pos: Vector3) -> float:
+	# Separate accessible deck overlay; terrain, spawn and collision stay locked.
+	if absf(pos.x-46.0)>1.36:
+		return 0.0
+	var dz:=absf(pos.z+20.0)
+	if dz>10.0:
+		return 0.0
+	return 1.2 if dz<=6.0 else 1.2*(10.0-dz)/4.0
 
 func _blocked(pos: Vector3) -> bool:
 	for s in solids:
