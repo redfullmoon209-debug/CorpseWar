@@ -11,6 +11,8 @@ const MAIN_CITY = preload("res://Maps/MainCity/main_city_ground.gd")
 var training_map: Node3D
 var in_training_map := false
 var in_obsidian_arena := false
+var in_tiger_dungeon := false
+var tiger_dungeon: Node3D
 var in_leveling_preview := false
 var in_japanese_city := false
 var leveling_preview: Node3D
@@ -2849,6 +2851,8 @@ func gameplay():
 	reset_ui()
 	in_training_map = false
 	in_obsidian_arena = false
+	in_tiger_dungeon = false
+	tiger_dungeon = null
 	in_leveling_preview = false
 	in_japanese_city = false
 	leveling_preview = null
@@ -3015,8 +3019,8 @@ func gameplay():
 		game_music.play()
 	update_camera()
 
-func switch_training_map(enter: bool, arena: bool = false, frontier: bool = false, japanese: bool = false) -> bool:
-	if (arena or frontier or japanese) and not gm_sandbox_mode:
+func switch_training_map(enter: bool, arena: bool = false, frontier: bool = false, japanese: bool = false, tiger: bool = false) -> bool:
+	if (arena or frontier or japanese or tiger) and not gm_sandbox_mode:
 		return false
 	if not active or player_dead or trade_active or trade_request_seconds>0.0 or motion_duration>0.0 or revive_remaining>0.0 or enter==in_training_map or not is_instance_valid(field_map):
 		return false
@@ -3048,7 +3052,8 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 		support_allies = []
 		field_map.hide()
 		in_training_map = true
-		in_obsidian_arena = arena
+		in_obsidian_arena = arena or tiger
+		in_tiger_dungeon = tiger
 		in_leveling_preview = frontier or japanese
 		in_japanese_city = japanese
 		training_map = Node3D.new()
@@ -3080,6 +3085,16 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 					child.environment = leveling_preview.call("make_environment")
 			yaw = 0.0
 			pitch = 0.20
+		elif tiger:
+			tiger_dungeon=preload("res://Maps/BossDungeon/tiger_temple_dungeon.gd").new()
+			tiger_dungeon.name="TigerTempleDungeon"
+			training_map.add_child(tiger_dungeon)
+			for child in old_world.get_children():
+				if child is WorldEnvironment:
+					field_environment=child.environment
+					child.environment=tiger_dungeon.call("make_environment")
+			yaw=0.0
+			pitch=0.38
 		elif arena:
 			var arena_scene = preload("res://obsidian_arena.gd").new()
 			arena_scene.name = "ObsidianArena"
@@ -3111,11 +3126,11 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 			portal_sign.font_size=36
 			world.add_child(portal_sign)
 		world = old_world
-		player.position = Vector3(0,0,8) if frontier else Vector3(0,0,2)
+		player.position = Vector3(0,0,28) if tiger else (Vector3(0,0,8) if frontier else Vector3(0,0,2))
 		if (frontier or japanese) and is_instance_valid(leveling_preview):
 			player.position = leveling_preview.call("walk_position",player.position,player.position)
 	else:
-		if in_leveling_preview and field_environment != null:
+		if (in_leveling_preview or in_tiger_dungeon) and field_environment != null:
 			for child in world.get_children():
 				if child is WorldEnvironment:
 					child.environment = field_environment
@@ -3125,6 +3140,8 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 		in_japanese_city = false
 		in_training_map = false
 		in_obsidian_arena = false
+		in_tiger_dungeon = false
+		tiger_dungeon = null
 		combat_mobs = field_mobs
 		support_allies = field_allies
 		field_mobs = []
@@ -3143,7 +3160,9 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 	refresh_target_map()
 	apply_device_graphics()
 	update_camera()
-	if enter and japanese:
+	if enter and tiger:
+		combat_message(tr3("เข้าสู่ดันบอสวิหารพยัคฆ์","Entered Tiger Temple Dungeon","进入白虎神殿"))
+	elif enter and japanese:
 		combat_message(tr3("เข้าสู่เมืองญี่ปุ่นร้าง","Entered Japanese City","进入日本废城"))
 	elif enter and frontier:
 		combat_message(tr3("เข้าสู่ชายแดนเมืองร้าง","Entered Ruined Frontier","进入废墟边境"))
@@ -3158,12 +3177,17 @@ func map_walk_limit() -> float:
 		return 249.0
 	if in_leveling_preview:
 		return 225.0
+	if in_tiger_dungeon:
+		return 30.4
 	if in_obsidian_arena:
 		return 19.0
 	return 29.0 if in_training_map else 224.0
 
-func constrain_obsidian_walk():
+func constrain_obsidian_walk(previous: Vector3 = Vector3.ZERO):
 	if not in_obsidian_arena or not is_instance_valid(player):
+		return
+	if in_tiger_dungeon and is_instance_valid(tiger_dungeon):
+		player.position=tiger_dungeon.call("walk_position",player.position,previous)
 		return
 	var flat_pos := Vector2(player.position.x,player.position.z).limit_length(19.0)
 	for i in range(8):
@@ -3879,6 +3903,8 @@ func draw_hud_menu():
 func draw_hud_world_map():
 	if not in_training_map and is_instance_valid(main_city_ground):
 		label_at(hud_menu_content,tr3("เมืองหลัก · 500 × 500 · พื้นเมืองอนุมัติแล้ว\nเหนือ: วาร์ป · ตะวันออก: ร้านค้า\nตะวันตก: ตลาด · ใต้: กิลด์","Main city · 500 × 500 · locked ground\nNorth: portals · East: shops\nWest: market · South: guild","主城 · 500 × 500 · 地形已锁定"),Vector2(16,76),Vector2(688,115))
+		if gm_sandbox_mode:
+			fixed_button(hud_menu_content,tr3("ทดสอบดันบอสวิหารพยัคฆ์","Explore Tiger Temple Dungeon","探索白虎神殿"),Vector2(16,208),Vector2(688,52),func(): switch_training_map(true,false,false,false,true))
 		return
 	if in_japanese_city:
 		label_at(hud_menu_content,tr3("เมืองญี่ปุ่นร้าง · 500 × 500 · สำรวจ GM","Japanese City · 500 × 500 · GM exploration","日本废城 · 500 × 500 · GM探索"),Vector2(16,76),Vector2(688,55))
@@ -3907,6 +3933,10 @@ func draw_hud_world_map():
 		label_at(hud_menu_content,tr3("เหนือ: ศูนย์กักกันต้องห้าม (ฉากหลัง)\nจุดทอง: ลานเก็บเลเวล\nจุดฟ้า: Safe Zone","North: forbidden quarantine complex\nGold: leveling courts\nBlue: sanctuary","北方：禁地（远景）\n金色：练级区域\n蓝色：安全区"),Vector2(274,115),Vector2(422,110))
 		fixed_button(hud_menu_content,tr3("อัปเดตตำแหน่ง","Refresh map","刷新地图"),Vector2(274,235),Vector2(414,45),draw_hud_menu)
 		fixed_button(hud_menu_content,tr3("กลับเมือง","Return to town","返回城镇"),Vector2(274,292),Vector2(414,55),func(): switch_training_map(false))
+		return
+	if in_tiger_dungeon:
+		label_at(hud_menu_content,tr3("ดันบอสวิหารพยัคฆ์ · ลานต่อสู้ 64 เมตร","Tiger Temple Dungeon · 64 m arena","白虎神殿 · 64 米"),Vector2(16,76),Vector2(688,55))
+		fixed_button(hud_menu_content,tr3("กลับเมือง","Return to town","返回城镇"),Vector2(16,150),Vector2(688,60),func(): switch_training_map(false))
 		return
 	if in_obsidian_arena:
 		label_at(hud_menu_content,tr3("สนามประลองออบซิเดียน · สำรวจพื้นที่ 38 เมตร","Obsidian Arena · 38 m exploration area","黑曜石竞技场 · 38 米探索区域"),Vector2(16,76),Vector2(688,55))
@@ -8557,7 +8587,7 @@ func _process(delta):
 		attack_pose=maxf(0.0,attack_pose-delta)
 		if arms.size()>attack_animation_arm:
 			arms[attack_animation_arm].rotation.x = -sin(attack_pose/maxf(0.01,attack_pose_span)*PI)*1.65
-	constrain_obsidian_walk()
+	constrain_obsidian_walk(old_walk_pos)
 	if in_leveling_preview and is_instance_valid(leveling_preview):
 		var jump_height := 0.0
 		if motion_duration>0.0:
