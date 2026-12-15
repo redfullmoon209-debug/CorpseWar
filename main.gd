@@ -58,8 +58,9 @@ var move_start := Vector2.ZERO
 var move_axis := Vector2.ZERO
 var pinch := 0.0
 var filtered_move_axis := Vector2.ZERO
-var orbit_pending := Vector2.ZERO
-var zoom_pending := 0.0
+var camera_render_yaw := 0.0
+var camera_render_pitch := 0.45
+var camera_render_distance := 9.0
 var mouse_move_active := false
 var inventory_model: Node3D
 var inventory_yaw := 0.0
@@ -736,8 +737,6 @@ func reset_ui():
 	move_axis = Vector2.ZERO
 	filtered_move_axis = Vector2.ZERO
 	mouse_move_active = false
-	orbit_pending = Vector2.ZERO
-	zoom_pending = 0.0
 	pinch = 0.0
 
 func screen(title: String) -> VBoxContainer:
@@ -3007,8 +3006,6 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 	move_axis = Vector2.ZERO
 	filtered_move_axis = Vector2.ZERO
 	mouse_move_active = false
-	orbit_pending = Vector2.ZERO
-	zoom_pending = 0.0
 	move_id = -1
 	touches.clear()
 	target_touch_start.clear()
@@ -3440,8 +3437,6 @@ func apply_gameplay_layout(extent: Vector2):
 	move_axis = Vector2.ZERO
 	filtered_move_axis = Vector2.ZERO
 	mouse_move_active = false
-	orbit_pending = Vector2.ZERO
-	zoom_pending = 0.0
 	pinch = 0.0
 	mouse_world_pending = false
 	mouse_orbit_active = false
@@ -3806,8 +3801,6 @@ func open_hud_menu(kind: int):
 	move_axis = Vector2.ZERO
 	filtered_move_axis = Vector2.ZERO
 	mouse_move_active = false
-	orbit_pending = Vector2.ZERO
-	zoom_pending = 0.0
 	move_id = -1
 	pinch = 0.0
 	hud_menu_kind = kind
@@ -5358,8 +5351,6 @@ func _open_trade_session(partner_name: String = "Test ally", partner: Node3D = n
 	move_axis = Vector2.ZERO
 	filtered_move_axis = Vector2.ZERO
 	mouse_move_active = false
-	orbit_pending = Vector2.ZERO
-	zoom_pending = 0.0
 	move_id = -1
 	touches.clear()
 	pinch = 0.0
@@ -5897,8 +5888,6 @@ func toggle_bag():
 	move_axis = Vector2.ZERO
 	filtered_move_axis = Vector2.ZERO
 	mouse_move_active = false
-	orbit_pending = Vector2.ZERO
-	zoom_pending = 0.0
 	pinch = 0.0
 
 func equip_selected():
@@ -8034,8 +8023,6 @@ func enter_player_death(attacker: String, source_type: String, damage: int):
 	move_axis = Vector2.ZERO
 	filtered_move_axis = Vector2.ZERO
 	mouse_move_active = false
-	orbit_pending = Vector2.ZERO
-	zoom_pending = 0.0
 	move_id = -1
 	touches.clear()
 	pinch = 0.0
@@ -8094,8 +8081,6 @@ func recover_player(destination: Vector3, fraction: float = 1.0, from_support: b
 	move_axis = Vector2.ZERO
 	filtered_move_axis = Vector2.ZERO
 	mouse_move_active = false
-	orbit_pending = Vector2.ZERO
-	zoom_pending = 0.0
 	move_id = -1
 	touches.clear()
 	update_death_ui()
@@ -8263,8 +8248,6 @@ func reset_game_gestures():
 	filtered_move_axis = Vector2.ZERO
 	mouse_move_active = false
 	pinch = 0.0
-	orbit_pending = Vector2.ZERO
-	zoom_pending = 0.0
 	mouse_world_pending = false
 	mouse_orbit_active = false
 
@@ -8288,7 +8271,8 @@ func queue_camera_orbit(relative: Vector2):
 	# Use logical viewport units so a swipe feels similar across device resolutions.
 	var extent := get_viewport().get_visible_rect().size
 	var factor := 720.0/maxf(360.0,minf(extent.x,extent.y))
-	orbit_pending += Vector2(relative.x*0.008,relative.y*0.005)*factor
+	yaw = fposmod(yaw-relative.x*0.008*factor,TAU)
+	pitch = clampf(pitch-relative.y*0.005*factor,0.12,1.2)
 
 func advance_gesture_smoothing(delta: float):
 	var move_blend := 1.0-exp(-25.0*delta)
@@ -8296,20 +8280,6 @@ func advance_gesture_smoothing(delta: float):
 		filtered_move_axis = Vector2.ZERO
 	else:
 		filtered_move_axis = filtered_move_axis.lerp(move_axis,move_blend)
-	var blend := 1.0-exp(-24.0*delta)
-	var orbit_step := orbit_pending*blend
-	orbit_pending -= orbit_step
-	yaw = fposmod(yaw-orbit_step.x,TAU)
-	var new_pitch := pitch-orbit_step.y
-	pitch = clampf(new_pitch,0.12,1.2)
-	if new_pitch != pitch:
-		orbit_pending.y = 0.0
-	var zoom_step := zoom_pending*blend
-	zoom_pending -= zoom_step
-	var new_distance := distance+zoom_step
-	distance = clampf(new_distance,3.0,24.0)
-	if new_distance != distance:
-		zoom_pending = 0.0
 
 func _notification(what):
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
@@ -8417,7 +8387,7 @@ func _input(event):
 			var d := first.distance_to(second)
 			if pinch > 0.0:
 				var extent := get_viewport().get_visible_rect().size
-				zoom_pending -= (d-pinch)*0.025*720.0/maxf(360.0,minf(extent.x,extent.y))
+				distance = clampf(distance-(d-pinch)*0.025*720.0/maxf(360.0,minf(extent.x,extent.y)),3.0,24.0)
 			pinch = d
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion:
@@ -8467,9 +8437,9 @@ func _input(event):
 				mouse_world_pending = false
 		elif event.pressed and not target_ui_at(event.position):
 			if event.button_index==MOUSE_BUTTON_WHEEL_UP:
-				zoom_pending -= 1.0
+				distance = maxf(3.0,distance-1.0)
 			elif event.button_index==MOUSE_BUTTON_WHEEL_DOWN:
-				zoom_pending += 1.0
+				distance = minf(24.0,distance+1.0)
 
 func _process(delta):
 	refresh_responsive_layout()
@@ -8488,7 +8458,7 @@ func _process(delta):
 	if player_dead:
 		death_tick(delta)
 		avatar_update_animation(delta,0.0)
-		update_camera()
+		update_camera(delta)
 		return
 	recent_combat=maxf(0.0,recent_combat-delta)
 	mob_combat_tick(delta)
@@ -8550,12 +8520,17 @@ func _process(delta):
 		player.position = leveling_preview.call("walk_position",player.position,old_walk_pos,jump_height)
 	avatar_update_animation(delta,axis.length())
 	knob.position = Vector2(46,46)+filtered_move_axis*44
-	update_camera()
+	update_camera(delta)
 
-func update_camera():
+func update_camera(delta: float = 0.0):
+	# Logical input changes immediately; interpolate only the rendered orbit.
+	var blend := 1.0-exp(-24.0*delta) if delta > 0.0 else 1.0
+	camera_render_yaw = lerp_angle(camera_render_yaw,yaw,blend)
+	camera_render_pitch = lerpf(camera_render_pitch,pitch,blend)
+	camera_render_distance = lerpf(camera_render_distance,distance,blend)
 	rig.position = player.position+Vector3(0,1.3,0)
-	rig.rotation.y = yaw
-	camera.position = Vector3(0,sin(pitch)*distance,cos(pitch)*distance)
+	rig.rotation.y = camera_render_yaw
+	camera.position = Vector3(0,sin(camera_render_pitch)*camera_render_distance,cos(camera_render_pitch)*camera_render_distance)
 	if in_leveling_preview and is_instance_valid(leveling_preview):
 		var desired := camera.global_position
 		var safe_position: Vector3 = leveling_preview.call("camera_end",rig.global_position,desired)
@@ -9012,8 +8987,6 @@ func open_city_picker(id := -1, from_bag := false):
 	move_axis=Vector2.ZERO
 	filtered_move_axis = Vector2.ZERO
 	mouse_move_active = false
-	orbit_pending = Vector2.ZERO
-	zoom_pending = 0.0
 	move_id=-1
 	touches.clear()
 	target_touch_start.clear()
@@ -9923,8 +9896,6 @@ func begin_hud_editor():
 	move_axis=Vector2.ZERO
 	filtered_move_axis = Vector2.ZERO
 	mouse_move_active = false
-	orbit_pending = Vector2.ZERO
-	zoom_pending = 0.0
 	move_id=-1
 	touches.clear()
 	target_touch_start.clear()
@@ -10116,8 +10087,6 @@ func set_tracker_focus(on: bool):
 		move_axis=Vector2.ZERO
 		filtered_move_axis = Vector2.ZERO
 		mouse_move_active = false
-		orbit_pending = Vector2.ZERO
-		zoom_pending = 0.0
 		if move_id>=0:
 			touches.erase(move_id)
 			target_touch_start.erase(move_id)
