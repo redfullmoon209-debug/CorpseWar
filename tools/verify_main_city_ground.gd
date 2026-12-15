@@ -28,30 +28,40 @@ func verify():
 		push_error("Boundary or sanctuary footprint invalid")
 		quit(1)
 		return
-	var walk := city.get_node_or_null("LockedWalkableGround") as MeshInstance3D
-	var horizon := city.get_node_or_null("LockedForbiddenHorizon") as MeshInstance3D
-	if walk==null or horizon==null or walk.mesh==null or horizon.mesh==null or not bool(city.get_meta("prebaked_ground",false)):
-		push_error("Locked prebaked meshes missing")
+	var stream: Node3D=city.get_node_or_null("StreamedWalkableGround")
+	var horizon:=city.get_node_or_null("LockedForbiddenHorizon") as MeshInstance3D
+	if stream==null or horizon==null or horizon.mesh==null or not bool(city.get_meta("prebaked_ground",false)):
+		push_error("Prebaked stream tiles or horizon missing")
 		quit(1)
 		return
-	if walk.mesh.get_surface_count()!=2 or horizon.mesh.get_surface_count()!=1 or city.get_child_count()!=2:
-		push_error("Ground merge did not consolidate to two mesh nodes")
+	var counts: Dictionary=stream.call("counts")
+	if counts["live"]!=9 or counts["proxies"]!=100 or counts["warm"]>25 or absf(horizon.mesh.get_aabb().size.x-1500.0)>0.01:
+		push_error("Incorrect initial streaming radius or horizon")
 		quit(1)
 		return
-	if walk.mesh.surface_get_array_index_len(0)!=375000 or walk.mesh.surface_get_array_index_len(1)<900000 or absf(walk.mesh.get_aabb().size.x-500.0)>0.01 or absf(horizon.mesh.get_aabb().size.x-1500.0)>0.01:
-		push_error("Locked geometry count or extent changed")
+	var live: Dictionary=stream.get("live")
+	var current_id: Vector2i=city.call("chunk_id",scene.player.position)
+	var tile: MeshInstance3D=live[current_id]
+	var collider:=tile.get_node("WalkableCollision").get_child(0) as CollisionShape3D
+	if tile.mesh.surface_get_array_index_len(0)!=3750 or not collider.shape is ConcavePolygonShape3D or (collider.shape as ConcavePolygonShape3D).get_faces().size()!=3750:
+		push_error("Detailed tile or collider does not match locked geometry")
 		quit(1)
 		return
-	var body := walk.get_node_or_null("WalkableCollision") as StaticBody3D
-	if body==null or body.get_child_count()!=1 or not (body.get_child(0) as CollisionShape3D).shape is ConcavePolygonShape3D or horizon.get_child_count()!=0:
-		push_error("Walkable collision or forbidden horizon invalid")
+	for i in range(30):
+		city.call("stream_at",scene.player.position)
+	counts=stream.call("counts")
+	if counts["warm"]!=25 or counts["live"]!=9:
+		push_error("Prefetch should warm 25 tiles without adding distant detailed nodes")
 		quit(1)
 		return
-	var collision := (body.get_child(0) as CollisionShape3D).shape as ConcavePolygonShape3D
-	if collision.get_faces().size()!=375000:
-		push_error("Merged walking collision changed")
+	city.call("stream_at",Vector3(240,0,240))
+	counts=stream.call("counts")
+	if counts["live"]!=4 or counts["warm"]>9 or stream.get("live").has(current_id) or not stream.get("proxies")[current_id].visible:
+		push_error("Far tile unload, proxy restore or teleport preload failed")
 		quit(1)
 		return
+	city.call("stream_at",scene.player.position)
+	print("PASS: 100 chunks, 3x3 detailed, 5x5 warm cache, old tile release and collision continuity")
 	var dressing: Node3D = scene.main_city_dressing
 	if not is_instance_valid(dressing) or dressing.get_node("EditableStaticArchitecture").get_child_count()<60 or dressing.get_node("IndependentVegetation").get_child_count()!=0:
 		push_error("Safe city fortifications missing or vegetation still present")

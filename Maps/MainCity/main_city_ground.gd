@@ -1,7 +1,7 @@
 extends Node3D
 # Owner-approved terrain footprint. Geometry and spawn radius locked; materials may be recolored.
-const WALK_MESH_PATH := "res://Maps/MainCity/LockedWalkableGround.res"
-const COLLISION_PATH := "res://Maps/MainCity/LockedWalkableCollision.res"
+const STREAM = preload("res://Maps/MainCity/world_streamer.gd")
+const TILE_DIR := "res://Maps/MainCity/StreamTiles"
 const HORIZON_PATH := "res://Maps/MainCity/LockedForbiddenHorizon.res"
 const PLAY_LIMIT := 249.0
 const SPAWN_RADIUS := 18.0
@@ -10,35 +10,24 @@ const PATH_ROUND = preload("res://AssetUploads/MainCity/RockPath_Round_Wide.gltf
 var terrain_material: ShaderMaterial
 var stone_meshes: Dictionary = {}
 var rng := RandomNumberGenerator.new()
+var streamer: Node3D
+var path_filter:=Vector2i(-1,-1)
+var path_count:=0
 
 func _ready() -> void:
 	rng.randomize()
-	var assets: Dictionary = {}
-	if ResourceLoader.exists(WALK_MESH_PATH) and ResourceLoader.exists(COLLISION_PATH) and ResourceLoader.exists(HORIZON_PATH):
-		assets={"walk":load(WALK_MESH_PATH),"collision":load(COLLISION_PATH),"horizon":load(HORIZON_PATH)}
-		set_meta("prebaked_ground",true)
-	else:
-		# Editor/source checkout fallback; release builds bake before export.
-		assets=generate_locked_assets()
-		set_meta("prebaked_ground",false)
-	var walk:=MeshInstance3D.new()
-	walk.name="LockedWalkableGround"
-	walk.mesh=assets["walk"]
-	walk.set_surface_override_material(0,_mixed_ground_material())
-	walk.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(walk)
-	var body:=StaticBody3D.new()
-	body.name="WalkableCollision"
-	walk.add_child(body)
-	var collider:=CollisionShape3D.new()
-	collider.shape=assets["collision"]
-	body.add_child(collider)
+	terrain_material=_mixed_ground_material()
+	streamer=STREAM.new()
+	streamer.name="StreamedWalkableGround"
+	streamer.source=self
+	add_child(streamer)
 	var horizon:=MeshInstance3D.new()
 	horizon.name="LockedForbiddenHorizon"
-	horizon.mesh=assets["horizon"]
-	horizon.set_surface_override_material(0,_mixed_ground_material())
+	horizon.mesh=ResourceLoader.load(HORIZON_PATH) if ResourceLoader.exists(HORIZON_PATH) else generate_horizon()
+	horizon.set_surface_override_material(0,terrain_material)
 	horizon.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(horizon)
+	set_meta("prebaked_ground",ResourceLoader.exists(tile_path(Vector2i(5,5))) and ResourceLoader.exists(HORIZON_PATH))
 
 func _mixed_ground_material() -> ShaderMaterial:
 	var mat:=ShaderMaterial.new()
@@ -47,26 +36,49 @@ func _mixed_ground_material() -> ShaderMaterial:
 	mat.set_shader_parameter("japanese_orm",preload("res://Maps/JapaneseCity/Textures/asphalt_orm.jpg"))
 	return mat
 
-func generate_locked_assets() -> Dictionary:
-	terrain_material=_mixed_ground_material()
-	var ground:=SurfaceTool.new()
-	ground.begin(Mesh.PRIMITIVE_TRIANGLES)
-	ground.set_material(terrain_material)
-	for z in range(-250,250,50):
-		for x in range(-250,250,50):
-			ground.append_from(_tile_mesh(float(x),float(z),50.0,2.0),0,Transform3D.IDENTITY)
-	var walk:=ground.commit()
-	# The original continuous terrain alone is the walking collider; stone relief
-	# stays decorative, exactly as in the approved draft.
-	var collision:=walk.create_trimesh_shape()
+func chunk_id(pos: Vector3) -> Vector2i:
+	return Vector2i(clampi(floori((pos.x+250.0)/50.0),0,9),clampi(floori((pos.z+250.0)/50.0),0,9))
+
+func tile_path(id: Vector2i) -> String:
+	return "%s/tile_%d_%d.res"%[TILE_DIR,id.x,id.y]
+
+func collision_path(id: Vector2i) -> String:
+	return "%s/collision_%d_%d.res"%[TILE_DIR,id.x,id.y]
+
+func generate_stream_tile(id: Vector2i) -> Dictionary:
+	if terrain_material==null:
+		terrain_material=_mixed_ground_material()
+	var x: float=-250.0+float(id.x)*50.0
+	var z: float=-250.0+float(id.y)*50.0
+	var mesh:=_tile_mesh(x,z,50.0,2.0)
+	var collision:=mesh.create_trimesh_shape()
+	if stone_meshes.is_empty():
+		stone_meshes[0]=_extract_mesh(PATH_SQUARE)
+		stone_meshes[1]=_extract_mesh(PATH_ROUND)
 	var stones:=SurfaceTool.new()
 	stones.begin(Mesh.PRIMITIVE_TRIANGLES)
-	stone_meshes[0]=_extract_mesh(PATH_SQUARE)
-	stone_meshes[1]=_extract_mesh(PATH_ROUND)
 	var source: Mesh=stone_meshes[0]
 	stones.set_material(source.surface_get_material(0))
+	path_filter=id
+	path_count=0
 	_build_paths(stones)
-	stones.commit(walk)
+	path_filter=Vector2i(-1,-1)
+	if path_count>0:
+		stones.commit(mesh)
+	return {"mesh":mesh,"collision":collision}
+
+func load_stream_tile(id: Vector2i) -> Dictionary:
+	# Ignore the resource cache for the individual tile, so unloading really releases it.
+	if ResourceLoader.exists(tile_path(id)) and ResourceLoader.exists(collision_path(id)):
+		var mesh:=ResourceLoader.load(tile_path(id),"ArrayMesh",ResourceLoader.CACHE_MODE_IGNORE) as ArrayMesh
+		var shape:=ResourceLoader.load(collision_path(id),"ConcavePolygonShape3D",ResourceLoader.CACHE_MODE_IGNORE) as ConcavePolygonShape3D
+		if mesh!=null and shape!=null:
+			return {"mesh":mesh,"collision":shape}
+	return generate_stream_tile(id)
+
+func generate_horizon() -> ArrayMesh:
+	if terrain_material==null:
+		terrain_material=_mixed_ground_material()
 	var backdrop:=SurfaceTool.new()
 	backdrop.begin(Mesh.PRIMITIVE_TRIANGLES)
 	backdrop.set_material(terrain_material)
@@ -75,7 +87,42 @@ func generate_locked_assets() -> Dictionary:
 			if x>=-250 and x<250 and z>=-250 and z<250:
 				continue
 			backdrop.append_from(_tile_mesh(float(x),float(z),250.0,10.0,true),0,Transform3D.IDENTITY)
-	return {"walk":walk,"collision":collision,"horizon":backdrop.commit()}
+	return backdrop.commit()
+
+func _lod_vertex(st: SurfaceTool,p: Vector2) -> void:
+	st.set_color(_ground_color(p.x,p.y))
+	st.add_vertex(Vector3(p.x,_raw_height(p.x,p.y),p.y))
+
+func generate_proxy(id: Vector2i) -> ArrayMesh:
+	# 10m interior cells; 2m outer edges share the exact detailed tile boundary.
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_material(terrain_material)
+	var ox: float=-250.0+float(id.x)*50.0
+	var oz: float=-250.0+float(id.y)*50.0
+	for iz in range(5):
+		for ix in range(5):
+			var x: float=ox+float(ix)*10.0
+			var z: float=oz+float(iz)*10.0
+			var corners: Array[Vector2]=[Vector2(x,z),Vector2(x+10,z),Vector2(x+10,z+10),Vector2(x,z+10)]
+			var rim: Array[Vector2]=[]
+			for k in range(4):
+				var detail: bool=(k==0 and iz==0) or (k==1 and ix==4) or (k==2 and iz==4) or (k==3 and ix==0)
+				var steps:=5 if detail else 1
+				for j in range(steps):
+					rim.append(corners[k].lerp(corners[(k+1)%4],float(j)/float(steps)))
+			var mid:=Vector2(x+5,z+5)
+			for k in range(rim.size()):
+				_lod_vertex(st,mid)
+				_lod_vertex(st,rim[k])
+				_lod_vertex(st,rim[(k+1)%rim.size()])
+	st.index()
+	st.generate_normals()
+	return st.commit()
+
+func stream_at(pos: Vector3) -> void:
+	if is_instance_valid(streamer):
+		streamer.update_position(pos)
 
 func city_radius(x: float,z: float) -> float:
 	# An expanded west lobe accommodates a market twice the other districts.
@@ -122,7 +169,10 @@ func spawn_point() -> Vector3:
 	var radius := sqrt(rng.randf())*SPAWN_RADIUS
 	var x := cos(angle)*radius
 	var z := sin(angle)*radius
-	return Vector3(x,floor_y(x,z),z)
+	var spawn:=Vector3(x,floor_y(x,z),z)
+	if is_instance_valid(streamer):
+		streamer.prime(spawn)
+	return spawn
 
 func walk_position(wanted: Vector3,_previous: Vector3,jump_height: float=0.0) -> Vector3:
 	var x := clampf(wanted.x,-PLAY_LIMIT,PLAY_LIMIT)
@@ -219,6 +269,9 @@ func _extract_mesh(scene: PackedScene) -> Mesh:
 	return m
 
 func _path(stones: SurfaceTool,kind: int,x: float,z: float,angle: float,scale_size: float) -> void:
+	if path_filter.x>=0 and chunk_id(Vector3(x,0,z))!=path_filter:
+		return
+	path_count+=1
 	var mesh: Mesh=stone_meshes.get(kind)
 	var normal:=Vector3(floor_y(x-0.8,z)-floor_y(x+0.8,z),1.6,floor_y(x,z-0.8)-floor_y(x,z+0.8)).normalized()
 	var forward:=Vector3(sin(angle),0,cos(angle))
