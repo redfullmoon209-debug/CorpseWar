@@ -57,6 +57,10 @@ var move_id := -1
 var move_start := Vector2.ZERO
 var move_axis := Vector2.ZERO
 var pinch := 0.0
+var filtered_move_axis := Vector2.ZERO
+var orbit_pending := Vector2.ZERO
+var zoom_pending := 0.0
+var mouse_move_active := false
 var inventory_model: Node3D
 var inventory_yaw := 0.0
 var inventory_drag_id := -1
@@ -730,6 +734,10 @@ func reset_ui():
 	touches.clear()
 	move_id = -1
 	move_axis = Vector2.ZERO
+	filtered_move_axis = Vector2.ZERO
+	mouse_move_active = false
+	orbit_pending = Vector2.ZERO
+	zoom_pending = 0.0
 	pinch = 0.0
 
 func screen(title: String) -> VBoxContainer:
@@ -2997,6 +3005,10 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 	support_queue.clear()
 	core_combo = 0
 	move_axis = Vector2.ZERO
+	filtered_move_axis = Vector2.ZERO
+	mouse_move_active = false
+	orbit_pending = Vector2.ZERO
+	zoom_pending = 0.0
 	move_id = -1
 	touches.clear()
 	target_touch_start.clear()
@@ -3426,6 +3438,10 @@ func apply_gameplay_layout(extent: Vector2):
 	target_touch_start.clear()
 	move_id = -1
 	move_axis = Vector2.ZERO
+	filtered_move_axis = Vector2.ZERO
+	mouse_move_active = false
+	orbit_pending = Vector2.ZERO
+	zoom_pending = 0.0
 	pinch = 0.0
 	mouse_world_pending = false
 	mouse_orbit_active = false
@@ -3788,6 +3804,10 @@ func open_hud_menu(kind: int):
 	touches.clear()
 	target_touch_start.clear()
 	move_axis = Vector2.ZERO
+	filtered_move_axis = Vector2.ZERO
+	mouse_move_active = false
+	orbit_pending = Vector2.ZERO
+	zoom_pending = 0.0
 	move_id = -1
 	pinch = 0.0
 	hud_menu_kind = kind
@@ -5336,6 +5356,10 @@ func _open_trade_session(partner_name: String = "Test ally", partner: Node3D = n
 	page = 0
 	selected = -1
 	move_axis = Vector2.ZERO
+	filtered_move_axis = Vector2.ZERO
+	mouse_move_active = false
+	orbit_pending = Vector2.ZERO
+	zoom_pending = 0.0
 	move_id = -1
 	touches.clear()
 	pinch = 0.0
@@ -5871,6 +5895,10 @@ func toggle_bag():
 	touches.clear()
 	move_id = -1
 	move_axis = Vector2.ZERO
+	filtered_move_axis = Vector2.ZERO
+	mouse_move_active = false
+	orbit_pending = Vector2.ZERO
+	zoom_pending = 0.0
 	pinch = 0.0
 
 func equip_selected():
@@ -7135,7 +7163,7 @@ func run_speed_bonus() -> float:
 	return capped_stat("SPEED",maxf(support_value("SPEED")+equipment_stat("SPEED"),DASH_SPEED_PERCENT if dash_speed_remaining>0.0 else 0.0))
 
 func movement_input() -> Vector2:
-	var axis := move_axis
+	var axis := filtered_move_axis
 	axis += Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
 	if axis.length()>0.05 and tracker_focus:
 		set_tracker_focus(false)
@@ -8004,6 +8032,10 @@ func enter_player_death(attacker: String, source_type: String, damage: int):
 	player.position.y = leveling_preview.call("floor_y",player.position.x,player.position.z) if in_leveling_preview else 0.0
 	player.rotation.z = PI/2.0
 	move_axis = Vector2.ZERO
+	filtered_move_axis = Vector2.ZERO
+	mouse_move_active = false
+	orbit_pending = Vector2.ZERO
+	zoom_pending = 0.0
 	move_id = -1
 	touches.clear()
 	pinch = 0.0
@@ -8060,6 +8092,10 @@ func recover_player(destination: Vector3, fraction: float = 1.0, from_support: b
 	basic_cooldown = 0.0
 	dash_cooldown = 0.0
 	move_axis = Vector2.ZERO
+	filtered_move_axis = Vector2.ZERO
+	mouse_move_active = false
+	orbit_pending = Vector2.ZERO
+	zoom_pending = 0.0
 	move_id = -1
 	touches.clear()
 	update_death_ui()
@@ -8211,6 +8247,74 @@ func combat_tick(delta: float):
 	if status_time==0.0:
 		combat_status.text = ""
 
+# Touch ownership is fixed at press time. Joystick contacts never join camera gestures.
+func camera_touch_ids() -> Array:
+	var ids: Array = []
+	for id in touches:
+		if id != move_id:
+			ids.append(id)
+	return ids
+
+func reset_game_gestures():
+	touches.clear()
+	target_touch_start.clear()
+	move_id = -1
+	move_axis = Vector2.ZERO
+	filtered_move_axis = Vector2.ZERO
+	mouse_move_active = false
+	pinch = 0.0
+	orbit_pending = Vector2.ZERO
+	zoom_pending = 0.0
+	mouse_world_pending = false
+	mouse_orbit_active = false
+
+func joystick_drag_at(pos: Vector2):
+	if not is_instance_valid(stick):
+		return
+	var raw := ((pos-move_start)/(60.0*maxf(0.2,stick.scale.x))).limit_length()
+	var strength := raw.length()
+	const DEAD_ZONE := 0.085
+	move_axis = raw.normalized()*clampf((strength-DEAD_ZONE)/(1.0-DEAD_ZONE),0.0,1.0) if strength > DEAD_ZONE else Vector2.ZERO
+
+func refresh_camera_pinch():
+	var ids := camera_touch_ids()
+	pinch = 0.0
+	if ids.size() == 2:
+		var first: Vector2 = touches[ids[0]]
+		var second: Vector2 = touches[ids[1]]
+		pinch = first.distance_to(second)
+
+func queue_camera_orbit(relative: Vector2):
+	# Use logical viewport units so a swipe feels similar across device resolutions.
+	var extent := get_viewport().get_visible_rect().size
+	var factor := 720.0/maxf(360.0,minf(extent.x,extent.y))
+	orbit_pending += Vector2(relative.x*0.008,relative.y*0.005)*factor
+
+func advance_gesture_smoothing(delta: float):
+	var move_blend := 1.0-exp(-25.0*delta)
+	if move_axis.length_squared() < 0.000001:
+		filtered_move_axis = Vector2.ZERO
+	else:
+		filtered_move_axis = filtered_move_axis.lerp(move_axis,move_blend)
+	var blend := 1.0-exp(-24.0*delta)
+	var orbit_step := orbit_pending*blend
+	orbit_pending -= orbit_step
+	yaw = fposmod(yaw-orbit_step.x,TAU)
+	var new_pitch := pitch-orbit_step.y
+	pitch = clampf(new_pitch,0.12,1.2)
+	if new_pitch != pitch:
+		orbit_pending.y = 0.0
+	var zoom_step := zoom_pending*blend
+	zoom_pending -= zoom_step
+	var new_distance := distance+zoom_step
+	distance = clampf(new_distance,3.0,24.0)
+	if new_distance != distance:
+		zoom_pending = 0.0
+
+func _notification(what):
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		reset_game_gestures()
+
 func _input(event):
 	if not active:
 		return
@@ -8222,8 +8326,7 @@ func _input(event):
 		return
 	if bag.visible or hud_menu_open() or (is_instance_valid(target_shop) and target_shop.visible) or (is_instance_valid(target_whisper) and target_whisper.visible):
 		cancel_pointer_move()
-		mouse_world_pending = false
-		mouse_orbit_active = false
+		reset_game_gestures()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
@@ -8243,74 +8346,104 @@ func _input(event):
 		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
+			if touches.has(event.index):
+				return
 			if joystick_at(event.position):
-				set_tracker_focus(false)
-				cancel_pointer_move()
-				if move_id==-1:
-					touches[event.index]=event.position
-					move_id=event.index
-					move_start=event.position
+				if move_id == -1 and not mouse_move_active:
+					set_tracker_focus(false)
+					cancel_pointer_move()
+					move_id = event.index
+					move_start = event.position
+					move_axis = Vector2.ZERO
+					filtered_move_axis = Vector2.ZERO
+					touches[event.index] = event.position
+					# Prevent an existing camera tap from becoming click-to-walk.
+					target_touch_start.clear()
+					get_viewport().set_input_as_handled()
 				return
 			if is_instance_valid(hud_tracker) and hud_tracker.get_global_rect().has_point(event.position):
-				set_tracker_focus(true)
+				if move_id == -1 and not mouse_move_active:
+					set_tracker_focus(true)
 				return
 			if target_ui_at(event.position):
 				return
-			cancel_pointer_move()
+			var ids := camera_touch_ids()
+			if ids.size() >= 2:
+				return
 			touches[event.index] = event.position
-			target_touch_start[event.index] = event.position
-			if joystick_at(event.position) and move_id == -1 and touches.size()==1:
-				move_id = event.index
-				move_start = event.position
-			if touches.size()>=2:
+			if ids.is_empty() and move_id == -1 and not mouse_move_active:
+				target_touch_start[event.index] = event.position
+				cancel_pointer_move()
+			else:
 				target_touch_start.clear()
-				if touches.size()==2 and move_id==-1:
-					var vals := touches.values()
-					pinch = vals[0].distance_to(vals[1])
+			if ids.size() == 1:
+				refresh_camera_pinch()
+			get_viewport().set_input_as_handled()
 		else:
-			if event.index!=move_id and target_touch_start.has(event.index) and event.position.distance_to(target_touch_start[event.index])<=12.0:
-				click_world(event.position,false)
+			if not touches.has(event.index):
+				return
+			var is_move := event.index == move_id
+			var is_tap := not is_move and move_id == -1 and not mouse_move_active and target_touch_start.has(event.index) and event.position.distance_to(target_touch_start[event.index]) <= 12.0
 			target_touch_start.erase(event.index)
 			touches.erase(event.index)
-			pinch = 0.0
-			if event.index == move_id:
+			if is_move:
 				move_id = -1
 				move_axis = Vector2.ZERO
+				filtered_move_axis = Vector2.ZERO
+			else:
+				# Rebase only when a camera contact leaves, not when the joystick leaves.
+				refresh_camera_pinch()
+			if is_tap and not event.canceled and not target_ui_at(event.position):
+				click_world(event.position,false)
+			get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag:
 		if not touches.has(event.index):
 			return
-		var was_tap := target_touch_start.has(event.index)
-		if was_tap and event.position.distance_to(target_touch_start[event.index])>12.0:
-			target_touch_start.erase(event.index)
+		var previous: Vector2 = touches[event.index]
 		touches[event.index] = event.position
 		if event.index == move_id:
-			move_axis = ((event.position-move_start)/(60.0*maxf(0.2,stick.scale.x))).limit_length()
-		elif touches.size()==1 or (touches.size()==2 and move_id!=-1):
+			joystick_drag_at(event.position)
+			get_viewport().set_input_as_handled()
+			return
+		var ids := camera_touch_ids()
+		if ids.size() == 1:
+			if target_touch_start.has(event.index) and event.position.distance_to(target_touch_start[event.index]) > 12.0:
+				target_touch_start.erase(event.index)
 			if not target_touch_start.has(event.index):
-				yaw -= event.relative.x*0.008
-				pitch = clampf(pitch-event.relative.y*0.005,0.12,1.2)
-		if touches.size()==2 and move_id==-1:
-			var vals := touches.values()
-			var d: float = vals[0].distance_to(vals[1])
-			if pinch>0.0:
-				distance = clampf(distance-(d-pinch)*0.025,3,24)
+				queue_camera_orbit(event.position-previous)
+		elif ids.size() == 2:
+			var first: Vector2 = touches[ids[0]]
+			var second: Vector2 = touches[ids[1]]
+			var d := first.distance_to(second)
+			if pinch > 0.0:
+				var extent := get_viewport().get_visible_rect().size
+				zoom_pending -= (d-pinch)*0.025*720.0/maxf(360.0,minf(extent.x,extent.y))
 			pinch = d
+		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion:
 		if event.device==-1:
 			return
+		if mouse_move_active:
+			joystick_drag_at(event.position)
 		if mouse_world_pending and event.position.distance_to(mouse_world_press)>12.0:
 			mouse_world_pending = false
 		if mouse_orbit_active:
-			yaw -= event.relative.x*0.008
-			pitch = clampf(pitch-event.relative.y*0.005,0.12,1.2)
+			queue_camera_orbit(event.relative)
 	elif event is InputEventMouseButton:
 		if event.device==-1:
 			return
 		if event.button_index==MOUSE_BUTTON_LEFT:
 			if event.pressed:
 				if joystick_at(event.position):
-					set_tracker_focus(false)
-					mouse_world_pending=false
+					if move_id == -1:
+						set_tracker_focus(false)
+						cancel_pointer_move()
+						mouse_move_active = true
+						move_start = event.position
+						move_axis = Vector2.ZERO
+						filtered_move_axis = Vector2.ZERO
+						mouse_world_pending = false
+						get_viewport().set_input_as_handled()
 					return
 				if is_instance_valid(hud_tracker) and hud_tracker.get_global_rect().has_point(event.position):
 					set_tracker_focus(true)
@@ -8319,6 +8452,12 @@ func _input(event):
 				mouse_world_pending = not target_ui_at(event.position)
 				mouse_world_press = event.position
 			else:
+				if mouse_move_active:
+					mouse_move_active = false
+					move_axis = Vector2.ZERO
+					filtered_move_axis = Vector2.ZERO
+					get_viewport().set_input_as_handled()
+					return
 				if mouse_world_pending and event.position.distance_to(mouse_world_press)<=12.0:
 					click_world(event.position,true)
 				mouse_world_pending = false
@@ -8328,9 +8467,9 @@ func _input(event):
 				mouse_world_pending = false
 		elif event.pressed and not target_ui_at(event.position):
 			if event.button_index==MOUSE_BUTTON_WHEEL_UP:
-				distance = maxf(3,distance-1)
+				zoom_pending -= 1.0
 			elif event.button_index==MOUSE_BUTTON_WHEEL_DOWN:
-				distance = minf(24,distance+1)
+				zoom_pending += 1.0
 
 func _process(delta):
 	refresh_responsive_layout()
@@ -8345,6 +8484,7 @@ func _process(delta):
 	hunt_tick(delta)
 	if hud_editing:
 		return
+	advance_gesture_smoothing(delta)
 	if player_dead:
 		death_tick(delta)
 		avatar_update_animation(delta,0.0)
@@ -8387,7 +8527,7 @@ func _process(delta):
 		player.position += direction*lerpf(2.5,7.0,axis.length())*(1.0+(float(survival.get("mount_speed",0)) if riding else lerpf(capped_stat("SPEED",support_value("SPEED")+equipment_stat("SPEED")),run_speed_bonus(),axis.length()))/100.0)*delta
 		player.position.x = clampf(player.position.x,-map_walk_limit(),map_walk_limit())
 		player.position.z = clampf(player.position.z,-map_walk_limit(),map_walk_limit())
-		player.rotation.y = atan2(direction.x,direction.z)
+		player.rotation.y = lerp_angle(player.rotation.y,atan2(direction.x,direction.z),1.0-exp(-22.0*delta))
 		walk_phase += delta*10.0
 		for i in range(2):
 			legs[i].rotation.x = sin(walk_phase+i*PI)*0.55
@@ -8409,7 +8549,7 @@ func _process(delta):
 			jump_height = sin(clampf(motion_elapsed/motion_duration,0.0,1.0)*PI)*motion_height
 		player.position = leveling_preview.call("walk_position",player.position,old_walk_pos,jump_height)
 	avatar_update_animation(delta,axis.length())
-	knob.position = Vector2(46,46)+move_axis*44
+	knob.position = Vector2(46,46)+filtered_move_axis*44
 	update_camera()
 
 func update_camera():
@@ -8870,6 +9010,10 @@ func open_city_picker(id := -1, from_bag := false):
 	cancel_revive()
 	cancel_pointer_move()
 	move_axis=Vector2.ZERO
+	filtered_move_axis = Vector2.ZERO
+	mouse_move_active = false
+	orbit_pending = Vector2.ZERO
+	zoom_pending = 0.0
 	move_id=-1
 	touches.clear()
 	target_touch_start.clear()
@@ -9777,6 +9921,10 @@ func begin_hud_editor():
 	cancel_pointer_move()
 	cancel_revive()
 	move_axis=Vector2.ZERO
+	filtered_move_axis = Vector2.ZERO
+	mouse_move_active = false
+	orbit_pending = Vector2.ZERO
+	zoom_pending = 0.0
 	move_id=-1
 	touches.clear()
 	target_touch_start.clear()
@@ -9966,6 +10114,10 @@ func set_tracker_focus(on: bool):
 	tracker_focus=on
 	if on:
 		move_axis=Vector2.ZERO
+		filtered_move_axis = Vector2.ZERO
+		mouse_move_active = false
+		orbit_pending = Vector2.ZERO
+		zoom_pending = 0.0
 		if move_id>=0:
 			touches.erase(move_id)
 			target_touch_start.erase(move_id)
