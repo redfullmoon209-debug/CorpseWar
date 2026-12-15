@@ -1850,6 +1850,8 @@ func mesh(parent: Node3D, size: Vector3, pos: Vector3, color: Color, sphere := f
 	m.position = pos
 	return m
 
+const BOSS_TEST_VISUAL = preload("res://Maps/BossDungeon/boss_test_visual.gd")
+
 func refresh_weapon_model():
 	if not is_instance_valid(player) or arms.size()<2:
 		return
@@ -1862,6 +1864,18 @@ func refresh_weapon_model():
 		if old!=null:
 			arm.remove_child(old)
 			old.queue_free()
+	if in_tiger_dungeon and gm_sandbox_mode:
+		var holder:=Node3D.new()
+		holder.name="HeldWeapon"
+		arms[0].add_child(holder)
+		var sword: Node3D=BOSS_TEST_VISUAL.red_sword()
+		if sword!=null:
+			holder.add_child(sword)
+			BOSS_TEST_VISUAL.fit_sword(sword)
+			if is_instance_valid(avatar_skeleton):
+				attach_imported_weapon(holder,0)
+			return
+		holder.queue_free()
 	var item := item_name(equipped.get("Right weapon",""))
 	if item.is_empty() or not can_equip_weapon(item):
 		return
@@ -3089,6 +3103,7 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 			tiger_dungeon=preload("res://Maps/BossDungeon/tiger_temple_dungeon.gd").new()
 			tiger_dungeon.name="TigerTempleDungeon"
 			training_map.add_child(tiger_dungeon)
+			spawn_tiger_test_bosses()
 			for child in old_world.get_children():
 				if child is WorldEnvironment:
 					field_environment=child.environment
@@ -3156,6 +3171,7 @@ func switch_training_map(enter: bool, arena: bool = false, frontier: bool = fals
 			player.rotation.y = PI
 			yaw = 0.0
 	recent_combat = 0.0
+	refresh_weapon_model()
 	refresh_target_panel()
 	refresh_target_map()
 	apply_device_graphics()
@@ -3199,6 +3215,34 @@ func constrain_obsidian_walk(previous: Vector3 = Vector3.ZERO):
 	flat_pos = flat_pos.limit_length(19.0)
 	player.position.x = flat_pos.x
 	player.position.z = flat_pos.y
+
+func spawn_tiger_test_bosses() -> void:
+	var positions: Array[Vector3]=[Vector3(-16,0,-8),Vector3(16,0,-8),Vector3(0,0,-21)]
+	var names: Array[String]=["บอสพิษเขียว","บอสลาวา","บอสปีก"]
+	for i in range(3):
+		spawn_mob(positions[i],10,1.0,true)
+		var mob: Node3D=combat_mobs.back()
+		mob.name="TigerTestBoss%d"%i
+		for child in mob.get_children():
+			if child is MeshInstance3D and child.name!="AttackWarning":
+				mob.remove_child(child)
+				child.queue_free()
+		var visual:=BOSS_TEST_VISUAL.new()
+		visual.name="BossVisual"
+		mob.add_child(visual)
+		if not visual.setup(i):
+			push_warning("Boss model import failed: "+str(i))
+			continue
+		mob.set_meta("title",names[i])
+		mob.set_meta("max_hp",1000000)
+		mob.set_meta("hp",1000000)
+		mob.set_meta("test_boss_height",float(visual.target_height))
+		mob.set_meta("test_boss_kind",i)
+		mob.set_meta("attack_damage",8+i*2)
+		var label:=mob.get_node("CombatHP") as Label3D
+		label.position.y=float(visual.target_height)+0.45
+		label.text=names[i]+"  1000000/1000000"
+		label.modulate=Color("#ffe3a1")
 
 func spawn_training_dummy(pos: Vector3, title: String, defense: float, chem_def: float, boss: bool):
 	spawn_mob(pos,10 if boss else 0,1.35 if boss else 1.0,true)
@@ -6795,9 +6839,9 @@ func pick_world_target(pos: Vector2) -> Node3D:
 			continue
 		var fallen := target_is_player(unit) and float(unit.get_meta("hp",0.0))<=0.0
 		var scale_factor := unit.global_transform.basis.get_scale().y
-		var height := 0.65 if fallen else 2.15*scale_factor
-		var width := 1.6 if fallen else 0.72*scale_factor
-		var depth_extent := 0.48*scale_factor
+		var height := 0.65 if fallen else float(unit.get_meta("test_boss_height",2.15*scale_factor))
+		var width := 1.6 if fallen else float(unit.get_meta("test_boss_height",2.15*scale_factor))*0.34
+		var depth_extent := float(unit.get_meta("test_boss_height",2.15*scale_factor))*0.23
 		var minimum := Vector2(INF,INF)
 		var maximum := Vector2(-INF,-INF)
 		for x in [-width,width]:
@@ -8215,6 +8259,12 @@ func mob_combat_tick(delta: float):
 	if player_dead:
 		return
 	for mob in combat_mobs:
+		if in_tiger_dungeon and is_live_mob(mob) and mob.has_meta("test_boss_kind"):
+			var visual:=mob.get_node_or_null("BossVisual") as Node3D
+			if is_instance_valid(visual) and bool(visual.call("step_attack",delta,player.global_position)):
+				if horizontal_distance(player.position,mob.position)<=5.0:
+					receive_player_damage(float(mob.get_meta("attack_damage")),str(mob.get_meta("title")),"monster",{},int(mob.get_meta("test_boss_kind"))==0)
+			continue
 		if not is_live_mob(mob) or bool(mob.get_meta("practice",false)):
 			continue
 		for key in ["root","stun"]:
