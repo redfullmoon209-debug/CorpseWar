@@ -7,7 +7,6 @@ const DIR = "res://Maps/JapaneseCity/Textures/"
 
 func _ready() -> void:
 	_palette()
-	_bus(Vector3(-5.5,0.0,-26.0))
 	_traffic_light(Vector3(-12.3,0.18,-12.3),0.0)
 	_traffic_light(Vector3(12.3,0.18,12.3),PI)
 	_traffic_light(Vector3(12.3,0.18,-12.3),-PI/2.0)

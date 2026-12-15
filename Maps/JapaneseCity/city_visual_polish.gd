@@ -2,9 +2,14 @@ extends Node3D
 # Visual-only environment upgrade. No gameplay, collision, camera or NPCs.
 const WEATHER = preload("res://Maps/JapaneseCity/city_weathered_surface.gdshader")
 const STREET = preload("res://Maps/JapaneseCity/StreetDetails/street_story.gd")
+const VEHICLES = preload("res://Maps/JapaneseCity/Vehicles/vehicle_kit.gd")
 var material_cache: Dictionary = {}
 
 func _ready() -> void:
+	var vehicles := VEHICLES.new()
+	vehicles.name = "UnbrandedVehicleKit"
+	add_child(vehicles)
+	vehicles.install(self)
 	var geometry := get_node_or_null("Geometry")
 	if geometry != null:
 		_polish_geometry(geometry)
