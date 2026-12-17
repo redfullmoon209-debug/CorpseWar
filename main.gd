@@ -116,7 +116,8 @@ var progression_guides: Dictionary = {}
 var side_level := 0
 var side_kills := 0
 var side_claimed: Dictionary = {}
-const FACTION_UNLOCK_LEVEL := 18
+const CLASS_UNLOCK_LEVEL := 15
+const FACTION_UNLOCK_LEVEL := 15
 const GUILD_CREATE_LEVEL := 22
 var character_faction := ""
 var hunt_data: Dictionary = {}
@@ -363,108 +364,7 @@ const ENDGAME_CDR_CAP := [20.0,20.0,25.0,40.0,50.0]
 # EXP reward and mob HP never scale to player equipment or damage. No buff, party or AOE bonuses in baseline.
 # Lv101-1000 remain locked. Retain the original Lv1-400 EXP curve and extend monotonically.
 # Index 0 = Lv.1 -> 2; Lv.1000 has no next level. Post-launch timing is provisional.
-const EXP_TABLE := [
-	450, 525, 600, 675, 750, 825, 900, 975, 1050, 1655,
-	2815, 2865, 2920, 2975, 3025, 3080, 3135, 3185, 3240, 8280,
-	11815, 12040, 12265, 12490, 12710, 12935, 13160, 13385, 13610, 38640,
-	51840, 54000, 56160, 58320, 79490, 82945, 86400, 89855, 93310, 99360,
-	123785, 126135, 128480, 130825, 133175, 135520, 137865, 140215, 142560, 242880,
-	292585, 298135, 303680, 309225, 314775, 320320, 325865, 331415, 336960, 574080,
-	675200, 688000, 700800, 713600, 726400, 739200, 752000, 764800, 777600, 1324800,
-	1530455, 1559465, 1588480, 1617495, 1646505, 1675520, 1704535, 1733545, 1762560, 3002880,
-	3421015, 3485865, 3550720, 3615575, 3680425, 3745280, 3810135, 3874985, 3939840, 6712320,
-	7562240, 7705600, 7848960, 7992320, 8135680, 8279040, 8422400, 8565760, 8709120, 8907750,
-	9110745, 9318105, 9529830, 9745920, 9966375, 10191200, 10420385, 10653940, 10891855, 11134140,
-	11380790, 11631805, 11887185, 12146930, 12411040, 12679520, 12952360, 13229570, 13511140, 13797080,
-	14087385, 14382055, 14681090, 14984490, 15292255, 15604385, 15920885, 16241745, 16566975, 16896565,
-	17230525, 17569395, 17913720, 18264050, 18620930, 18984900, 19355965, 19735215, 20123195, 20519910,
-	20926445, 21342800, 21770615, 22208800, 22658990, 23121185, 23596475, 24084865, 24586895, 25103655,
-	25635155, 26181930, 26744530, 27323500, 27919385, 28532735, 29164095, 29814005, 30483010, 31171665,
-	31880510, 32609545, 33359860, 34132000, 34925970, 35742860, 36582670, 37447035, 38334860, 39247790,
-	40185820, 41150045, 42140465, 43157620, 44202605, 45275420, 46376610, 47506720, 48666300, 49855890,
-	51076040, 52327295, 53610200, 54925300, 56273140, 57654265, 59068680, 60517470, 62001185, 63519825,
-	65074480, 66665150, 68293470, 69958355, 71661435, 73402710, 75183280, 77003135, 78862830, 80763445,
-	82704990, 84688005, 86713040, 88780640, 90891345, 93045705, 95244270, 97487575, 99776175, 102110610,
-	104491430, 106918635, 109393315, 111916010, 114486730, 117106560, 119775500, 122495190, 125264540, 128085180,
-	130957115, 133881440, 136858145, 139887785, 142971445, 146109130, 149301385, 152548750, 155851775, 159211010,
-	162626990, 166100270, 169631395, 173220905, 176869350, 180577275, 184344675, 188172650, 192061745, 196011950,
-	200024365, 204098990, 208237460, 212438685, 216704295, 221034300, 225429785, 229890755, 234417750, 239011865,
-	243673100, 248402000, 253199110, 258064975, 263000145, 268005160, 273080570, 278226915, 283444750, 288734610,
-	294097050, 299532065, 305040750, 310623645, 316280750, 322013165, 327820880, 333705540, 339666050, 345704045,
-	351819525, 358013590, 364286230, 370637990, 377069970, 383582170, 390175125, 396849390, 403605505, 410444020,
-	417365475, 424370425, 431459410, 438632975, 445891665, 453236030, 460666065, 468182865, 475786975, 483478395,
-	491258215, 499126435, 507084690, 515131895, 523269685, 531498060, 539818105, 548229825, 556733770, 565331025,
-	574021590, 582806015, 591684845, 600658620, 609727890, 618893205, 628155100, 637514130, 646970840, 656525770,
-	666179470, 675931940, 685784265, 695737000, 705790140, 715944780, 726200915, 736560180, 747021495, 757586485,
-	768255160, 779028600, 789906815, 800890350, 811980290, 823176635, 834479940, 845890740, 857409590, 869037030,
-	880773605, 892619865, 904576350, 916643610, 928822190, 941112635, 953514945, 966030215, 978658985, 991401255,
-	1004258120, 1017229580, 1030317270, 1043520100, 1056839705, 1070276090, 1083830340, 1097502455, 1111292990, 1125203025,
-	1139232565, 1153382155, 1167652345, 1182043675, 1196556690, 1211191945, 1225949970, 1240831325, 1255836550, 1270966190,
-	1286220795, 1301600355, 1317105975, 1332738190, 1348497005, 1364383510, 1380397705, 1396541225, 1412812980, 1429214610,
-	1445746115, 1462408585, 1479202015, 1496126955, 1513184500, 1530374645, 1547697935, 1565154915, 1582746140, 1600472145,
-	1618333480, 1636330690, 1654464325, 1672734920, 1691143035, 1709689205, 1728373430, 1747196805, 1766159880, 1785262645,
-	1804506200, 1823890540, 1843417305, 1863085400, 1882896465, 1902850500, 1922948595, 1943190750, 1963577510,
-	1984108270, 2004783030, 2025601790, 2046564550, 2067671310, 2088922070, 2110316830, 2131855590, 2153538350, 2175365110,
-	2197335870, 2219450630, 2241709390, 2264112150, 2286658910, 2309349670, 2332184430, 2355163190, 2378285950, 2401552710,
-	2424963470, 2448518230, 2472216990, 2496059750, 2520046510, 2544177270, 2568452030, 2592870790, 2617433550, 2642140310,
-	2666991070, 2691985830, 2717124590, 2742407350, 2767834110, 2793404870, 2819119630, 2844978390, 2870981150, 2897127910,
-	2923418670, 2949853430, 2976432190, 3003154950, 3030021710, 3057032470, 3084187230, 3111485990, 3138928750, 3166515510,
-	3194246270, 3222121030, 3250139790, 3278302550, 3306609310, 3335060070, 3363654830, 3392393590, 3421276350, 3450303110,
-	3479473870, 3508788630, 3538247390, 3567850150, 3597596910, 3627487670, 3657522430, 3687701190, 3718023950, 3748490710,
-	3779101470, 3809856230, 3840754990, 3871797750, 3902984510, 3934315270, 3965790030, 3997408790, 4029171550, 4061078310,
-	4093129070, 4125323830, 4157662590, 4190145350, 4222772110, 4255542870, 4288457630, 4321516390, 4354719150, 4388065910,
-	4421556670, 4455191430, 4488970190, 4522892950, 4556959710, 4591170470, 4625525230, 4660023990, 4694666750, 4729453510,
-	4764384270, 4799459030, 4834677790, 4870040550, 4905547310, 4941198070, 4976992830, 5012931590, 5049014350, 5085241110,
-	5121611870, 5158126630, 5194785390, 5231588150, 5268534910, 5305625670, 5342860430, 5380239190, 5417761950, 5455428710,
-	5493239470, 5531194230, 5569292990, 5607535750, 5645922510, 5684453270, 5723128030, 5761946790, 5800909550, 5840016310,
-	5879267070, 5918661830, 5958200590, 5997883350, 6037710110, 6077680870, 6117795630, 6158054390, 6198457150, 6239003910,
-	6279694670, 6320529430, 6361508190, 6402630950, 6443897710, 6485308470, 6526863230, 6568561990, 6610404750, 6652391510,
-	6694522270, 6736797030, 6779215790, 6821778550, 6864485310, 6907336070, 6950330830, 6993469590, 7036752350, 7080179110,
-	7123749870, 7167464630, 7211323390, 7255326150, 7299472910, 7343763670, 7388198430, 7432777190, 7477499950, 7522366710,
-	7567377470, 7612532230, 7657830990, 7703273750, 7748860510, 7794591270, 7840466030, 7886484790, 7932647550, 7978954310,
-	8025405070, 8071999830, 8118738590, 8165621350, 8212648110, 8259818870, 8307133630, 8354592390, 8402195150, 8449941910,
-	8497832670, 8545867430, 8594046190, 8642368950, 8690835710, 8739446470, 8788201230, 8837099990, 8886142750, 8935329510,
-	8984660270, 9034135030, 9083753790, 9133516550, 9183423310, 9233474070, 9283668830, 9334007590, 9384490350, 9435117110,
-	9485887870, 9536802630, 9587861390, 9639064150, 9690410910, 9741901670, 9793536430, 9845315190, 9897237950, 9949304710,
-	10001515470, 10053870230, 10106368990, 10159011750, 10211798510, 10264729270, 10317804030, 10371022790, 10424385550, 10477892310,
-	10531543070, 10585337830, 10639276590, 10693359350, 10747586110, 10801956870, 10856471630, 10911130390, 10965933150, 11020879910,
-	11075970670, 11131205430, 11186584190, 11242106950, 11297773710, 11353584470, 11409539230, 11465637990, 11521880750, 11578267510,
-	11634798270, 11691473030, 11748291790, 11805254550, 11862361310, 11919612070, 11977006830, 12034545590, 12092228350, 12150055110,
-	12208025870, 12266140630, 12324399390, 12382802150, 12441348910, 12500039670, 12558874430, 12617853190, 12676975950, 12736242710,
-	12795653470, 12855208230, 12914906990, 12974749750, 13034736510, 13094867270, 13155142030, 13215560790, 13276123550, 13336830310,
-	13397681070, 13458675830, 13519814590, 13581097350, 13642524110, 13704094870, 13765809630, 13827668390, 13889671150, 13951817910,
-	14014108670, 14076543430, 14139122190, 14201844950, 14264711710, 14327722470, 14390877230, 14454175990, 14517618750, 14581205510,
-	14644936270, 14708811030, 14772829790, 14836992550, 14901299310, 14965750070, 15030344830, 15095083590, 15159966350, 15224993110,
-	15290163870, 15355478630, 15420937390, 15486540150, 15552286910, 15618177670, 15684212430, 15750391190, 15816713950, 15883180710,
-	15949791470, 16016546230, 16083444990, 16150487750, 16217674510, 16285005270, 16352480030, 16420098790, 16487861550, 16555768310,
-	16623819070, 16692013830, 16760352590, 16828835350, 16897462110, 16966232870, 17035147630, 17104206390, 17173409150, 17242755910,
-	17312246670, 17381881430, 17451660190, 17521582950, 17591649710, 17661860470, 17732215230, 17802713990, 17873356750, 17944143510,
-	18015074270, 18086149030, 18157367790, 18228730550, 18300237310, 18371888070, 18443682830, 18515621590, 18587704350, 18659931110,
-	18732301870, 18804816630, 18877475390, 18950278150, 19023224910, 19096315670, 19169550430, 19242929190, 19316451950, 19390118710,
-	19463929470, 19537884230, 19611982990, 19686225750, 19760612510, 19835143270, 19909818030, 19984636790, 20059599550, 20134706310,
-	20209957070, 20285351830, 20360890590, 20436573350, 20512400110, 20588370870, 20664485630, 20740744390, 20817147150, 20893693910,
-	20970384670, 21047219430, 21124198190, 21201320950, 21278587710, 21355998470, 21433553230, 21511251990, 21589094750, 21667081510,
-	21745212270, 21823487030, 21901905790, 21980468550, 22059175310, 22138026070, 22217020830, 22296159590, 22375442350, 22454869110,
-	22534439870, 22614154630, 22694013390, 22774016150, 22854162910, 22934453670, 23014888430, 23095467190, 23176189950, 23257056710,
-	23338067470, 23419222230, 23500520990, 23581963750, 23663550510, 23745281270, 23827156030, 23909174790, 23991337550, 24073644310,
-	24156095070, 24238689830, 24321428590, 24404311350, 24487338110, 24570508870, 24653823630, 24737282390, 24820885150, 24904631910,
-	24988522670, 25072557430, 25156736190, 25241058950, 25325525710, 25410136470, 25494891230, 25579789990, 25664832750, 25750019510,
-	25835350270, 25920825030, 26006443790, 26092206550, 26178113310, 26264164070, 26350358830, 26436697590, 26523180350, 26609807110,
-	26696577870, 26783492630, 26870551390, 26957754150, 27045100910, 27132591670, 27220226430, 27308005190, 27395927950, 27483994710,
-	27572205470, 27660560230, 27749058990, 27837701750, 27926488510, 28015419270, 28104494030, 28193712790, 28283075550, 28372582310,
-	28462233070, 28552027830, 28641966590, 28732049350, 28822276110, 28912646870, 29003161630, 29093820390, 29184623150, 29275569910,
-	29366660670, 29457895430, 29549274190, 29640796950, 29732463710, 29824274470, 29916229230, 30008327990, 30100570750, 30192957510,
-	30285488270, 30378163030, 30470981790, 30563944550, 30657051310, 30750302070, 30843696830, 30937235590, 31030918350, 31124745110,
-	31218715870, 31312830630, 31407089390, 31501492150, 31596038910, 31690729670, 31785564430, 31880543190, 31975665950, 32070932710,
-	32166343470, 32261898230, 32357596990, 32453439750, 32549426510, 32645557270, 32741832030, 32838250790, 32934813550, 33031520310,
-	33128371070, 33225365830, 33322504590, 33419787350, 33517214110, 33614784870, 33712499630, 33810358390, 33908361150, 34006507910,
-	34104798670, 34203233430, 34301812190, 34400534950, 34499401710, 34598412470, 34697567230, 34796865990, 34896308750, 34995895510,
-	35095626270, 35195501030, 35295519790, 35395682550, 35495989310, 35596440070, 35697034830, 35797773590, 35898656350, 35999683110,
-	36100853870, 36202168630, 36303627390, 36405230150, 36506976910, 36608867670, 36710902430, 36813081190, 36915403950, 37017870710,
-	37120481470, 37223236230, 37326134990, 37429177750, 37532364510, 37635695270, 37739170030, 37842788790, 37946551550, 38050458310,
-	38154509070, 38258703830, 38363042590, 38467525350, 38572152110, 38676922870, 38781837630, 38886896390, 38992099150, 39097445910,
-	39202936670, 39308571430, 39414350190, 39520272950, 39626339710, 39732550470, 39838905230, 39945403990, 40052046750, 40158833510
-]
+# Patch 1 EXP uses a formula; future-patch tables are not loaded.
 # Growth rows: beginner, Striker, Ranger, Catalyst, Specialist (STR, STA, INT, DEX, AGI).
 # Same base attributes for all classes. Weapon style, reach and skills determine combat output.
 const ATTRIBUTE_GROWTH := [[0.55,0.55,0.55,0.35,0.35],[0.85,0.85,0.85,0.55,0.55],[0.85,0.85,0.85,0.55,0.55],[0.85,0.85,0.85,0.55,0.55],[0.85,0.85,0.85,0.55,0.55]]
@@ -494,6 +394,8 @@ const CORE_SKILL_MAX_AT_LEVEL := 55
 var sp_awarded_level := 1
 var core_skill_rank := 0
 const CORE_JOB_NAMES := ["Survivor","Striker","Ranger","Catalyst","Specialist"]
+# Keep legacy asset identifiers until models and item catalogs are migrated.
+const PATCH1_JOB_DISPLAY := ["ผู้พเนจร","นักรบอสูร","พรานสายลม","จอมอาคมไพร","ผู้เรียกวิญญาณ"]
 const CORE_PRICES := {1:500,3:2500,5:10000}
 const CORE_ELITE_CHANCE := 0.01
 const CORE_BOSS_CHANCE := 0.02
@@ -616,7 +518,7 @@ var death_notice: Label
 var mob_tick_accumulator := 0.0
 var combat_health_label: Label
 var support_status: Label
-const SKILL_JOBS := [["เริ่มต้น","Starter","初始"],["Striker","Striker","Striker"],["Ranger","Ranger","Ranger"],["Catalyst","Catalyst","Catalyst"],["Specialist","Specialist","Specialist"]]
+const SKILL_JOBS := [["ผู้พเนจร","Wanderer","游历者"],["นักรบอสูร","Beast Warrior","兽战士"],["พรานสายลม","Wind Hunter","风猎手"],["จอมอาคมไพร","Forest Mage","森法师"],["ผู้เรียกวิญญาณ","Spirit Caller","唤灵者"]]
 # Imported from NexTgenLeo 5defc188aa188ce10d155034966fb36f24aadf17: data/balance.json and data/nextgen_class_design.json.
 const SOURCE_CLASS_DESIGN := {"version":1,"progression":{"beginner_until":10,"class_unlock_level":10,"launch_level_cap":100,"planned_level_cap":1000,"require_unequip":true,"manual_stat_allocation":false},"classes":[{"id":"Striker","paths":{"AOE":"greatsword","Single":"dual_swords"}},{"id":"Catalyst","paths":{"AOE":"bottle_lighter","Single":"dual_chemical_bottles"},"single_weapon_provisional":true},{"id":"Ranger","paths":{"AOE":"two_handed_gun","Single":"dual_guns"}},{"id":"Specialist","paths":{"AOE":"energy_hammer","Single":"mechanical_gauntlets"},"support":true}],"branches":{"ids":["DMG","DEF"],"mixed_allocation":true},"sp":{"pve_only":true},"pp":{"pvp_multiplier":1,"pve_weakness_multiplier":0.2,"defense_pvp_only":true},"slots":{"attack_total":7,"attack_free":3,"buffs_separate":true},"ui":{"reference":[960,540],"window":[5,73.5,710,393],"languages":["th","en","zh"],"opacity":0.8,"inventory":{"total":400,"free":200},"skill_split":[40,60],"skill_vertical_split":[80,20]},"implementation_status":"design_contract_only; runtime migration and testing pending"}
 const SOURCE_WEAPONS := {"sword":{"name":"ดาบเริ่มต้น","price":80,"sell":20,"stack":1,"kind":"equipment","slot":"weapon","icon":"/","rarity":"Rare","profession":"Red","weapon_type":1,"compatible":[],"tier":1},"spear":{"name":"ทวน","price":80,"sell":20,"stack":1,"kind":"equipment","slot":"weapon","icon":"W","rarity":"Rare","profession":"Red","weapon_type":1,"compatible":[],"tier":1},"dual_sword":{"name":"ดาบคู่ · มือขวา","price":80,"sell":20,"stack":1,"kind":"equipment","slot":"weapon","icon":"W","rarity":"Rare","profession":"Red","weapon_type":2,"compatible":["offhand_blade"],"tier":1},"greatsword":{"name":"ดาบใหญ่","price":80,"sell":20,"stack":1,"kind":"equipment","slot":"weapon","icon":"W","rarity":"Rare","profession":"Red","weapon_type":1,"compatible":[],"tier":1},"dual_pistol":{"name":"ปืนคู่ · มือขวา","price":80,"sell":20,"stack":1,"kind":"equipment","slot":"weapon","icon":"W","rarity":"Rare","profession":"Purple","weapon_type":2,"compatible":["pistol_left"],"tier":1},"offhand_blade":{"name":"ดาบคู่ · มือซ้าย","price":65,"sell":16,"stack":1,"kind":"equipment","slot":"weapon_left","icon":"◁","rarity":"Uncommon","profession":"Red","weapon_type":2,"compatible":[],"tier":1},"bomb_large":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"ลูกบอลระเบิดใหญ่","slot":"weapon","profession":"Blue","weapon_type":1,"compatible":[],"tier":1},"chemical_orb_pair":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"ลูกบอลสารเคมี · มือขวา","slot":"weapon","profession":"Blue","weapon_type":2,"compatible":["chemical_orb_left"],"tier":1},"chemical_orb_left":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"ลูกบอลสารเคมี · มือซ้าย","slot":"weapon_left","profession":"Blue","weapon_type":2,"compatible":[],"tier":1},"grenade_launcher":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"ปืนยิงระเบิด","slot":"weapon","profession":"Purple","weapon_type":1,"compatible":[],"tier":1},"pistol_left":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"ปืนคู่ · มือซ้าย","slot":"weapon_left","profession":"Purple","weapon_type":2,"compatible":[],"tier":1},"sniper":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"ปืนสไนเปอร์","slot":"weapon","profession":"Purple","weapon_type":2,"compatible":["scope"],"tier":1},"crossbow":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"หน้าไม้","slot":"weapon","profession":"Purple","weapon_type":2,"compatible":["scope"],"tier":1},"scope":{"price":80,"sell":20,"stack":1,"kind":"equipment","icon":"W","rarity":"Rare","name":"สโคป","slot":"weapon_left","profession":"Purple","weapon_type":2,"compatible":[],"tier":1}}
@@ -1068,7 +970,7 @@ func fit_profile_camera():
 func load_character(record: Dictionary):
 	growth_points = clampi(int(record.get("growth_points",0)),0,GROWTH_ADULT)
 	character_level = clampi(int(record.get("level",1)),1,OPEN_LEVEL_CAP)
-	character_job = clampi(int(record.get("job",0)),0,4) if character_level>=10 else 0
+	character_job = clampi(int(record.get("job",0)),0,4) if character_level>=CLASS_UNLOCK_LEVEL else 0
 	character_branch=clampi(int(record.get("branch",-1)),-1,1) if character_job>0 else -1
 	quest_preview_job=0
 	quest_preview_branch=-1
@@ -1091,7 +993,11 @@ func load_character(record: Dictionary):
 		side_kills=0
 	hunt_data=record.get("hunt_data",{}).duplicate(true)
 	character_faction = str(record.get("faction",""))
-	if not character_faction in ["Eden","Hades"]:
+	if character_faction=="Eden":
+		character_faction="เทพ"
+	elif character_faction=="Hades":
+		character_faction="มาร"
+	if not character_faction in ["เทพ","มาร"]:
 		character_faction=""
 	character_name = str(record.get("name","Survivor"))
 	character_profile_id = str(record.get("profile_id",""))
@@ -1488,9 +1394,13 @@ func delete_character_record(account: String,index: int,name_value: String,passw
 	return 0
 
 func required_exp(level: int) -> int:
-	if level < 1 or level >= MAX_CHARACTER_LEVEL:
+	if level<1 or level>=OPEN_LEVEL_CAP:
 		return 0
-	return int(EXP_TABLE[level-1])
+	if level<15:
+		return roundi(100.0*pow(float(level),1.35))
+	if level<60:
+		return roundi(250.0*pow(float(level),1.65))
+	return roundi(800.0*pow(float(level),1.95))
 
 func mob_exp_reward(mob: Node3D) -> int:
 	if not is_instance_valid(mob) or bool(mob.get_meta("practice",false)):
@@ -1642,7 +1552,7 @@ func core_feedback(message: String):
 	refresh_hud_tracker()
 
 func claim_test_weapons() -> bool:
-	if not core_access() or character_level<10 or character_job==0 or test_weapons_claimed:
+	if not core_access() or character_level<CLASS_UNLOCK_LEVEL or character_job==0 or test_weapons_claimed:
 		return false
 	var next_bag := bag_items.duplicate(true)
 	for item in TEST_WEAPONS:
@@ -1719,7 +1629,7 @@ func can_use_weapon_branch(id: int) -> bool:
 	return true
 
 func choose_character_job(job: int, branch: int) -> bool:
-	if not core_access() or character_level<10 or character_job!=0 or job<1 or job>4 or branch<0 or branch>1:
+	if not core_access() or character_level<CLASS_UNLOCK_LEVEL or character_job!=0 or job<1 or job>4 or branch<0 or branch>1:
 		return false
 	var item := quest_weapon_key(job,branch)
 	if item.is_empty():
@@ -1805,13 +1715,13 @@ func grant_exp(amount: int, multiply: bool = true) -> int:
 	var old_hp_max := max_health()
 	var old_mp_max := max_mana()
 	character_exp += amount
-	while character_level < (10 if character_job==0 else OPEN_LEVEL_CAP) and character_exp >= required_exp(character_level):
+	while character_level < (CLASS_UNLOCK_LEVEL if character_job==0 else OPEN_LEVEL_CAP) and character_exp >= required_exp(character_level):
 		character_exp -= required_exp(character_level)
 		character_level += 1
 	if character_level >= OPEN_LEVEL_CAP:
 		character_exp = 0
-	elif character_job==0 and character_level>=10:
-		character_exp=mini(character_exp,required_exp(10)-1)
+	elif character_job==0 and character_level>=CLASS_UNLOCK_LEVEL:
+		character_exp=mini(character_exp,required_exp(CLASS_UNLOCK_LEVEL)-1)
 	if character_level>old_level:
 		combat_health = minf(max_health(),combat_health+maxf(0.0,max_health()-old_hp_max))
 		combat_energy = minf(max_mana(),combat_energy+maxf(0.0,max_mana()-old_mp_max))
@@ -3358,7 +3268,7 @@ func refresh_hud_profile():
 	if not is_instance_valid(hud_profile_panel):
 		return
 	combat_health_label.text = character_name+(" · "+character_faction if not character_faction.is_empty() else "")
-	hud_job_label.text = (tr3("ผู้เล่นทั่วไป","Survivor","幸存者") if character_job==0 else str(CORE_JOB_NAMES[character_job]))+"   |   Lv."+str(character_level)
+	hud_job_label.text = str(PATCH1_JOB_DISPLAY[character_job])+"   |   Lv."+str(character_level)
 	hud_hp_bar.max_value = max_health()
 	hud_hp_bar.value = combat_health
 	hud_hp_text.text = "HP "+str(roundi(combat_health))+"/"+str(roundi(max_health()))
@@ -3368,7 +3278,7 @@ func refresh_hud_profile():
 
 func quest_summary() -> String:
 	if character_job==0:
-		return tr3("เปลี่ยนอาชีพ Lv.10","Class change at Lv.10","10级转职")+"\nLv."+str(character_level)+"/10"
+		return tr3("เปลี่ยนอาชีพ Lv.15","Class change at Lv.15","15级转职")+"\nLv."+str(character_level)+"/"+str(CLASS_UNLOCK_LEVEL)
 	if core_quest_claimed:
 		return tr3("เควส Core 1 สำเร็จแล้ว","Core 1 quest completed","核心1任务已完成")
 	if character_level<CORE_REQUIRED_LEVEL:
@@ -4751,7 +4661,7 @@ func draw_character_info():
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	heading.add_theme_font_size_override("font_size",25)
 	heading.clip_text = true
-	var meta := label_at(bag_content,"Lv."+str(character_level)+"   |   "+(tr3("ชาย","Male","男性") if gender==0 else tr3("หญิง","Female","女性"))+"   |   "+(tr3("ผู้เล่นทั่วไป","Survivor","幸存者") if character_job==0 else str(CORE_JOB_NAMES[character_job])),Vector2(30,132),Vector2(384,32))
+	var meta := label_at(bag_content,"Lv."+str(character_level)+"   |   "+(tr3("ชาย","Male","男性") if gender==0 else tr3("หญิง","Female","女性"))+"   |   "+str(PATCH1_JOB_DISPLAY[character_job]),Vector2(30,132),Vector2(384,32))
 	meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	meta.add_theme_font_size_override("font_size",17)
 	inventory_preview(Vector2(34,171),Vector2(376,340))
@@ -5092,7 +5002,7 @@ func draw_skills():
 	var points_button := sp_tab if point_tab==0 else pp_tab
 	points_button.add_theme_stylebox_override("normal",flat(Color("#aaa9a5")))
 	var weapon_text := str(CLASS_WEAPON_NAMES[skill_job][skill_branch][bag_lang])
-	var weapon_line := skill_label(bag_content,tr3("อาวุธ: ","Weapon: ","武器：")+weapon_text if not weapon_text.is_empty() else tr3("เปลี่ยนอาชีพ Lv.10","Job change Lv.10","10级转职"),Vector2(490,195),Vector2(682,26),13)
+	var weapon_line := skill_label(bag_content,tr3("อาวุธ: ","Weapon: ","武器：")+weapon_text if not weapon_text.is_empty() else tr3("เปลี่ยนอาชีพ Lv.15","Job change Lv.15","15级转职"),Vector2(490,195),Vector2(682,26),13)
 	weapon_line.tooltip_text = weapon_text
 	var ids := visible_skill_ids()
 	var group_positions := [219,309,399]
@@ -5906,7 +5816,7 @@ func draw_storage():
 			b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if chosen else Color.WHITE))
 			style_armor_button(b,item,chosen)
 		fixed_button(bag_content,"‹",Vector2(22+590*side,470),Vector2(60,42),func(): storage_turn(side,-1))
-		label_at(bag_content,str(p+1)+"/10",Vector2(100+590*side,470),Vector2(100,42))
+		label_at(bag_content,str(p+1)+"/"+str(CLASS_UNLOCK_LEVEL),Vector2(100+590*side,470),Vector2(100,42))
 		fixed_button(bag_content,"›",Vector2(210+590*side,470),Vector2(60,42),func(): storage_turn(side,1))
 	fixed_button(bag_content,tr3("ฝากไอเทม","Deposit item","存入物品"),Vector2(612,526),Vector2(220,48),func(): transfer_item(false))
 	fixed_button(bag_content,tr3("ถอนไอเทม","Withdraw item","取出物品"),Vector2(22,526),Vector2(220,48),func(): transfer_item(true))
@@ -7794,7 +7704,7 @@ func gm_apply_profile(job: int, level: int, grant_weapons: bool) -> bool:
 	var old_level := character_level
 	var old_branch := character_branch
 	character_branch=-1
-	character_job = job if level>=10 else 0
+	character_job = job if level>=CLASS_UNLOCK_LEVEL else 0
 	character_level = level
 	var next_bag := bag_items.duplicate(true)
 	var next_equipped := equipped.duplicate(true)
@@ -7843,7 +7753,7 @@ func gm_apply_profile(job: int, level: int, grant_weapons: bool) -> bool:
 	return true
 
 func gm_set_class(job: int) -> bool:
-	return gm_apply_profile(job,maxi(character_level,10) if job>0 else character_level,true)
+	return gm_apply_profile(job,maxi(character_level,CLASS_UNLOCK_LEVEL) if job>0 else character_level,true)
 
 func gm_set_level(level: int) -> bool:
 	return gm_apply_profile(character_job,level,false)
@@ -9041,7 +8951,7 @@ func social_create_guild(name: String) -> bool:
 
 func draw_guild_list(list: VBoxContainer):
 	if character_faction.is_empty() or character_level<FACTION_UNLOCK_LEVEL:
-		social_label(list,tr3("เลือกฝ่ายผ่านเควสหลัก Lv.18 ก่อนเข้ากิลด์","Complete Lv.18 faction quest before joining a guild","先完成18级阵营主线再加入公会"))
+		social_label(list,tr3("เลือกฝ่ายผ่านเควสหลัก Lv.15 ก่อนเข้ากิลด์","Complete Lv.15 faction quest before joining a guild","先完成15级阵营主线再加入公会"))
 		return
 	if not local_guild.is_empty() and str(local_guild.get("faction",""))!=character_faction:
 		social_label(list,tr3("กิลด์เดิมยังไม่กำหนดฝ่ายหรืออยู่ต่างฝ่าย · ไม่สามารถใช้งาน","Legacy guild has no matching faction · access blocked","旧公会阵营未设置或不同 · 禁止访问"))
@@ -9588,7 +9498,7 @@ func draw_city_service():
 		var entry: Variant=bag_items.get(idx,"")
 		inventory_slot(p,item_name(entry),Vector2(615+(i%8)*68,116+floori(float(i)/8)*68),selected==idx,func(): selected=idx; market_qty=1; draw_bag(),item_count(entry) if item_stackable(entry) else 0)
 	fixed_button(p,"‹",Vector2(615,468),Vector2(65,40),func(): page=maxi(0,page-1); selected=-1; draw_bag())
-	label_at(p,str(page+1)+"/10",Vector2(710,468),Vector2(160,40))
+	label_at(p,str(page+1)+"/"+str(CLASS_UNLOCK_LEVEL),Vector2(710,468),Vector2(160,40))
 	fixed_button(p,"›",Vector2(900,468),Vector2(65,40),func(): page=mini(9,page+1); selected=-1; draw_bag())
 	label_at(p,item_display_name(item_name(bag_items.get(selected,""))),Vector2(615,515),Vector2(560,36))
 	fixed_button(p,tr3("จัดเรียง","Sort","整理"),Vector2(615,554),Vector2(200,44),sort_bag)
@@ -9669,7 +9579,7 @@ func draw_world_market(list: VBoxContainer):
 		update_net.call()
 		social_button(list,tr3("ยืนยันวางขาย","Confirm listing","确认上架"),func(): market_list_item(selected,int(qty.value),int(price.value),market_hours),not bag_items.has(selected) or item_bound(bag_items.get(selected,"")) or market_listings.size()>=10)
 	elif market_tab==2:
-		social_label(list,str(market_listings.size())+"/10")
+		social_label(list,str(market_listings.size())+"/"+str(CLASS_UNLOCK_LEVEL))
 		for i in range(market_listings.size()):
 			var row: Dictionary=market_listings[i]
 			social_label(list,item_name(row["item"])+" ×"+str(item_count(row["item"]))+" · "+str(row["price"])+" G · "+str(ceili(maxf(0.0,float(row["expires"])-Time.get_unix_time_from_system())/3600.0))+" h")
@@ -10343,13 +10253,13 @@ func claim_story_chapter():
 func quest_main_text() -> String:
 	if character_job>0:
 		if character_faction.is_empty() and character_level>=FACTION_UNLOCK_LEVEL:
-			return tr3("[Lv.18] เลือกฝ่าย Eden / Hades · หัวหน้าค่าย","[Lv.18] Choose Eden / Hades · Camp leader","[18级] 选择阵营 · 营地队长")
+			return tr3("[Lv.15] เลือกฝ่าย เทพ / มาร · หัวหน้าค่าย","[Lv.15] Choose เทพ / มาร · Camp leader","[15级] 选择阵营 · 营地队长")
 		if character_level>=20 and int(hunt_data.get("tutorial",0))<3:
 			return tr3("[Lv.20] เรียนรู้เควสล่าพิเศษ · ร้านไอเทม","[Lv.20] Special hunt tutorial · Item merchant","[20级] 特别狩猎教学 · 道具商人")
-		return story_text()+("\n"+tr3("[Lv.18] เลือกฝ่าย","[Lv.18] Choose faction","[18级] 选择阵营") if character_faction.is_empty() else "")
-	if character_level>=10:
-		return tr3("Lv.10 · เปลี่ยนอาชีพเพื่อปลดล็อกเลเวลต่อ (ไม่ต้องฆ่ามอน)","Lv.10 · choose class to unlock leveling (no kills required)","10级 · 转职后继续升级（无需击杀）")
-	return tr3("เปลี่ยนอาชีพ Lv.10 · พบหัวหน้าค่าย","Class change Lv.10 · Camp leader","10级转职 · 营地队长")+"\nLv."+str(character_level)+"/10"
+		return story_text()+("\n"+tr3("[Lv.15] เลือกฝ่าย","[Lv.15] Choose faction","[15级] 选择阵营") if character_faction.is_empty() else "")
+	if character_level>=CLASS_UNLOCK_LEVEL:
+		return tr3("Lv.15 · เปลี่ยนอาชีพเพื่อปลดล็อกเลเวลต่อ (ไม่ต้องฆ่ามอน)","Lv.15 · choose class to unlock leveling (no kills required)","15级 · 转职后继续升级（无需击杀）")
+	return tr3("เปลี่ยนอาชีพ Lv.15 · พบหัวหน้าค่าย","Class change Lv.15 · Camp leader","15级转职 · 营地队长")+"\nLv."+str(character_level)+"/"+str(CLASS_UNLOCK_LEVEL)
 
 func quest_core_text() -> String:
 	if core_quest_claimed:
@@ -10535,7 +10445,7 @@ func refresh_quick_quests():
 		quest_tracker_headers[i].text=("▼ " if quest_sections[i] else "▶ ")+str(names[i])+" ("+str(counts[i])+")"
 		quest_tracker_rows[i].visible=bool(quest_sections[i])
 		quest_tracker_labels[i].text=texts[i]
-		quest_tracker_labels[i].add_theme_color_override("font_color",Color("#98e9aa") if (i==0 and character_level>=10) or (i==1 and core_quest_kills>=CORE_QUEST_KILLS) else Color.WHITE)
+		quest_tracker_labels[i].add_theme_color_override("font_color",Color("#98e9aa") if (i==0 and character_level>=CLASS_UNLOCK_LEVEL) or (i==1 and core_quest_kills>=CORE_QUEST_KILLS) else Color.WHITE)
 		quest_tracker_go[i].visible=true
 		quest_tracker_go[i].disabled=false
 	if is_instance_valid(tracker_detail_button):
@@ -10552,11 +10462,11 @@ func open_tracker_details():
 func quest_run_to(category: int, core_only: bool = false):
 	if in_training_map or not active or player_dead or trade_active or category<0 or category>4:
 		return
-	if category>=2 or (category==1 and not core_only) or (category==0 and (character_job>0 or character_level<10)):
+	if category>=2 or (category==1 and not core_only) or (category==0 and (character_job>0 or character_level<CLASS_UNLOCK_LEVEL)):
 		quest_page_tab=category
 		open_hud_menu(1)
 		return
-	if category==0 and character_level<10:
+	if category==0 and character_level<CLASS_UNLOCK_LEVEL:
 		return
 	if category==1 and (character_job==0 or character_level<CORE_REQUIRED_LEVEL or core_quest_claimed):
 		return
@@ -10593,10 +10503,10 @@ func draw_full_quest_page():
 	if quest_page_tab==0:
 		social_label(list,quest_main_text())
 		if character_job==0:
-			social_label(list,tr3("เงื่อนไข: Lv.10 และอยู่ในเซฟโซน","Requirement: Lv.10 and inside safe zone","条件：10级且在安全区"))
+			social_label(list,tr3("เงื่อนไข: Lv.15 และอยู่ในเซฟโซน","Requirement: Lv.15 and inside safe zone","条件：15级且在安全区"))
 		if character_job==0:
 			draw_job_selection(list)
-			social_button(list,tr3("วิ่งกลับเซฟโซน","Run to safe zone","前往安全区"),func(): quest_run_to(0),character_level<10)
+			social_button(list,tr3("วิ่งกลับเซฟโซน","Run to safe zone","前往安全区"),func(): quest_run_to(0),character_level<CLASS_UNLOCK_LEVEL)
 		else:
 			social_button(list,tr3("รับอาวุธเริ่มต้น","Claim starter weapon","领取初始武器"),func(): claim_test_weapons(),not core_access() or test_weapons_claimed)
 			social_label(list,tr3("เควสเนื้อเรื่องทดลอง · กลับเซฟโซนเมื่อทำครบ","Prototype story · return to safe zone when complete","测试剧情 · 完成后返回安全区"))
@@ -12001,13 +11911,13 @@ func draw_faction_quest(list: VBoxContainer):
 	if not character_faction.is_empty():
 		social_label(list,tr3("ฝ่ายของคุณ: ","Your faction: ","你的阵营：")+character_faction)
 		return
-	social_label(list,tr3("[Lv.18] เควสหลัก: เลือกฝ่าย · พบหัวหน้าค่าย","[Lv.18] Main quest: choose faction · Camp leader","[18级] 主线：选择阵营 · 营地队长"))
-	social_label(list,tr3("Eden: ฟื้นฟูมนุษยชาติ | Hades: วิวัฒนาการเพื่ออยู่รอด","Eden: restore humanity | Hades: evolve to survive","Eden：恢复人类 | Hades：进化求生"))
-	for faction in ["Eden","Hades"]:
+	social_label(list,tr3("[Lv.15] เควสหลัก: เลือกฝ่าย · พบหัวหน้าค่าย","[Lv.15] Main quest: choose faction · Camp leader","[15级] 主线：选择阵营 · 营地队长"))
+	social_label(list,tr3("ฝ่ายเทพ / ฝ่ายมาร","Divine / Demon factions","神族 / 魔族"))
+	for faction in ["เทพ","มาร"]:
 		social_button(list,faction,func(): social_confirm(tr3("ยืนยันเลือกฝ่ายถาวร ","Confirm permanent faction ","确认永久阵营 ")+faction,func(): choose_faction(faction)),character_level<FACTION_UNLOCK_LEVEL or not core_access())
 
 func choose_faction(faction: String):
-	if character_job==0 or character_level<FACTION_UNLOCK_LEVEL or not core_access() or not character_faction.is_empty() or not faction in ["Eden","Hades"]:
+	if character_job==0 or character_level<FACTION_UNLOCK_LEVEL or not core_access() or not character_faction.is_empty() or not faction in ["เทพ","มาร"]:
 		return
 	character_faction=faction
 	save_character_progress()
@@ -12332,17 +12242,17 @@ func quest_weapon_preview(parent: Node,job: int,branch: int):
 	social_label(detail,tr3("ฟาร์มกลุ่ม / คุมพื้นที่","Farm groups / control areas","群怪与控场") if branch==0 else tr3("ล่าบอส / เน้นเป้าหมายใน PvP","Boss hunts / focused PvP","首领与单体PvP"))
 
 func draw_job_selection(list: VBoxContainer):
-	var blocked := character_level<10 or not core_access()
+	var blocked := character_level<CLASS_UNLOCK_LEVEL or not core_access()
 	social_label(list,tr3("เลือกได้ทันที ไม่ต้องฆ่ามอนหรือทดสอบบังคับ","Choose immediately; no mandatory combat or trial","直接选择，无需击杀或强制试炼"))
 	if quest_preview_job==0:
 		social_label(list,tr3("ขั้น 1/2 · เลือกอาชีพจาก 4 อาชีพ (8 รูปแบบ)","Step 1/2 · 4 classes (8 paths)","第1/2步 · 4职业（8路线）"))
 		for job in range(1,5):
-			social_label(list,str(CORE_JOB_NAMES[job]))
+			social_label(list,str(PATCH1_JOB_DISPLAY[job]))
 			quest_weapon_preview(list,job,0)
 			quest_weapon_preview(list,job,1)
-			social_button(list,tr3("เลือก ","Choose ","选择 ")+str(CORE_JOB_NAMES[job]),func(): quest_preview_job=job; quest_preview_branch=-1; draw_hud_menu(),blocked)
+			social_button(list,tr3("เลือก ","Choose ","选择 ")+str(PATCH1_JOB_DISPLAY[job]),func(): quest_preview_job=job; quest_preview_branch=-1; draw_hud_menu(),blocked)
 	else:
-		social_label(list,tr3("ขั้น 2/2 · เลือกสายและอาวุธ","Step 2/2 · Select path and weapon","第2/2步 · 选择路线和武器")+" · "+str(CORE_JOB_NAMES[quest_preview_job]))
+		social_label(list,tr3("ขั้น 2/2 · เลือกสายและอาวุธ","Step 2/2 · Select path and weapon","第2/2步 · 选择路线和武器")+" · "+str(PATCH1_JOB_DISPLAY[quest_preview_job]))
 		for branch in range(2):
 			quest_weapon_preview(list,quest_preview_job,branch)
 			social_button(list,("✓ " if quest_preview_branch==branch else "")+quest_branch_name(branch),func(): quest_preview_branch=branch; draw_hud_menu(),blocked)
