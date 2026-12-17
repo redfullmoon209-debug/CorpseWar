@@ -1,13 +1,15 @@
 name: Three Age Patch 1 Web Preview
 on:
   push:
-    branches: [three-age-patch1]
+    branches: [main, three-age-patch1]
   workflow_dispatch:
 concurrency:
   group: three-age-preview-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
+  pages: write
+  id-token: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -132,8 +134,26 @@ jobs:
           test -s "build/$release/index.html"
           test -s "build/$release/index.wasm"
           test -s "build/$release/index.pck"
+          cp fonts/OFL-Thai.txt fonts/OFL-SC.txt "build/$release/"
+          printf '%s\n' "$GITHUB_SHA" > build/version.txt
+          printf '<html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=./%s/"></head><body><a href="./%s/">Open game</a></body></html>\n' "$release" "$release" > build/index.html
+          touch build/.nojekyll
       - uses: actions/upload-artifact@v4
         with:
           name: three-age-patch1-web-preview
           path: build/
           retention-days: 7
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: build
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
