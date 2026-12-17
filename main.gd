@@ -5816,7 +5816,7 @@ func draw_storage():
 			b.add_theme_stylebox_override("normal",flat(Color("#aaa9a5") if chosen else Color.WHITE))
 			style_armor_button(b,item,chosen)
 		fixed_button(bag_content,"‹",Vector2(22+590*side,470),Vector2(60,42),func(): storage_turn(side,-1))
-		label_at(bag_content,str(p+1)+"/"+str(CLASS_UNLOCK_LEVEL),Vector2(100+590*side,470),Vector2(100,42))
+		label_at(bag_content,str(p+1)+"/10",Vector2(100+590*side,470),Vector2(100,42))
 		fixed_button(bag_content,"›",Vector2(210+590*side,470),Vector2(60,42),func(): storage_turn(side,1))
 	fixed_button(bag_content,tr3("ฝากไอเทม","Deposit item","存入物品"),Vector2(612,526),Vector2(220,48),func(): transfer_item(false))
 	fixed_button(bag_content,tr3("ถอนไอเทม","Withdraw item","取出物品"),Vector2(22,526),Vector2(220,48),func(): transfer_item(true))
@@ -9498,7 +9498,7 @@ func draw_city_service():
 		var entry: Variant=bag_items.get(idx,"")
 		inventory_slot(p,item_name(entry),Vector2(615+(i%8)*68,116+floori(float(i)/8)*68),selected==idx,func(): selected=idx; market_qty=1; draw_bag(),item_count(entry) if item_stackable(entry) else 0)
 	fixed_button(p,"‹",Vector2(615,468),Vector2(65,40),func(): page=maxi(0,page-1); selected=-1; draw_bag())
-	label_at(p,str(page+1)+"/"+str(CLASS_UNLOCK_LEVEL),Vector2(710,468),Vector2(160,40))
+	label_at(p,str(page+1)+"/10",Vector2(710,468),Vector2(160,40))
 	fixed_button(p,"›",Vector2(900,468),Vector2(65,40),func(): page=mini(9,page+1); selected=-1; draw_bag())
 	label_at(p,item_display_name(item_name(bag_items.get(selected,""))),Vector2(615,515),Vector2(560,36))
 	fixed_button(p,tr3("จัดเรียง","Sort","整理"),Vector2(615,554),Vector2(200,44),sort_bag)
@@ -9579,7 +9579,7 @@ func draw_world_market(list: VBoxContainer):
 		update_net.call()
 		social_button(list,tr3("ยืนยันวางขาย","Confirm listing","确认上架"),func(): market_list_item(selected,int(qty.value),int(price.value),market_hours),not bag_items.has(selected) or item_bound(bag_items.get(selected,"")) or market_listings.size()>=10)
 	elif market_tab==2:
-		social_label(list,str(market_listings.size())+"/"+str(CLASS_UNLOCK_LEVEL))
+		social_label(list,str(market_listings.size())+"/10")
 		for i in range(market_listings.size()):
 			var row: Dictionary=market_listings[i]
 			social_label(list,item_name(row["item"])+" ×"+str(item_count(row["item"]))+" · "+str(row["price"])+" G · "+str(ceili(maxf(0.0,float(row["expires"])-Time.get_unix_time_from_system())/3600.0))+" h")
