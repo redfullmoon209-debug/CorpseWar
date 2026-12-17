@@ -1,7 +1,7 @@
 name: Godot Web
 on:
   push:
-    branches: [main, asset-migration/latest-freeset]
+    branches: [backup/corpsewar-before-three-age, asset-migration/latest-freeset]
   workflow_dispatch:
 concurrency:
   group: corpsewar-pages-${{ github.ref }}
@@ -12,6 +12,8 @@ permissions:
   id-token: write
 jobs:
   build:
+    # The legacy CorpseWar checks are preserved for the backup branch.
+    if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/three-age-patch1'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     container:
