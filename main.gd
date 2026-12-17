@@ -204,6 +204,17 @@ var city_destination := -1
 var vip_test := false
 var survival: Dictionary = {}
 var survival_tab := 0
+# Patch 1: growth is food-driven, independent of character level.
+const GROWTH_YOUTH := 500
+const GROWTH_ADULT := 1500
+const GROWTH_FOOD := [
+	["อาหารเติบโต ขั้น 1",10,500],
+	["อาหารเติบโต ขั้น 2",20,900],
+	["อาหารเติบโต ขั้น 3",35,1500],
+	["อาหารเติบโต ขั้น 4",60,2500],
+	["อาหารเติบโต ขั้น 5",100,4000]
+]
+var growth_points := 0
 var survival_elapsed := 0.0
 var riding := false
 var death_gold_lost := 0
@@ -1055,6 +1066,7 @@ func fit_profile_camera():
 	profile_camera.size=maxf(bounds.size.y*stature, bounds.size.x*stature/maxf(0.1,profile_preview_aspect))*1.30
 
 func load_character(record: Dictionary):
+	growth_points = clampi(int(record.get("growth_points",0)),0,GROWTH_ADULT)
 	character_level = clampi(int(record.get("level",1)),1,OPEN_LEVEL_CAP)
 	character_job = clampi(int(record.get("job",0)),0,4) if character_level>=10 else 0
 	character_branch=clampi(int(record.get("branch",-1)),-1,1) if character_job>0 else -1
@@ -1497,6 +1509,7 @@ func save_character_progress() -> bool:
 		var record: Dictionary = records[i]
 		if str(record.get("name","")) != character_name:
 			continue
+		record["growth_points"] = growth_points
 		record["paid_skill_slots"] = paid_skill_slots
 		record["skill_slots"] = skill_slots.duplicate()
 		record["story_chapter"] = story_chapter
@@ -4624,7 +4637,7 @@ func mode_support_value(key: String, pvp: bool = false, unit: Node3D = null) -> 
 
 func raw_attack_value(chemical: bool = false, pvp: bool = false) -> float:
 	var raw := 5+roundi(mode_equipment_stat("CHEM_ATK" if chemical else "ATK",pvp))+roundi((total_attribute("INT" if chemical else "STR")-10.0)*0.2)
-	return maxf(1.0,float(raw)*(1.0+mode_support_value("DMG",pvp)/100.0)*(1.0+mode_support_value("POWER SURGE",pvp)/100.0)*(1.1 if not pvp and float(survival.get("robot_buff",0.0))>0.0 and bool(survival.get("robot",false)) else 1.0))
+	return maxf(1.0,float(raw)*(1.0+mode_support_value("DMG",pvp)/100.0)*(1.0+mode_support_value("POWER SURGE",pvp)/100.0))
 
 func base_damage(pvp: bool = false) -> int:
 	return maxi(1,roundi(raw_attack_value(false,pvp)))
@@ -4742,7 +4755,7 @@ func draw_character_info():
 	meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	meta.add_theme_font_size_override("font_size",17)
 	inventory_preview(Vector2(34,171),Vector2(376,340))
-	var hint := label_at(bag_content,tr3("ลากซ้าย-ขวาเพื่อหมุน 360°","Drag to rotate 360°","左右拖动旋转360°"),Vector2(30,520),Vector2(384,36))
+	var hint := label_at(bag_content,growth_stage_name()+" | PvE +%.1f%%" % (growth_pve_bonus()*100.0),Vector2(30,520),Vector2(384,36))
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size",15)
 	stat_card(tr3("พลังชีวิตและมานา","Health & Mana","生命与法力"),[
@@ -7492,7 +7505,7 @@ func attack_mob(mob: Node3D, damage: int, chemical: bool = false, core_mult: flo
 		return
 	var critical := core_mult<=1.0 and randf()*100.0<critical_rate()
 	var defense := float(mob.get_meta("chem_def",mob.get_meta("base_def",0.0)))*(1.0-boss_armor_break(mob)/100.0) if chemical else effective_mob_def(mob)
-	var raw := float(damage)*maxf(1.0,core_mult)
+	var raw := float(damage)*maxf(1.0,core_mult)*growth_damage_multiplier(mob)
 	var variance := 1.0 if core_mult>1.0 else randf_range(0.95,1.05)
 	var crit_mult := critical_multiplier() if critical else 1.0
 	var result := damage_breakdown(raw,defense,penetration_flat(chemical),penetration_percent(chemical),variance,crit_mult)
@@ -7501,7 +7514,7 @@ func attack_mob(mob: Node3D, damage: int, chemical: bool = false, core_mult: flo
 func damage_mob(mob: Node3D, damage: int):
 	if not is_live_mob(mob) or damage<=0:
 		return
-	var result := damage_breakdown(float(damage),effective_mob_def(mob))
+	var result := damage_breakdown(float(damage)*growth_damage_multiplier(mob),effective_mob_def(mob))
 	apply_mob_damage(mob,int(result["actual"]),0,false,int(result["armor"]))
 
 func apply_mob_damage(mob: Node3D, actual: int, damage_job: int = 0, critical := false, armor_saved: int = 0):
@@ -10906,6 +10919,111 @@ func survival_tick(delta: float):
 		survival_elapsed=0.0
 		save_character_progress()
 
+func growth_stage() -> int:
+	if growth_points >= GROWTH_ADULT:
+		return 2
+	if growth_points >= GROWTH_YOUTH:
+		return 1
+	return 0
+
+func growth_stage_name() -> String:
+	return ["วัยเด็ก","วัยเด็กโต","วัยผู้ใหญ่"][growth_stage()]
+
+func growth_pve_bonus() -> float:
+	return [0.0,0.075,0.15][growth_stage()]
+
+func growth_damage_multiplier(target: Node3D) -> float:
+	# Explicit monster membership + player exclusion; never applied in PvP.
+	if not is_instance_valid(target) or target_is_player(target) or not combat_mobs.has(target):
+		return 1.0
+	return 1.0+growth_pve_bonus()
+
+func growth_food_index(name: String) -> int:
+	for i in range(GROWTH_FOOD.size()):
+		if name==str(GROWTH_FOOD[i][0]):
+			return i
+	return -1
+
+func can_eat_growth_food() -> bool:
+	return active and not player_dead and not trade_active and not in_training_map and recent_combat<=0.0 and growth_points<GROWTH_ADULT
+
+func buy_growth_food(tier: int) -> bool:
+	if tier<0 or tier>=GROWTH_FOOD.size() or not survival_access() or growth_points>=GROWTH_ADULT:
+		return false
+	var name := str(GROWTH_FOOD[tier][0])
+	var price := int(GROWTH_FOOD[tier][2])
+	if gold<price:
+		return false
+	var next_bag := bag_items.duplicate(true)
+	if not add_item_count(next_bag,name,1):
+		return false
+	var old_bag := bag_items
+	var old_gold := gold
+	bag_items=next_bag
+	gold-=price
+	if not save_character_progress():
+		bag_items=old_bag
+		gold=old_gold
+		save_character_progress()
+		core_feedback("บันทึกการซื้อไม่สำเร็จ")
+		return false
+	if hud_menu_open():
+		draw_hud_menu()
+	return true
+
+func eat_growth_food(index: int) -> bool:
+	if not can_eat_growth_food() or not bag_items.has(index):
+		return false
+	var tier := growth_food_index(item_name(bag_items[index]))
+	if tier<0:
+		return false
+	var next_bag := bag_items.duplicate(true)
+	if not take_item_count(next_bag,index,1):
+		return false
+	var old_bag := bag_items
+	var old_points := growth_points
+	var old_stage := growth_stage()
+	bag_items=next_bag
+	growth_points=mini(GROWTH_ADULT,growth_points+int(GROWTH_FOOD[tier][1]))
+	if not save_character_progress():
+		bag_items=old_bag
+		growth_points=old_points
+		save_character_progress()
+		core_feedback("บันทึกการเติบโตไม่สำเร็จ")
+		return false
+	core_feedback(("เติบโตเป็น "+growth_stage_name()) if growth_stage()!=old_stage else "ได้รับค่าการเติบโต")
+	refresh_core_hud()
+	if is_instance_valid(bag) and bag.visible:
+		draw_bag()
+	if hud_menu_open():
+		draw_hud_menu()
+	return true
+
+func eat_growth_food_by_tier(tier: int):
+	if tier<0 or tier>=GROWTH_FOOD.size():
+		return
+	for key in bag_items.keys():
+		if item_name(bag_items[key])==str(GROWTH_FOOD[tier][0]):
+			eat_growth_food(int(key))
+			return
+
+func draw_growth_food(list: VBoxContainer):
+	var next_goal := GROWTH_YOUTH if growth_stage()==0 else GROWTH_ADULT
+	social_label(list,growth_stage_name()+" | การเติบโต "+str(growth_points)+"/"+str(next_goal))
+	social_label(list,"โบนัสโจมตี PvE +%.1f%% | PvP +0%%" % (growth_pve_bonus()*100.0))
+	social_label(list,"ซื้อที่ NPC ร้านทั่วไปหรือ VIP • กินนอกการต่อสู้ • ไม่ขึ้นกับเลเวล")
+	for i in range(GROWTH_FOOD.size()):
+		var tier := i
+		var name := str(GROWTH_FOOD[tier][0])
+		var amount := int(GROWTH_FOOD[tier][1])
+		var price := int(GROWTH_FOOD[tier][2])
+		var owned := item_total(bag_items,name)
+		social_label(list,name+" | เติบโต +"+str(amount)+" | มี "+str(owned))
+		social_button(list,"ซื้อ "+str(price)+" G",func(): buy_growth_food(tier),not survival_access() or gold<price or growth_points>=GROWTH_ADULT)
+		social_button(list,"กิน 1 ชิ้น",func(): eat_growth_food_by_tier(tier),owned<=0 or not can_eat_growth_food())
+	if growth_stage()==2:
+		social_label(list,"เติบโตเต็มที่แล้ว • โบนัส PvE +15% ถาวร")
+
 func draw_survival():
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
@@ -10913,7 +11031,7 @@ func draw_survival():
 	var list := VBoxContainer.new()
 	list.custom_minimum_size.x=hud_menu_content.size.x-48
 	scroll.add_child(list)
-	social_tabs(list,["VIP","Robot","Mutant","Mount"],survival_tab,func(i): survival_tab=i; draw_hud_menu())
+	social_tabs(list,["VIP","การเติบโต","Mutant","Mount"],survival_tab,func(i): survival_tab=i; draw_hud_menu())
 	social_label(list,"G: "+str(gold)+" | Test Cash: "+str(test_cash)+" | "+("NPC / VIP" if survival_access() else "Visit General NPC"))
 	if survival_tab==0:
 		social_label(list,"VIP remaining: "+str(ceili(float(survival.get("vip",0.0))/60.0))+" min")
@@ -10926,14 +11044,7 @@ func draw_survival():
 			var price := int(row[1])
 			social_button(list,"VIP "+str(d)+"d / "+str(price)+" test Cash",func(): survival_timer("vip",d*24,price,true),test_cash<price)
 	elif survival_tab==1:
-		social_label(list,"Robot: "+str(survival.get("robot_name","None"))+" | PvE +10%: "+str(ceili(float(survival.get("robot_buff",0.0))/60.0))+" min")
-		social_button(list,"Basic robot / 50,000 G",func(): survival_owned("robot","Basic robot",50000,false))
-		social_button(list,"Cyber robot / 100 test Cash",func(): survival_owned("robot","Cyber robot",100,true))
-		social_button(list,"Robot boost 1h / 15,000 G",func(): survival_buy("Robot boost 1h",15000),not survival_access() or gold<15000)
-		social_button(list,"Use boost 1h ("+str(item_total(bag_items,"Robot boost 1h"))+")",func():
-			if bool(survival.get("robot",false)) and consume_named_item("Robot boost 1h"):
-				survival["robot_buff"]=float(survival.get("robot_buff",0.0))+3600.0
-				survival_refresh(),item_total(bag_items,"Robot boost 1h")==0)
+		draw_growth_food(list)
 	elif survival_tab==2:
 		var pet := mutant_pet()
 		social_label(list,"Mutant "+str(pet.get("type","None"))+" R"+str(pet.get("rank",1))+" | EXP "+("%.2f" % float(pet.get("exp",0.0)))+"% | Energy "+str(roundi(float(pet.get("energy",0.0))))+"%")
@@ -11708,7 +11819,9 @@ func potion_value(key: String) -> float:
 	return float(record.get("value",0.0)) if float(record.get("remaining",0.0))>0.0 else 0.0
 
 func usable_consumable(name: String) -> bool:
-	if name in ["HP potion","MP potion","Robot boost 1h","EXP x2 30m",HUNT_SCROLL]:
+	if growth_food_index(name)>=0:
+		return true
+	if name in ["HP potion","MP potion","EXP x2 30m",HUNT_SCROLL]:
 		return true
 	for row in POTION_STOCK:
 		if name==str(row[0]):
@@ -11726,6 +11839,8 @@ func use_consumable(index: int) -> bool:
 	if not active or player_dead or trade_active or not bag_items.has(index):
 		return false
 	var name := item_name(bag_items[index])
+	if growth_food_index(name)>=0:
+		return eat_growth_food(index)
 	if not usable_consumable(name):
 		return false
 	if name==HUNT_SCROLL:
