@@ -407,6 +407,11 @@ var core_hud_label: Label
 var core_status := ""
 var character_job := 0
 var character_branch := -1
+const SECOND_CLASS_LEVEL := 60
+const PATCH1_STAT_KEYS := ["STR","STA","DEX","INT"]
+const PATCH1_SPECIALIZATIONS := [["",""],["แผงคอเหล็ก","คมเขี้ยวคู่"],["เงาเขี้ยว","เนตรเหยี่ยว"],["ผู้ถักทอพายุ","ผู้หยั่งรู้จิต"],["ผู้ผูกชีวิต","หมัดพยัคฆ์"]]
+var second_class_selected := false
+var allocated_stats: Dictionary = {"STR":0,"STA":0,"DEX":0,"INT":0}
 var quest_preview_job := 0
 var quest_preview_branch := -1
 var character_level := 1
@@ -971,7 +976,15 @@ func load_character(record: Dictionary):
 	growth_points = clampi(int(record.get("growth_points",0)),0,GROWTH_ADULT)
 	character_level = clampi(int(record.get("level",1)),1,OPEN_LEVEL_CAP)
 	character_job = clampi(int(record.get("job",0)),0,4) if character_level>=CLASS_UNLOCK_LEVEL else 0
-	character_branch=clampi(int(record.get("branch",-1)),-1,1) if character_job>0 else -1
+	second_class_selected=character_job>0 and character_level>=SECOND_CLASS_LEVEL and bool(record.get("second_class_selected",false)) and int(record.get("branch",-1)) in [0,1]
+	character_branch=clampi(int(record.get("branch",-1)),0,1) if second_class_selected else -1
+	allocated_stats={"STR":0,"STA":0,"DEX":0,"INT":0}
+	var saved_stats: Dictionary=record.get("allocated_stats",{})
+	var remaining := maxi(0,(character_level-1)*3)
+	for key in PATCH1_STAT_KEYS:
+		var count := clampi(int(saved_stats.get(key,0)),0,remaining)
+		allocated_stats[key]=count
+		remaining-=count
 	quest_preview_job=0
 	quest_preview_branch=-1
 	character_exp = clampi(int(record.get("exp",0)),0,maxi(0,required_exp(character_level)-1)) if character_level<OPEN_LEVEL_CAP else 0
@@ -1420,6 +1433,8 @@ func save_character_progress() -> bool:
 		if str(record.get("name","")) != character_name:
 			continue
 		record["growth_points"] = growth_points
+		record["second_class_selected"] = second_class_selected
+		record["allocated_stats"] = allocated_stats.duplicate(true)
 		record["paid_skill_slots"] = paid_skill_slots
 		record["skill_slots"] = skill_slots.duplicate()
 		record["story_chapter"] = story_chapter
@@ -1642,7 +1657,8 @@ func choose_character_job(job: int, branch: int) -> bool:
 	bag_items=next_bag
 	equipped["Right weapon"]=item
 	character_job=job
-	character_branch=branch
+	character_branch=-1
+	second_class_selected=false
 	test_weapons_claimed=true
 	quest_preview_job=0
 	quest_preview_branch=-1
@@ -1715,13 +1731,14 @@ func grant_exp(amount: int, multiply: bool = true) -> int:
 	var old_hp_max := max_health()
 	var old_mp_max := max_mana()
 	character_exp += amount
-	while character_level < (CLASS_UNLOCK_LEVEL if character_job==0 else OPEN_LEVEL_CAP) and character_exp >= required_exp(character_level):
+	var progression_cap := CLASS_UNLOCK_LEVEL if character_job==0 else (OPEN_LEVEL_CAP if second_class_selected else SECOND_CLASS_LEVEL)
+	while character_level < progression_cap and character_exp >= required_exp(character_level):
 		character_exp -= required_exp(character_level)
 		character_level += 1
 	if character_level >= OPEN_LEVEL_CAP:
 		character_exp = 0
-	elif character_job==0 and character_level>=CLASS_UNLOCK_LEVEL:
-		character_exp=mini(character_exp,required_exp(CLASS_UNLOCK_LEVEL)-1)
+	elif character_level>=progression_cap:
+		character_exp=mini(character_exp,required_exp(progression_cap)-1)
 	if character_level>old_level:
 		combat_health = minf(max_health(),combat_health+maxf(0.0,max_health()-old_hp_max))
 		combat_energy = minf(max_mana(),combat_energy+maxf(0.0,max_mana()-old_mp_max))
@@ -3268,7 +3285,7 @@ func refresh_hud_profile():
 	if not is_instance_valid(hud_profile_panel):
 		return
 	combat_health_label.text = character_name+(" · "+character_faction if not character_faction.is_empty() else "")
-	hud_job_label.text = str(PATCH1_JOB_DISPLAY[character_job])+"   |   Lv."+str(character_level)
+	hud_job_label.text = patch1_job_name()+"   |   Lv."+str(character_level)
 	hud_hp_bar.max_value = max_health()
 	hud_hp_bar.value = combat_health
 	hud_hp_text.text = "HP "+str(roundi(combat_health))+"/"+str(roundi(max_health()))
@@ -4523,15 +4540,36 @@ func equipment_stat(key: String) -> float:
 		total += float(stats.get(key,0.0))
 	return total
 
-func core_attribute(key: String, level: int = -1, job: int = -1) -> float:
-	var index := ["STR","STA","INT","DEX","AGI"].find(key)
-	if index<0:
+func available_stat_points() -> int:
+	var spent := 0
+	for key in PATCH1_STAT_KEYS:
+		spent+=int(allocated_stats.get(key,0))
+	return maxi(0,(character_level-1)*3-spent)
+
+func allocate_stat(key: String) -> bool:
+	if not active or player_dead or trade_active or key not in PATCH1_STAT_KEYS or available_stat_points()<=0:
+		return false
+	var previous := int(allocated_stats.get(key,0))
+	allocated_stats[key]=previous+1
+	if not save_character_progress():
+		allocated_stats[key]=previous
+		save_character_progress()
+		return false
+	refresh_core_hud()
+	if is_instance_valid(bag) and bag.visible:
+		draw_bag()
+	return true
+
+func core_attribute(key: String, level: int = -1, _job: int = -1) -> float:
+	if key=="AGI":
+		# Legacy speed consumers remain compatible; DEX replaces AGI.
+		key="DEX"
+	if key not in PATCH1_STAT_KEYS:
 		return 0.0
-	var lv := clampi(character_level if level<0 else level,1,MAX_CHARACTER_LEVEL)
-	var cls := clampi(character_job if job<0 else job,0,4)
-	var early := mini(lv-1,9)
-	var later := maxi(0,lv-10)
-	return 10.0+floorf(float(early)*float(ATTRIBUTE_GROWTH[0][index])+float(later)*float(ATTRIBUTE_GROWTH[1 if cls==0 else cls][index]))
+	if level>=0:
+		# Reference gear/mob balancing uses a neutral 4-stat allocation, not player gear.
+		return 10.0+floorf(float((clampi(level,1,OPEN_LEVEL_CAP)-1)*3)/4.0)
+	return 10.0+float(allocated_stats.get(key,0))
 
 func total_attribute(key: String) -> float:
 	return core_attribute(key)+equipment_stat(key)+support_value(key)+mutant_stat(key)
@@ -4661,7 +4699,7 @@ func draw_character_info():
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	heading.add_theme_font_size_override("font_size",25)
 	heading.clip_text = true
-	var meta := label_at(bag_content,"Lv."+str(character_level)+"   |   "+(tr3("ชาย","Male","男性") if gender==0 else tr3("หญิง","Female","女性"))+"   |   "+str(PATCH1_JOB_DISPLAY[character_job]),Vector2(30,132),Vector2(384,32))
+	var meta := label_at(bag_content,"Lv."+str(character_level)+"   |   "+(tr3("ชาย","Male","男性") if gender==0 else tr3("หญิง","Female","女性"))+"   |   "+patch1_job_name(),Vector2(30,132),Vector2(384,32))
 	meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	meta.add_theme_font_size_override("font_size",17)
 	inventory_preview(Vector2(34,171),Vector2(376,340))
@@ -4695,9 +4733,12 @@ func draw_character_info():
 		[tr3("ระยะโจมตี","Attack Range","攻击距离"),stats["Range"]],
 		[tr3("เจาะเกราะ","Penetration","护甲穿透"),stats["Penetration"]]
 	],Vector2(807,330))
-	var attributes := "STR %d   STA %d   INT %d   DEX %d   AGI %d" % [roundi(total_attribute("STR")),roundi(total_attribute("STA")),roundi(total_attribute("INT")),roundi(total_attribute("DEX")),roundi(total_attribute("AGI"))]
-	var note := label_at(bag_content,attributes,Vector2(438,574),Vector2(726,25))
-	note.add_theme_font_size_override("font_size",13)
+	var note := label_at(bag_content,"แต้มอิสระ: "+str(available_stat_points()),Vector2(438,570),Vector2(726,25))
+	note.add_theme_font_size_override("font_size",15)
+	for i in range(PATCH1_STAT_KEYS.size()):
+		var key := str(PATCH1_STAT_KEYS[i])
+		var b := fixed_button(bag_content,key+" "+str(roundi(total_attribute(key)))+"  +",Vector2(438+i*182,596),Vector2(174,34),func(): allocate_stat(key))
+		b.disabled=available_stat_points()<=0 or player_dead or trade_active
 
 func skill_name(id: int) -> String:
 	return str(SKILLS[id]["names"][bag_lang])
@@ -7728,6 +7769,8 @@ func gm_apply_profile(job: int, level: int, grant_weapons: bool) -> bool:
 					combat_message(tr3("กระเป๋าเต็ม","Bag full","背包已满"))
 					return false
 	progression_debug_override = true
+	second_class_selected=false
+	allocated_stats={"STR":0,"STA":0,"DEX":0,"INT":0}
 	bag_items = next_bag
 	equipped = next_equipped
 	character_exp = 0
@@ -10252,6 +10295,8 @@ func claim_story_chapter():
 
 func quest_main_text() -> String:
 	if character_job>0:
+		if character_level>=SECOND_CLASS_LEVEL and not second_class_selected:
+			return "Lv.60 · เลือกอาชีพขั้นที่ 2 เพื่อเก็บเลเวลต่อ"
 		if character_faction.is_empty() and character_level>=FACTION_UNLOCK_LEVEL:
 			return tr3("[Lv.15] เลือกฝ่าย เทพ / มาร · หัวหน้าค่าย","[Lv.15] Choose เทพ / มาร · Camp leader","[15级] 选择阵营 · 营地队长")
 		if character_level>=20 and int(hunt_data.get("tutorial",0))<3:
@@ -10513,6 +10558,7 @@ func draw_full_quest_page():
 			social_button(list,tr3("ส่งเควสและเปิดบทถัดไป","Complete chapter","提交任务并开启下一章"),claim_story_chapter,not story_ready() or not core_access())
 			social_label(list,tr3("สายที่เลือก: ","Chosen path: ","所选路线：")+quest_branch_name(character_branch))
 			draw_faction_quest(list)
+			draw_second_class_selection(list)
 			draw_hunt_tutorial(list)
 		draw_progression_guides(list)
 	elif quest_page_tab==1:
@@ -12241,25 +12287,69 @@ func quest_weapon_preview(parent: Node,job: int,branch: int):
 	social_label(detail,tr3("ระยะโจมตี ","Range ","射程 ")+str(data["range"])+" m · "+tr3("รัศมี ","Radius ","范围 ")+str(data["radius"])+" m")
 	social_label(detail,tr3("ฟาร์มกลุ่ม / คุมพื้นที่","Farm groups / control areas","群怪与控场") if branch==0 else tr3("ล่าบอส / เน้นเป้าหมายใน PvP","Boss hunts / focused PvP","首领与单体PvP"))
 
+func patch1_job_name() -> String:
+	if second_class_selected and character_job>0 and character_branch in [0,1]:
+		return str(PATCH1_SPECIALIZATIONS[character_job][character_branch])
+	return str(PATCH1_JOB_DISPLAY[character_job])
+
+func choose_second_class(branch: int) -> bool:
+	if not core_access() or character_level<SECOND_CLASS_LEVEL or character_job<1 or second_class_selected or branch not in [0,1]:
+		return false
+	var item := quest_weapon_key(character_job,branch)
+	if item.is_empty():
+		return false
+	var next_bag := bag_items.duplicate(true)
+	var next_equipped := equipped.duplicate(true)
+	var current: Variant=next_equipped.get("Right weapon","")
+	if item_name(current)!=item:
+		if not item_name(current).is_empty() and not add_item_count(next_bag,current,1):
+			core_feedback("กระเป๋าเต็ม")
+			return false
+		next_equipped["Right weapon"]=item
+	var old_bag := bag_items
+	var old_equipped := equipped
+	var old_branch := character_branch
+	bag_items=next_bag
+	equipped=next_equipped
+	character_branch=branch
+	second_class_selected=true
+	if not save_character_progress():
+		bag_items=old_bag
+		equipped=old_equipped
+		character_branch=old_branch
+		second_class_selected=false
+		save_character_progress()
+		return false
+	sync_class_skills()
+	save_character_progress()
+	refresh_weapon_model()
+	refresh_exp_ui()
+	refresh_core_hud()
+	core_feedback("เปลี่ยนอาชีพเป็น "+patch1_job_name()+" สำเร็จ")
+	if hud_menu_open():
+		draw_hud_menu()
+	return true
+
+func draw_second_class_selection(list: VBoxContainer):
+	if character_job==0:
+		return
+	if second_class_selected:
+		social_label(list,"อาชีพขั้นที่ 2: "+patch1_job_name())
+		return
+	social_label(list,"เปลี่ยนอาชีพขั้นที่ 2 เมื่อ Lv.60")
+	for i in range(2):
+		var branch := i
+		var name := str(PATCH1_SPECIALIZATIONS[character_job][branch])
+		social_button(list,name,func(): social_confirm("ยืนยันอาชีพ "+name,func(): choose_second_class(branch)),character_level<SECOND_CLASS_LEVEL or not core_access())
+
 func draw_job_selection(list: VBoxContainer):
 	var blocked := character_level<CLASS_UNLOCK_LEVEL or not core_access()
-	social_label(list,tr3("เลือกได้ทันที ไม่ต้องฆ่ามอนหรือทดสอบบังคับ","Choose immediately; no mandatory combat or trial","直接选择，无需击杀或强制试炼"))
-	if quest_preview_job==0:
-		social_label(list,tr3("ขั้น 1/2 · เลือกอาชีพจาก 4 อาชีพ (8 รูปแบบ)","Step 1/2 · 4 classes (8 paths)","第1/2步 · 4职业（8路线）"))
-		for job in range(1,5):
-			social_label(list,str(PATCH1_JOB_DISPLAY[job]))
-			quest_weapon_preview(list,job,0)
-			quest_weapon_preview(list,job,1)
-			social_button(list,tr3("เลือก ","Choose ","选择 ")+str(PATCH1_JOB_DISPLAY[job]),func(): quest_preview_job=job; quest_preview_branch=-1; draw_hud_menu(),blocked)
-	else:
-		social_label(list,tr3("ขั้น 2/2 · เลือกสายและอาวุธ","Step 2/2 · Select path and weapon","第2/2步 · 选择路线和武器")+" · "+str(PATCH1_JOB_DISPLAY[quest_preview_job]))
-		for branch in range(2):
-			quest_weapon_preview(list,quest_preview_job,branch)
-			social_button(list,("✓ " if quest_preview_branch==branch else "")+quest_branch_name(branch),func(): quest_preview_branch=branch; draw_hud_menu(),blocked)
-		if quest_preview_branch>=0:
-			social_label(list,tr3("ยืนยันแล้วจะได้รับและสวมอาวุธทันที พร้อมปลดล็อกเลเวลต่อ","Confirm to equip starter weapon and unlock leveling","确认后装备初始武器并解锁升级"))
-			social_button(list,tr3("ยืนยันเปลี่ยนอาชีพ","Confirm class change","确认转职"),func(): choose_character_job(quest_preview_job,quest_preview_branch),blocked)
-		social_button(list,tr3("ย้อนกลับเลือกอาชีพ","Back to classes","返回职业选择"),func(): quest_preview_job=0; quest_preview_branch=-1; draw_hud_menu())
+	social_label(list,"Lv.15 · เลือก 1 ใน 4 อาชีพหลัก")
+	for i in range(1,5):
+		var job := i
+		var name := str(PATCH1_JOB_DISPLAY[job])
+		social_button(list,name,func(): social_confirm("ยืนยันอาชีพ "+name,func(): choose_character_job(job,0)),blocked)
+	social_label(list,"เลือกอาชีพขั้นที่ 2 ได้เมื่อ Lv.60")
 
 func phase_craft_ready(index: int) -> bool:
 	if not forge_access() or shop_mode!=CRAFTER or character_level<76 or not bag_items.has(index) or item_bound(bag_items[index]) or gold<LEGENDARY_FEE:
