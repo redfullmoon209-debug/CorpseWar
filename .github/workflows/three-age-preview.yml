@@ -1,0 +1,159 @@
+name: Three Age Patch 1 Web Preview
+on:
+  push:
+    branches: [main, three-age-patch1]
+  workflow_dispatch:
+concurrency:
+  group: three-age-preview-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    container:
+      image: barichello/godot-ci:4.4.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare mobile armor atlases
+        run: godot --headless --path . --script tools/prepare_armory.gd
+      - name: Install export templates
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates
+          cp -r /root/.local/share/godot/export_templates/* ~/.local/share/godot/export_templates/ 2>/dev/null || true
+      - name: Checkout open-source fonts
+        uses: actions/checkout@v4
+        with:
+          repository: google/fonts
+          path: .font-source
+          sparse-checkout: |
+            ofl/notosansthailooped
+            ofl/notosanssc
+          sparse-checkout-cone-mode: true
+          persist-credentials: false
+      - name: Prepare multilingual game fonts
+        run: |
+          set -eu
+          mkdir -p fonts
+          cp .font-source/ofl/notosansthailooped/NotoSansThaiLooped*.ttf fonts/NotoSansThaiLooped.ttf
+          cp .font-source/ofl/notosanssc/NotoSansSC*.ttf fonts/NotoSansSC.ttf
+          cp .font-source/ofl/notosansthailooped/OFL.txt fonts/OFL-Thai.txt
+          cp .font-source/ofl/notosanssc/OFL.txt fonts/OFL-SC.txt
+          rm -rf .font-source
+          test -s fonts/NotoSansThaiLooped.ttf
+          test -s fonts/NotoSansSC.ttf
+          cat > fonts/ui_font.tres <<'EOF'
+          [gd_resource type="FontVariation" load_steps=3 format=3]
+          [ext_resource type="FontFile" path="res://fonts/NotoSansThaiLooped.ttf" id="1"]
+          [ext_resource type="FontFile" path="res://fonts/NotoSansSC.ttf" id="2"]
+          [resource]
+          base_font = ExtResource("1")
+          fallbacks = Array[Font]([ExtResource("2")])
+          EOF
+          cat > verify_fonts.gd <<'EOF'
+          extends SceneTree
+          func _initialize():
+              var font := load("res://fonts/ui_font.tres") as Font
+              if font == null:
+                  push_error("Multilingual font missing")
+                  quit(1)
+                  return
+              for cp in [65, 0x0E01, 0x0E49, 0x0E32, 0x4E2D, 0x89D2, 0x8272]:
+                  if not font.has_char(cp):
+                      push_error("Missing glyph: " + str(cp))
+                      quit(1)
+                      return
+              print("PASS: Latin, Thai, and Chinese font glyphs")
+              quit(0)
+          EOF
+      - name: Import and export
+        run: |
+          set -eu
+          release="v${GITHUB_RUN_NUMBER}"
+          mkdir -p "build/$release"
+          godot --headless --editor --import --path .
+          godot --headless --path . --script tools/bake_main_city_ground.gd > /tmp/corpsewar-city-bake.log 2>&1 || { cat /tmp/corpsewar-city-bake.log; exit 1; }
+          cat /tmp/corpsewar-city-bake.log
+          grep -q 'PASS: prebaked locked walkable terrain' /tmp/corpsewar-city-bake.log
+          if grep -Eq 'SCRIPT ERROR|Parse Error|Compilation failed|Failed to load script' /tmp/corpsewar-city-bake.log; then exit 1; fi
+          printf '\n[gui]\ntheme/custom_font="res://fonts/ui_font.tres"\n' >> project.godot
+          godot --headless --path . --script verify_fonts.gd
+          godot --headless --path . --check-only --script main.gd > /tmp/corpsewar-compile.log 2>&1 || { cat /tmp/corpsewar-compile.log; exit 1; }
+          cat /tmp/corpsewar-compile.log
+          if grep -Eq 'SCRIPT ERROR|Parse Error|Compilation failed|Failed to load script' /tmp/corpsewar-compile.log; then exit 1; fi
+          cat > verify_patch1.gd <<'EOF'
+          extends SceneTree
+          func _initialize():
+              call_deferred("verify")
+          func require(value: bool, message: String) -> bool:
+              if not value:
+                  push_error(message)
+                  quit(1)
+              return value
+          func verify():
+              var game = load("res://main.tscn").instantiate()
+              if not require(game.OPEN_LEVEL_CAP==100 and game.CLASS_UNLOCK_LEVEL==15 and game.SECOND_CLASS_LEVEL==60 and game.FACTION_UNLOCK_LEVEL==15,"Patch 1 caps invalid"):
+                  return
+              for level in range(1,100):
+                  var expected: int
+                  if level<15:
+                      expected=roundi(100.0*pow(float(level),1.35))
+                  elif level<60:
+                      expected=roundi(250.0*pow(float(level),1.65))
+                  else:
+                      expected=roundi(800.0*pow(float(level),1.95))
+                  if not require(game.required_exp(level)==expected,"EXP curve mismatch"):
+                      return
+              if not require(game.required_exp(100)==0,"EXP at cap must be zero"):
+                  return
+              game.load_character({"name":"Patch1Fixture","level":100,"job":1,"branch":1,"second_class_selected":true,"growth_points":1500,"allocated_stats":{"STR":10,"STA":20,"DEX":30,"INT":40}})
+              if not require(game.available_stat_points()==197 and game.growth_stage()==2 and is_equal_approx(game.growth_pve_bonus(),0.15),"Allocation or growth save failed"):
+                  return
+              if not require(game.patch1_job_name()=="คมเขี้ยวคู่" and is_equal_approx(game.growth_damage_multiplier(null),1.0),"Specialization or non-monster bonus failed"):
+                  return
+              game.load_character({"name":"ChildFixture","level":1})
+              if not require(game.available_stat_points()==0 and game.growth_stage()==0 and game.growth_pve_bonus()==0.0,"New profile must start as child"):
+                  return
+              game.growth_points=500
+              if not require(game.growth_stage()==1 and is_equal_approx(game.growth_pve_bonus(),0.075),"Youth bonus invalid"):
+                  return
+              game.free()
+              print("PASS: Patch 1 EXP, classes, stats, food growth and PvE guard")
+              quit(0)
+          EOF
+          godot --headless --path . --script verify_patch1.gd > /tmp/patch1.log 2>&1 || { cat /tmp/patch1.log; exit 1; }
+          cat /tmp/patch1.log
+          grep -q 'PASS: Patch 1 EXP' /tmp/patch1.log
+          if grep -Eq 'SCRIPT ERROR|Parse Error|Compilation failed|Failed to load script' /tmp/patch1.log; then exit 1; fi
+          rm verify_patch1.gd
+          godot --headless --path . --export-release Web "build/$release/index.html"
+          printf '%s\n' "$GITHUB_SHA" > "build/$release/version.txt"
+          test -s "build/$release/index.html"
+          test -s "build/$release/index.wasm"
+          test -s "build/$release/index.pck"
+          cp fonts/OFL-Thai.txt fonts/OFL-SC.txt "build/$release/"
+          printf '%s\n' "$GITHUB_SHA" > build/version.txt
+          printf '<html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=./%s/"></head><body><a href="./%s/">Open game</a></body></html>\n' "$release" "$release" > build/index.html
+          touch build/.nojekyll
+      - uses: actions/upload-artifact@v4
+        with:
+          name: three-age-patch1-web-preview
+          path: build/
+          retention-days: 7
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: build
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
